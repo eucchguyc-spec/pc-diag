@@ -1,0 +1,450 @@
+use crate::{AppConfig, PortablePaths, TaskProgress, capture};
+use crossbeam_channel::{Receiver, Sender};
+use diag_model::{
+    DriveStorageReport, ScanMode, SessionConfig, SessionReport, SessionSample, SessionSpikeEvent,
+    SystemSnapshot,
+};
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
+};
+
+#[derive(Debug)]
+pub enum DiagEvent {
+    UpdateStatusChanged(Box<diag_model::UpdateState>),
+    DevicesDriversUpdated(Arc<diag_model::DevicesDriversReport>),
+    CpuTopology(Box<(diag_model::CpuTopologyMap, diag_model::MicrocodeAssessment)>),
+    CpuProgress(Box<diag_model::CpuDegradationProgress>),
+    CpuReport(Box<diag_model::CpuDegradationReport>),
+    KernelSensorStatusChanged(diag_model::PawnioStatus),
+    KernelSensorSample(Box<diag_model::KernelSensorSnapshot>),
+    Surface(Arc<crate::SurfaceMap>),
+    Volumes(u32, Vec<diag_model::DriveVolume>),
+    BenchProgress(Box<diag_model::BenchProgress>),
+    Benchmark(Box<diag_model::DriveBenchmarkReport>),
+    Test(Box<DriveStorageReport>, diag_model::SelfTestRecord),
+    Files(Vec<std::path::PathBuf>),
+    Picked(usize, std::path::PathBuf),
+    #[cfg(windows)]
+    Processes(Vec<crate::ProcessInfo>),
+    #[cfg(windows)]
+    Windows(Vec<diag_model::WindowTargetInfo>),
+    Saved(std::path::PathBuf),
+    Diff(Box<diag_model::SnapshotDiff>),
+    Done,
+    Progress(TaskProgress),
+    Sample(Box<SessionSample>),
+    Spike(SessionSpikeEvent),
+    Snapshot(Box<SystemSnapshot>),
+    Session(Box<SessionReport>),
+    Scan(Box<DriveStorageReport>),
+    Failed(String),
+}
+
+/// One independent job. Cancellation only signals the worker; join waits for
+/// native resources and checkpoints. Dropping also cancels and joins as a
+/// last resort, so the owner cannot abandon a live trace during shutdown.
+pub struct TaskHandle {
+    pub events: Receiver<DiagEvent>,
+    cancelled: Arc<AtomicBool>,
+    pause: Option<Arc<AtomicBool>>,
+    worker: Option<JoinHandle<io::Result<()>>>,
+}
+
+impl TaskHandle {
+    pub(crate) fn start(
+        name: &str,
+        job: impl FnOnce(&AtomicBool, &Sender<DiagEvent>) -> io::Result<DiagEvent> + Send + 'static,
+    ) -> io::Result<Self> {
+        // Jobs must be able to finish even if the caller joins before reading.
+        let (sender, events) = crossbeam_channel::unbounded();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cancelled);
+        let worker = thread::Builder::new()
+            .name(name.to_owned())
+            .spawn(move || {
+                let result =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&flag, &sender)))
+                        .unwrap_or_else(|_| Err(io::Error::other("TaskPanic")));
+                match result {
+                    Ok(event) => {
+                        let _ = sender.send(event);
+                        Ok(())
+                    }
+                    Err(err) => {
+                        let _ = sender.send(DiagEvent::Failed(err.to_string()));
+                        Err(err)
+                    }
+                }
+            })?;
+        Ok(Self {
+            events,
+            cancelled,
+            pause: None,
+            worker: Some(worker),
+        })
+    }
+
+    pub fn pause(&self, paused: bool) {
+        if let Some(flag) = &self.pause {
+            flag.store(paused, Ordering::Release);
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.worker.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
+    fn wait(&mut self) -> io::Result<()> {
+        if let Some(worker) = self.worker.take() {
+            worker.join().map_err(|_| io::Error::other("TaskPanic"))??;
+        }
+        Ok(())
+    }
+
+    pub fn join(mut self) -> io::Result<()> {
+        self.wait()
+    }
+}
+
+impl Drop for TaskHandle {
+    fn drop(&mut self) {
+        self.cancel();
+        let _ = self.wait();
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct DiagController {
+    pub(crate) config: AppConfig,
+    pub(crate) paths: PortablePaths,
+    #[cfg(windows)]
+    pub(crate) sensors: Arc<crate::kernel_sensors::Sensors>,
+    #[cfg(windows)]
+    pub(crate) tree: Arc<crate::sensor_tree::TreeMonitor>,
+    #[cfg(windows)]
+    pub(crate) cpu: Arc<crate::cpu_diag::CpuState>,
+    #[cfg(windows)]
+    pub(crate) devices: Arc<crate::devices::DeviceMonitor>,
+}
+
+impl DiagController {
+    pub fn new(config: AppConfig, paths: PortablePaths) -> Self {
+        Self {
+            config,
+            paths,
+            #[cfg(windows)]
+            sensors: Arc::default(),
+            #[cfg(windows)]
+            tree: Arc::default(),
+            #[cfg(windows)]
+            cpu: Arc::default(),
+            #[cfg(windows)]
+            devices: Arc::default(),
+        }
+    }
+
+    pub fn paths(&self) -> &PortablePaths {
+        &self.paths
+    }
+
+    pub fn start_snapshot(&self) -> io::Result<TaskHandle> {
+        self.snapshot(self.config.events.lookback_days, false)
+    }
+
+    pub fn snapshot(&self, days: u32, detailed: bool) -> io::Result<TaskHandle> {
+        let mut config = self.config.clone();
+        config.events.lookback_days = days;
+        #[cfg(windows)]
+        let sources = (
+            self.sensors.clone(),
+            self.tree.clone(),
+            self.devices.clone(),
+        );
+        #[cfg(windows)]
+        let cpu = self.cpu.clone();
+        TaskHandle::start("diag-snapshot", move |cancel, sender| {
+            let report = capture::collect(
+                &config,
+                detailed,
+                cancel,
+                #[cfg(windows)]
+                Some((&sources.0, &sources.1, &sources.2)),
+                |progress| {
+                    let _ = sender.send(DiagEvent::Progress(progress));
+                },
+            )?;
+            #[cfg(windows)]
+            let report = cpu.attach(report);
+            Ok(DiagEvent::Snapshot(Box::new(report)))
+        })
+    }
+
+    pub fn start_session_record(&self, config: SessionConfig) -> io::Result<TaskHandle> {
+        self.start_selected_session_record(config, None)
+    }
+
+    /// Check a picker selection on the worker, before opening ETW or the GPU.
+    /// CLI PID-only and foreground captures retain their original semantics.
+    pub fn start_selected_session_record(
+        &self,
+        config: SessionConfig,
+        expected_exe: Option<String>,
+    ) -> io::Result<TaskHandle> {
+        config.validate()?;
+        #[cfg(windows)]
+        let lease = crate::heavy::HeavyLease::shared()?;
+        TaskHandle::start("diag-session", move |cancel, sender| {
+            #[cfg(windows)]
+            let _lease = lease;
+            let report =
+                diag_session::record_selected(config, expected_exe.as_deref(), cancel, |update| {
+                    let event = match update {
+                        diag_session::Update::Sample(sample) => DiagEvent::Sample(sample),
+                        diag_session::Update::Spike(spike) => DiagEvent::Spike(spike),
+                    };
+                    // A stalled consumer can skip previews. The final message is lossless.
+                    if sender.len() < 256 {
+                        let _ = sender.send(event);
+                    }
+                })?;
+            Ok(DiagEvent::Session(Box::new(report)))
+        })
+    }
+
+    #[cfg(windows)]
+    pub fn start_surface_scan(
+        &self,
+        drive_index: u32,
+        mode: ScanMode,
+        resume: bool,
+    ) -> io::Result<TaskHandle> {
+        self.scan_task(drive_index, None, mode, resume)
+    }
+    #[cfg(windows)]
+    pub fn scan_selected(
+        &self,
+        selected: DriveStorageReport,
+        mode: ScanMode,
+        resume: bool,
+    ) -> io::Result<TaskHandle> {
+        self.scan_task(selected.device_index, Some(selected), mode, resume)
+    }
+    #[cfg(windows)]
+    fn scan_task(
+        &self,
+        drive_index: u32,
+        selected: Option<DriveStorageReport>,
+        mode: ScanMode,
+        resume: bool,
+    ) -> io::Result<TaskHandle> {
+        use std::time::{Duration, Instant};
+        self.config.validate()?;
+        let lease = Self::acquire_drive(drive_index)?;
+        let settings = self.config.storage.clone();
+        let paths = self.paths.clone();
+        let pause = Arc::new(AtomicBool::new(false));
+        let paused = pause.clone();
+        let mut task = TaskHandle::start("diag-scan", move |cancel, sender| {
+            let _lease = lease;
+            let selected = match selected {
+                Some(drive) => drive,
+                None => diag_storage::inspect(drive_index)?,
+            };
+            let mut map: Option<Arc<crate::SurfaceMap>> = None;
+            let mut last_map = None;
+            let dir = paths.prepare_scans()?;
+            let mut previous = None;
+            let mut last_sent = Instant::now();
+            let drive = diag_storage::scan_selected(
+                diag_storage::ScanRequest {
+                    index: drive_index,
+                    expected: Some(&selected),
+                    mode,
+                    resume,
+                    timeout_ms: settings.block_timeout_ms,
+                    cancelled: cancel,
+                },
+                &dir,
+                |kind| Some(settings.limit(kind)),
+                |state, temperature_c| {
+                    let terminal = matches!(
+                        state.status,
+                        diag_model::ScanStatus::Complete | diag_model::ScanStatus::Interrupted
+                    );
+                    while !terminal
+                        && paused.load(Ordering::Acquire)
+                        && !cancel.load(Ordering::Acquire)
+                    {
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                    let keep_going = !cancel.load(Ordering::Acquire);
+                    if terminal
+                        || !keep_going
+                        || previous != Some(state.status)
+                        || last_sent.elapsed() >= Duration::from_millis(100)
+                    {
+                        if (last_map
+                            .is_none_or(|t: Instant| t.elapsed() >= Duration::from_millis(220))
+                            && sender.len() < 4)
+                            || terminal
+                            || !keep_going
+                            || previous != Some(state.status)
+                        {
+                            let next = Arc::new(crate::SurfaceMap::build(
+                                state,
+                                Some(&selected),
+                                temperature_c,
+                                map.as_deref(),
+                            ));
+                            let _ = sender.send(DiagEvent::Surface(next.clone()));
+                            map = Some(next);
+                            last_map = Some(Instant::now());
+                        }
+                        if sender.len() < 16 {
+                            let _ = sender.send(DiagEvent::Progress(TaskProgress::SurfaceScan {
+                                drive_index,
+                                status: state.status,
+                                bytes_processed: state.bytes_processed,
+                                bytes_scanned: state.bytes_scanned,
+                                bytes_total: state.bytes_total,
+                                temperature_c,
+                                elapsed_ms: state.elapsed_ms,
+                            }));
+                        }
+                        previous = Some(state.status);
+                        last_sent = Instant::now();
+                    }
+                    keep_going
+                },
+            )?;
+            Ok(DiagEvent::Scan(Box::new(drive)))
+        })?;
+        task.pause = Some(pause);
+        Ok(task)
+    }
+
+    #[cfg(not(windows))]
+    pub fn start_surface_scan(&self, _: u32, _: ScanMode, _: bool) -> io::Result<TaskHandle> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+#[cfg(windows)]
+impl DiagController {
+    pub fn same_drive(a: &DriveStorageReport, b: &DriveStorageReport) -> bool {
+        diag_storage::verify_drive(a, b).is_ok()
+    }
+
+    pub fn apply_scan(
+        snapshot: &mut SystemSnapshot,
+        mut updated: DriveStorageReport,
+    ) -> io::Result<()> {
+        let current = snapshot
+            .storage
+            .as_mut()
+            .and_then(|list| list.iter_mut().find(|d| Self::same_drive(d, &updated)))
+            .ok_or_else(|| io::Error::other("Storage:DriveChanged"))?;
+        updated.last_benchmark = current.last_benchmark.take();
+        updated.linked_event_counts = current.linked_event_counts.take();
+        if let Some(binding) = &mut updated.linked_event_counts {
+            binding.smart_unsafe_shutdowns =
+                updated.nvme_smart.as_ref().and_then(|v| v.unsafe_shutdowns);
+            binding.unsafe_shutdowns = binding.smart_unsafe_shutdowns;
+            if let Some(row) = snapshot.correlations.as_mut().and_then(|c| {
+                c.drives
+                    .iter_mut()
+                    .find(|r| r.device_index == updated.device_index && r.serial == updated.serial)
+            }) {
+                *row = binding.clone();
+            }
+        }
+        diag_storage::health::evaluate(&mut updated);
+        let prefix = format!("Storage[{}]:", updated.device_index);
+        snapshot.warnings.retain(|w| !w.starts_with(&prefix));
+        snapshot
+            .warnings
+            .extend(updated.warnings.iter().map(|w| format!("{prefix}{w}")));
+        snapshot.warnings.sort();
+        snapshot.warnings.dedup();
+        *current = updated;
+        Ok(())
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn refresh_after_scan_keeps_event_link_and_refuses_reused_disk_number() {
+    use diag_model::{DiagnosticTag, DriveEventBinding};
+    let mut snap = SystemSnapshot::new(std::time::SystemTime::now().into(), 14, None);
+    let mut drive = DriveStorageReport {
+        serial: "A".into(),
+        ..Default::default()
+    };
+    snap.storage = Some(vec![DriveStorageReport {
+        linked_event_counts: Some(DriveEventBinding {
+            whea_17: 1,
+            ..Default::default()
+        }),
+        ..drive.clone()
+    }]);
+    snap.warnings = vec!["Storage[0]:old".into(), "Gpu:Keep".into()];
+    drive.warnings.push("new".into());
+    DiagController::apply_scan(&mut snap, drive.clone()).unwrap();
+    assert!(snap.warnings.iter().any(|w| w == "Storage[0]:new"));
+    assert!(snap.warnings.iter().any(|w| w == "Gpu:Keep"));
+    assert!(!snap.warnings.iter().any(|w| w == "Storage[0]:old"));
+    drive.serial = "B".into();
+    assert!(DiagController::apply_scan(&mut snap, drive).is_err());
+    let d = &snap.storage.unwrap()[0];
+    assert!(d.tags.contains(&DiagnosticTag::InterfaceLink));
+    assert_eq!(d.serial, "A");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn controller_stream_cancels_and_joins_without_waiting_for_reader() {
+        let task = TaskHandle::start("diag-test", |cancel, tx| {
+            let _ = tx.send(DiagEvent::Sample(Box::default()));
+            while !cancel.load(Ordering::Acquire) {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let _ = tx.send(DiagEvent::Spike(SessionSpikeEvent::default()));
+            Ok(DiagEvent::Session(Box::new(SessionReport {
+                cancelled: true,
+                ..Default::default()
+            })))
+        })
+        .unwrap();
+        let events = task.events.clone();
+        assert!(matches!(
+            events.recv_timeout(Duration::from_secs(2)),
+            Ok(DiagEvent::Sample(_))
+        ));
+        task.cancel();
+        task.join().unwrap();
+        assert!(matches!(events.recv(), Ok(DiagEvent::Spike(_))));
+        assert!(matches!(events.recv(), Ok(DiagEvent::Session(r)) if r.cancelled));
+        assert!(events.recv().is_err());
+    }
+
+    #[test]
+    fn worker_errors_are_visible_to_both_ui_and_join() {
+        let task =
+            TaskHandle::start("diag-test", |_, _| Err(io::Error::other("SourceError"))).unwrap();
+        assert!(matches!(task.events.recv(), Ok(DiagEvent::Failed(e)) if e == "SourceError"));
+        assert_eq!(task.join().unwrap_err().to_string(), "SourceError");
+    }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "diag-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Keep the UAC-linked GUI binary out of both test profiles.
+[[bin]]
+name = "diag-ui"
+path = "src/main.rs"
+test = false
+bench = false
+
+[lints]
+workspace = true
+
+[dependencies]
+diag-updater.workspace = true
+crossbeam-channel.workspace = true
+diag-core.workspace = true
+diag-model.workspace = true
+eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow"] }

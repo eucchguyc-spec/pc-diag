@@ -1,0 +1,135 @@
+//! Portable diagnostic jobs, cross-device event matching and report export.
+
+#[cfg(windows)]
+mod benchmark;
+#[cfg(windows)]
+pub use diag_cpu_diag::worker_entry;
+#[cfg(windows)]
+pub use diag_platform::window_preview;
+#[cfg(windows)]
+#[doc(hidden)]
+pub fn load_cpu_preview()
+-> std::io::Result<(diag_model::CpuTopologyMap, diag_model::MicrocodeAssessment)> {
+    use std::io::{self, Read};
+    #[derive(serde::Deserialize)]
+    struct Preview {
+        topology: diag_model::CpuTopologyMap,
+        microcode: diag_model::MicrocodeAssessment,
+    }
+    let path = PortablePaths::current()?
+        .base()
+        .join("data/qa/cpu-preview.json");
+    let mut bytes = vec![];
+    std::fs::File::open(path)?
+        .take(1_048_577)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 1_048_576 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let p: Preview = serde_json::from_slice(&bytes)?;
+    Ok((p.topology, p.microcode))
+}
+mod capture;
+mod config;
+mod display_clock;
+pub use display_clock::DisplayClock;
+mod controller;
+#[cfg(windows)]
+mod devices;
+#[cfg(windows)]
+mod update;
+#[cfg(windows)]
+pub use devices::collect_devices_drivers;
+/// Debug renderer input, kept separate from the real monitoring paths.
+#[cfg(windows)]
+#[doc(hidden)]
+pub fn load_devices_preview() -> std::io::Result<diag_model::DevicesDriversReport> {
+    use std::io::{self, Read};
+    let path = PortablePaths::current()?
+        .base()
+        .join("data/qa/devices-preview.json");
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(4_194_305)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 4_194_304 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let report: diag_model::DevicesDriversReport = serde_json::from_slice(&bytes)?;
+    if report.auto_refresh_enabled || report.devices.is_empty() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(report)
+}
+mod correlate;
+#[cfg(windows)]
+mod cpu_diag;
+mod export;
+#[cfg(windows)]
+mod heavy;
+#[cfg(windows)]
+mod kernel_sensors;
+#[cfg(windows)]
+mod sensor_tree;
+#[cfg(windows)]
+pub use sensor_tree::{CoreSample, CpuMemorySample, SensorInputs, SensorTreeCollector};
+mod sensor_format;
+pub use sensor_format::sensor_tree_text;
+#[cfg(windows)]
+#[doc(hidden)]
+pub fn load_sensor_preview() -> std::io::Result<diag_model::UnifiedSensorTreeReport> {
+    // Only called by the debug renderer. No native telemetry or config access.
+    use std::io::{self, Read};
+    let path = PortablePaths::current()?
+        .base()
+        .join("data/qa/tree-sample.json");
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(2_097_153)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 2_097_152 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let tree: diag_model::UnifiedSensorTreeReport = serde_json::from_slice(&bytes)?;
+    if tree.pawnio_status != diag_model::PawnioStatus::Disabled || tree.nodes.is_empty() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(tree)
+}
+#[cfg(windows)]
+pub mod native_jump;
+mod paths;
+#[cfg(windows)]
+mod volumes;
+
+#[cfg(windows)]
+pub use benchmark::DriveLease;
+pub use capture::{SnapshotModule, TaskProgress, collect_full_snapshot};
+pub use config::{
+    AppConfig, EventsConfig, KernelSensorsConfig, SensorSettings, SessionSettings, StorageConfig,
+};
+pub use controller::{DiagController, DiagEvent, TaskHandle};
+pub use correlate::{VolumeMap, correlate};
+pub use diag_events::format_delta_ms;
+#[cfg(windows)]
+pub use diag_platform::kernel_sensors::recheck_pawnio_gate;
+#[cfg(windows)]
+pub use diag_session::{
+    PickerUpdate, WindowPickerSession, enumerate_visible_windows, start_click_window_picker,
+    start_delayed_foreground_capture,
+};
+pub use diag_storage::grading::{SurfaceBucket, thresholds, worst_case_pool};
+pub use export::{
+    diff_snapshots, export_snapshot_json, export_snapshot_markdown, write_snapshot_markdown,
+};
+pub use paths::PortablePaths;
+#[cfg(windows)]
+pub mod security;
+mod surface;
+pub use surface::{SurfaceCell, SurfaceMap};
+#[cfg(windows)]
+mod desktop;
+#[cfg(windows)]
+pub use desktop::{Export, FileKind, ProcessInfo, report_startup_error, title_bar_visible};
+mod preferences;
+pub use preferences::UiPreferences;

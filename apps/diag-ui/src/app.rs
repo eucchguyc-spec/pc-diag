@@ -1,0 +1,1284 @@
+use crate::{
+    charts::Charts,
+    jump, shell,
+    state::{Action, Job, Lang, Page, PickerPreview, State},
+    theme,
+    updates::Intent,
+    views::Views,
+};
+use diag_core::{
+    AppConfig, DiagController, DiagEvent, Export, FileKind, PortablePaths, TaskHandle,
+    TaskProgress, UiPreferences, WindowPickerSession,
+};
+use diag_model::{DriveStorageReport, SessionReport};
+use eframe::egui;
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+pub struct Desktop {
+    prior_recording: Option<Arc<SessionReport>>,
+    device_events: Option<crossbeam_channel::Receiver<DiagEvent>>,
+    device_stop: Option<std::thread::JoinHandle<()>>,
+    device_start: bool,
+    sensor_events: crossbeam_channel::Receiver<DiagEvent>,
+    recheck: Option<std::thread::JoinHandle<diag_model::PawnioStatus>>,
+    controller: DiagController,
+    state: State,
+    charts: Charts,
+    timeline: crate::timeline::Timeline,
+    views: Views,
+    lookup: crate::codes::Lookup,
+    jump: Option<jump::Worker>,
+    picker: Option<WindowPickerSession>,
+    active: Option<TaskHandle>,
+    update_task: Option<TaskHandle>,
+    restart_pending: bool,
+    restart_signal: Arc<AtomicBool>,
+    auxiliary: Vec<(Option<u64>, TaskHandle)>,
+    job_generation: u64,
+    volume_query: Option<(u32, TaskHandle)>,
+    topology_query: Option<TaskHandle>,
+    prefs: UiPreferences,
+    dirty: Option<Instant>,
+    saving: Option<TaskHandle>,
+    allow_save: bool,
+    closing: bool,
+    position_checked: bool,
+    #[cfg(debug_assertions)]
+    verify: crate::verify::Screens,
+}
+
+fn selected(state: &State) -> io::Result<&DriveStorageReport> {
+    state
+        .snapshot
+        .as_ref()
+        .and_then(|s| s.storage.as_ref())
+        .and_then(|ds| ds.iter().find(|d| Some(d.device_index) == state.drive))
+        .ok_or_else(|| io::Error::other("Storage:NoSelection"))
+}
+
+impl Desktop {
+    pub fn new(
+        paths: PortablePaths,
+        config: AppConfig,
+        admin: bool,
+        prefs: UiPreferences,
+        error: Option<String>,
+    ) -> Self {
+        let lang = if prefs.language == "en" {
+            Lang::En
+        } else {
+            Lang::Zh
+        };
+        let allow_save = error.is_none()
+            && !(cfg!(debug_assertions) && std::env::args_os().any(|a| a == "--verify-ui"));
+        let mut state = State {
+            local_time: prefs.local_time,
+            admin,
+            lang,
+            error,
+            days: config.events.lookback_days,
+            session_config: config.session.config(),
+            ..Default::default()
+        };
+        #[cfg(debug_assertions)]
+        let verify = crate::verify::Screens::new();
+        #[cfg(debug_assertions)]
+        let refresh = !verify.synthetic();
+        #[cfg(not(debug_assertions))]
+        let refresh = true;
+        state.sensors.interval_ms = config.kernel_sensors.poll_interval_ms;
+        state.monitor.interval_ms = config.sensors.poll_interval_ms;
+        state.cpu.config = config.cpu_diag.clone();
+        if allow_save && config.kernel_sensors.enable_on_startup {
+            state.send(Action::Pawnio(true));
+        }
+        if refresh {
+            state.send(Action::Refresh);
+        }
+        if !cfg!(test) && allow_save && config.update.enabled && config.update.check_on_startup {
+            state.send(Action::Update(Intent::Check { manual: false }));
+        }
+        let controller = DiagController::new(config, paths);
+        state.updates.releases = controller.releases_url();
+        Self {
+            device_events: None,
+            prior_recording: None,
+            device_stop: None,
+            device_start: !(cfg!(debug_assertions)
+                && std::env::args_os().any(|a| a == "--verify-ui")),
+            sensor_events: controller.kernel_sensor_events(),
+            recheck: None,
+            controller,
+            state,
+            timeline: Default::default(),
+            charts: Default::default(),
+            views: Default::default(),
+            lookup: Default::default(),
+            jump: None,
+            picker: None,
+            active: None,
+            update_task: None,
+            restart_pending: false,
+            restart_signal: Arc::new(AtomicBool::new(false)),
+            auxiliary: vec![],
+            job_generation: 0,
+            volume_query: None,
+            topology_query: None,
+            prefs,
+            dirty: None,
+            saving: None,
+            allow_save,
+            closing: false,
+            position_checked: false,
+            #[cfg(debug_assertions)]
+            verify,
+        }
+    }
+
+    pub fn with_restart_signal(mut self, signal: Arc<AtomicBool>) -> Self {
+        self.restart_signal = signal;
+        self
+    }
+
+    // Re-check at dispatch: a diagnostic action may already have been queued
+    // this frame. A normal background update check never takes the job slot.
+    fn can_install(&self) -> bool {
+        self.active.is_none()
+            && self.state.job.is_none()
+            && self.saving.is_none()
+            && self.picker.is_none()
+            && self.recheck.is_none()
+            && self.state.sensors.pending.is_none()
+            && self.auxiliary.is_empty()
+            && self.volume_query.is_none()
+            && self.topology_query.is_none()
+            && self.jump.is_none()
+            && !self.closing
+    }
+
+    fn request_update(&mut self, intent: Intent) {
+        if self.update_task.is_some() || self.closing || self.restart_pending {
+            return;
+        }
+        let task = match intent {
+            Intent::Check { manual } => self.controller.check_for_updates(manual),
+            Intent::Install if self.can_install() => {
+                let Some(manifest) = self.state.updates.offered() else {
+                    return;
+                };
+                self.controller.download_and_apply_update(manifest.clone())
+            }
+            Intent::Skip if self.saving.is_none() => {
+                let Some(manifest) = self.state.updates.offered() else {
+                    return;
+                };
+                self.controller
+                    .skip_update_version(manifest.version.clone())
+            }
+            _ => return,
+        };
+        let panel = &mut self.state.updates;
+        panel.begin(intent);
+        match task {
+            Ok(task) => self.update_task = Some(task),
+            Err(e) => {
+                panel.fail(e.to_string());
+                panel.finish();
+            }
+        }
+    }
+
+    fn poll_update(&mut self) {
+        let Some(task) = self.update_task.as_ref() else {
+            return;
+        };
+        let panel = &mut self.state.updates;
+        // Progress is cumulative. Bound the redraw work even when a fast
+        // transfer emits many packets between frames.
+        for evt in task.events.try_iter().take(512) {
+            match evt {
+                DiagEvent::UpdateStatusChanged(status) => panel.accept(*status),
+                DiagEvent::Failed(message) => panel.fail(message),
+                _ => {}
+            }
+        }
+        if task.is_finished() && task.events.is_empty() {
+            self.update_task.take();
+            let installing = panel.installing();
+            self.restart_pending = panel.finish();
+            // The preparation stage pauses the unified sampler. Resume only
+            // an existing user-mode schedule, never a PawnIO driver session.
+            if installing
+                && !self.restart_pending
+                && !self.closing
+                && self.state.monitor.started
+                && self.state.sensors.live
+                && let Err(err) = self
+                    .controller
+                    .set_sensor_poll_interval_ms(Some(self.state.monitor.interval_ms))
+            {
+                self.state.sensors.live = false;
+                self.state.error = Some(err.to_string());
+            }
+        }
+    }
+
+    fn dispatch(&mut self, action: Action) -> io::Result<()> {
+        if self.state.updates.installing() || self.restart_pending {
+            return Ok(());
+        }
+        let ctrl = &self.controller;
+        let s = &mut self.state;
+        let (job, task) = match action {
+            Action::Update(intent) => {
+                self.request_update(intent);
+                return Ok(());
+            }
+            Action::WatchDevices(enable) => {
+                match ctrl.set_device_auto_refresh(enable) {
+                    Ok(()) => s.devices.pending = true,
+                    Err(e) => s.devices.fail(e.to_string()),
+                }
+                return Ok(());
+            }
+            Action::RefreshDevices => {
+                match ctrl.refresh_devices_drivers() {
+                    Ok(()) => s.devices.pending = true,
+                    Err(e) => s.devices.fail(e.to_string()),
+                }
+                return Ok(());
+            }
+            Action::SensorPeriod(rate) => {
+                ctrl.set_sensor_poll_interval_ms(rate)?;
+                if let Some(ms) = rate {
+                    s.monitor.interval_ms = ms;
+                }
+                s.monitor.started = true;
+                s.sensors.live = rate.is_some();
+                s.sensors.interval_ms = s.monitor.interval_ms;
+                return Ok(());
+            }
+            Action::ResetExtrema => {
+                if let Some(r) = ctrl.reset_sensor_min_max() {
+                    s.monitor.accept(r, &s.sensors);
+                }
+                return Ok(());
+            }
+            Action::Pawnio(enable) => {
+                if s.sensors.can_toggle() && s.sensors.status.is_active() != enable {
+                    ctrl.request_pawnio_enabled(enable)?;
+                    s.sensors.pending = Some(enable);
+                    if !enable {
+                        s.sensors.clear(&mut s.snapshot);
+                        s.monitor.invalidate(diag_model::PawnioStatus::Disabled);
+                    }
+                }
+                return Ok(());
+            }
+            Action::RecheckGate => {
+                if s.sensors.blocked() && self.recheck.is_none() {
+                    let controller = ctrl.clone();
+                    self.recheck = Some(
+                        std::thread::Builder::new()
+                            .name("pawnio-check".into())
+                            .spawn(move || controller.recheck_pawnio_gate())?,
+                    );
+                    s.sensors.checking = true;
+                }
+                return Ok(());
+            }
+            Action::Go(page, tag) => {
+                s.page = page;
+                s.focus = tag;
+                if page == Page::Devices
+                    && let Some(tag) = s.focus.take()
+                {
+                    s.devices.focus_tag(tag);
+                }
+                if page == Page::Storage && tag.is_some() && !s.busy() {
+                    s.bench_tab = false;
+                }
+                if page != Page::Session {
+                    self.picker = None;
+                    s.picker = None;
+                    s.gallery.dismiss();
+                    s.show_background = false;
+                    s.windows.clear();
+                    s.processes.clear();
+                }
+                if page == Page::Diff {
+                    s.send(Action::ListSnapshots);
+                }
+                if page == Page::CpuDiag && s.cpu.info.is_none() {
+                    return self.dispatch(Action::LoadTopology);
+                }
+                if page == Page::Sensors && !s.monitor.started {
+                    // Do not create the sampler until the first explicit visit.
+                    let rate = s.sensors.live.then_some(s.monitor.interval_ms);
+                    return self.dispatch(Action::SensorPeriod(rate));
+                }
+                return Ok(());
+            }
+            Action::PauseScan | Action::StartScan { resume: true }
+                if s.job == Some(Job::Scan) && !s.stopping =>
+            {
+                s.paused = matches!(action, Action::PauseScan);
+                if let Some(t) = &self.active {
+                    t.pause(s.paused);
+                }
+                return Ok(());
+            }
+            Action::PauseScan => return Ok(()),
+            Action::CancelPicker => {
+                self.picker = None;
+                s.picker = None;
+                return Ok(());
+            }
+            Action::ListVolumes(index) => {
+                if self.volume_query.is_none() && s.drive == Some(index) {
+                    s.volumes = None;
+                    match ctrl.list_volumes(index) {
+                        Ok(t) => self.volume_query = Some((index, t)),
+                        Err(e) => {
+                            s.volumes = Some((index, vec![]));
+                            return Err(e);
+                        }
+                    }
+                }
+                return Ok(());
+            }
+            Action::LoadTopology => {
+                if self.topology_query.is_none() && s.job != Some(Job::CpuDiag) {
+                    self.topology_query = Some(ctrl.load_cpu_topology()?);
+                    s.cpu.loading = true;
+                }
+                return Ok(());
+            }
+            Action::StopScan | Action::StopSession | Action::StopBenchmark | Action::StopCpu => {
+                if let Some(t) = &self.active
+                    && matches!(
+                        (action, s.job),
+                        (Action::StopScan, Some(Job::Scan))
+                            | (Action::StopCpu, Some(Job::CpuDiag))
+                            | (Action::StopSession, Some(Job::Session))
+                            | (Action::StopBenchmark, Some(Job::Benchmark))
+                    )
+                {
+                    t.cancel();
+                    s.stopping = true;
+                    if s.job == Some(Job::CpuDiag) {
+                        s.cpu.stopping = true;
+                    }
+                    s.paused = false;
+                    s.status = s.lang.t("正在停止", "Stopping").into();
+                }
+                return Ok(());
+            }
+            Action::ListProcesses | Action::ListSnapshots | Action::OpenFolder => {
+                if self.auxiliary.len() < 3 {
+                    let task = match action {
+                        Action::ListProcesses if s.page != Page::Session || !s.show_background => {
+                            return Ok(());
+                        }
+                        Action::ListProcesses => ctrl.list_processes()?,
+                        Action::ListSnapshots => ctrl.list_snapshots()?,
+                        _ => {
+                            if let Some(p) = &s.saved {
+                                ctrl.show_folder(p.clone())?
+                            } else {
+                                return Ok(());
+                            }
+                        }
+                    };
+                    self.auxiliary.push((None, task));
+                }
+                return Ok(());
+            }
+            _ if s.busy() || self.picker.is_some() => return Ok(()),
+            Action::PickWindow | Action::PickForeground => {
+                if s.page != Page::Session {
+                    return Ok(());
+                }
+                let (worker, preview) = if matches!(action, Action::PickWindow) {
+                    (
+                        diag_core::start_click_window_picker()?,
+                        PickerPreview::Click(None),
+                    )
+                } else {
+                    (
+                        diag_core::start_delayed_foreground_capture(3)?,
+                        PickerPreview::Delay(3),
+                    )
+                };
+                self.picker = Some(worker);
+                s.picker = Some(preview);
+                return Ok(());
+            }
+            Action::Refresh => (Job::Snapshot, ctrl.snapshot(s.days, true)?),
+            Action::StartCpu => {
+                if !s.cpu.ready() || s.sensors.pending.is_some() {
+                    return Ok(());
+                }
+                let task = ctrl.start_cpu_degradation_test(s.cpu.config.clone())?;
+                s.cpu.progress = None;
+                s.cpu.stopping = false;
+                s.cpu.show_result = true;
+                (Job::CpuDiag, task)
+            }
+            Action::ExportJson | Action::ExportMd => {
+                let Some(snap) = s.snapshot.clone() else {
+                    return Ok(());
+                };
+                let format = if matches!(action, Action::ExportMd) {
+                    Export::Markdown
+                } else {
+                    Export::Json
+                };
+                (
+                    Job::Export,
+                    ctrl.export_current(
+                        snap,
+                        s.recording.clone(),
+                        format,
+                        s.sensors.reading().cloned(),
+                        s.sensors.safe_status(),
+                    )?,
+                )
+            }
+            Action::PickSnapshot(i) => (Job::Load, ctrl.choose(FileKind::Snapshot(i), None)?),
+            Action::PickScan => (Job::Load, ctrl.choose(FileKind::Scan, s.snapshot.clone())?),
+            Action::Compare => {
+                let [Some(a), Some(b)] = &s.inputs else {
+                    return Ok(());
+                };
+                s.diff = None;
+                (Job::Diff, ctrl.compare(a.clone(), b.clone())?)
+            }
+            Action::Test { start } => (
+                Job::SelfTest,
+                ctrl.start_self_test(selected(s)?.clone(), start)?,
+            ),
+            Action::StartScan { resume } => {
+                let d = selected(s)?;
+                let task = ctrl.scan_selected(d.clone(), s.mode, resume)?;
+                s.surface = None;
+                s.paused = false;
+                (Job::Scan, task)
+            }
+            Action::StartBenchmark(config) => {
+                let d = selected(s)?;
+                let task = ctrl.benchmark_selected(d.clone(), config)?;
+                s.bench_progress = None;
+                (Job::Benchmark, task)
+            }
+            Action::StartSession => {
+                let task = ctrl.start_selected_session_record(
+                    s.session_config.clone(),
+                    s.target_name.clone(),
+                )?;
+                self.prior_recording = s.recording.take();
+                s.recording = Some(Arc::new(SessionReport {
+                    config: s.session_config.clone(),
+                    ..Default::default()
+                }));
+                (Job::Session, task)
+            }
+        };
+        self.active = Some(task);
+        self.job_generation = self.job_generation.wrapping_add(1);
+        s.job = Some(job);
+        s.stopping = false;
+        s.completed_modules = 0;
+        s.saved = None;
+        s.jump_notice = None;
+        if self.allow_save || s.error.as_deref() != Some("config.toml • InvalidConfig") {
+            s.error = None;
+        }
+        s.status = s.lang.t("處理中", "Working").into();
+        Ok(())
+    }
+
+    fn event(&mut self, event: DiagEvent) {
+        let s = &mut self.state;
+        match event {
+            DiagEvent::UpdateStatusChanged(status) => s.updates.accept(*status),
+            DiagEvent::DevicesDriversUpdated(report) => {
+                s.devices.accept(report);
+            }
+            DiagEvent::CpuTopology(info) => {
+                s.cpu.loading = false;
+                s.cpu.info = Some(info);
+            }
+            DiagEvent::CpuProgress(p) => {
+                if s.job == Some(Job::CpuDiag) && !s.cpu.stopping {
+                    s.status = crate::cpu_diag::summary(s.lang, &p);
+                    s.cpu.progress = Some(p);
+                }
+            }
+            DiagEvent::CpuReport(r) => {
+                s.cpu.progress = None;
+                s.cpu.info = Some(Box::new((r.topology.clone(), r.microcode.clone())));
+                if let Some(snap) = s.snapshot.as_mut() {
+                    Arc::make_mut(snap).last_cpu_degradation = Some((*r).clone());
+                }
+                s.cpu.report = Some(r);
+                s.cpu.show_result = true;
+            }
+            DiagEvent::KernelSensorStatusChanged(status) => {
+                if !status.is_active() || status != s.sensors.status {
+                    s.monitor.invalidate(status.clone());
+                }
+                s.sensors.transition(status, &mut s.snapshot);
+            }
+            DiagEvent::KernelSensorSample(sample) => {
+                s.sensors.accept(sample);
+            }
+            DiagEvent::Snapshot(mut snap) => {
+                s.snapshot_generation = s.snapshot_generation.wrapping_add(1);
+                if let Some(latest) = self.controller.latest_devices_drivers() {
+                    snap.devices_drivers = Some((*latest).clone());
+                    s.devices.accept(latest);
+                } else if s.devices.report.is_none()
+                    && let Some(report) = &snap.devices_drivers
+                {
+                    s.devices.accept(Arc::new(report.clone()));
+                }
+                // A pending snapshot can complete after a disable/re-enable.
+                // Only retain readings from the current live subscription.
+                snap.kernel_sensors = s.sensors.reading().cloned();
+                if let Some(tree) = snap.sensor_tree.as_mut()
+                    && (s.sensors.pending.is_some() || tree.pawnio_status != s.sensors.status)
+                {
+                    tree.invalidate_kernel(s.sensors.safe_status());
+                }
+                s.volumes = None;
+                s.bench_display = None;
+                // Retain measurements only for a verified serial and geometry.
+                for drive in snap.storage.iter_mut().flatten() {
+                    if let Some(old) = s
+                        .snapshot
+                        .as_ref()
+                        .and_then(|old| old.storage.as_ref())
+                        .and_then(|ds| ds.iter().find(|d| DiagController::same_drive(d, drive)))
+                    {
+                        DiagController::retain_measurements(drive, old);
+                    }
+                }
+                let drives = snap.storage.as_deref().unwrap_or_default();
+                if !drives.iter().any(|d| Some(d.device_index) == s.drive) {
+                    s.drive = drives.first().map(|d| d.device_index);
+                }
+                if let Some(map) = &s.surface
+                    && map.drive_index != u32::MAX
+                    && !drives.iter().any(|d| {
+                        d.device_index == map.drive_index
+                            && !d.serial.trim().is_empty()
+                            && s.snapshot
+                                .as_deref()
+                                .and_then(|old| old.storage.as_deref())
+                                .is_some_and(|old| {
+                                    old.iter()
+                                        .any(|before| DiagController::same_drive(before, d))
+                                })
+                    })
+                {
+                    s.surface = None;
+                }
+                s.snapshot = Some(Arc::from(snap));
+            }
+            DiagEvent::Surface(map) => {
+                if s.job == Some(Job::Load) {
+                    s.bench_tab = false;
+                    s.drive = (map.drive_index != u32::MAX).then_some(map.drive_index);
+                    s.mode = map.mode;
+                }
+                s.surface = Some(map);
+            }
+            DiagEvent::Volumes(index, list) => {
+                if s.drive == Some(index) {
+                    s.volumes = Some((index, list));
+                }
+            }
+            DiagEvent::BenchProgress(p) => {
+                if s.job == Some(Job::Benchmark) && s.drive == Some(p.drive_index) {
+                    let op = if p.cooling {
+                        s.lang.t("降溫中", "Cooling")
+                    } else if p.profile.is_none() {
+                        s.lang.t("預填中", "Prefill")
+                    } else if p.writing {
+                        s.lang.t("寫入", "Write")
+                    } else {
+                        s.lang.t("讀取", "Read")
+                    };
+                    s.status = format!(
+                        "{}  {op}  {}/{}   {:.1}%   {:.2} MB/s",
+                        p.profile.map_or("", |k| k.label()),
+                        p.pass,
+                        p.passes,
+                        p.progress_pct,
+                        p.mb_per_sec
+                    );
+                    s.bench_progress = Some(p);
+                }
+            }
+            DiagEvent::Benchmark(report) => {
+                s.bench_progress = None;
+                if let Some(snap) = s.snapshot.as_mut().map(Arc::make_mut) {
+                    match DiagController::apply_benchmark(snap, (*report).clone()) {
+                        Ok(()) => s.remember_benchmark(*report),
+                        Err(e) => s.error = Some(e.to_string()),
+                    }
+                }
+            }
+            DiagEvent::Test(expected, test) => {
+                if let Some(d) = s
+                    .snapshot
+                    .as_mut()
+                    .and_then(|data| Arc::make_mut(data).storage.as_mut())
+                    .and_then(|ds| {
+                        ds.iter_mut()
+                            .find(|d| DiagController::same_drive(d, &expected))
+                    })
+                {
+                    d.self_test = Some(test);
+                } else {
+                    s.error = Some("Storage:DriveChanged".into());
+                }
+            }
+            DiagEvent::Scan(drive) => {
+                if let Some(snap) = s.snapshot.as_mut()
+                    && let Err(e) = DiagController::apply_scan(Arc::make_mut(snap), *drive)
+                {
+                    s.error = Some(e.to_string());
+                }
+            }
+            DiagEvent::Processes(list) => {
+                if s.page == Page::Session && s.show_background {
+                    s.processes = list;
+                }
+            }
+            // The legacy process-ranked list is still exposed by the core API.
+            // Only generation-tagged Alt+Tab batches may update the modal.
+            DiagEvent::Windows(_) => {}
+            DiagEvent::Picked(i, p) => {
+                if let Some(input) = s.inputs.get_mut(i) {
+                    *input = Some(p);
+                    s.diff = None;
+                }
+            }
+            DiagEvent::Files(files) => s.files = files,
+            DiagEvent::Diff(diff) => s.diff = Some(*diff),
+            DiagEvent::Saved(path) => {
+                s.saved = Some(path);
+                if s.page == Page::Diff {
+                    s.send(Action::ListSnapshots);
+                }
+            }
+            DiagEvent::Failed(error) => {
+                s.error = Some(if error.starts_with("Target:") {
+                    format!(
+                        "{error}  ·  {}",
+                        s.lang.t(
+                            "請更新視窗清單並重新選擇目標",
+                            "Refresh the window list and select the target again"
+                        )
+                    )
+                } else {
+                    error
+                })
+            }
+            DiagEvent::Sample(sample) => {
+                if let Some(r) = s.recording.as_mut().map(Arc::make_mut) {
+                    s.status = format!(
+                        "{:.1} / {} s",
+                        sample.offset_ms as f64 / 1000.,
+                        r.config.duration_secs
+                    );
+                    r.samples.push(*sample);
+                }
+            }
+            DiagEvent::Spike(spike) => {
+                if let Some(r) = s.recording.as_mut().map(Arc::make_mut) {
+                    match r
+                        .spikes
+                        .binary_search_by_key(&spike.offset_ms, |sp| sp.offset_ms)
+                    {
+                        Ok(i) => r.spikes[i] = spike,
+                        Err(i) => r.spikes.insert(i, spike),
+                    }
+                }
+            }
+            DiagEvent::Session(report) => {
+                self.prior_recording = None;
+                let report: Arc<SessionReport> = Arc::from(report);
+                if !report.samples.is_empty() {
+                    match self
+                        .controller
+                        .export(None, Some(report.clone()), Export::Json)
+                    {
+                        Ok(t) => self.auxiliary.push((Some(self.job_generation), t)),
+                        Err(e) => s.error = Some(e.to_string()),
+                    }
+                }
+                s.recording = Some(report);
+            }
+            DiagEvent::Progress(TaskProgress::Snapshot { module, finished }) => {
+                use diag_core::SnapshotModule::*;
+                if finished {
+                    s.completed_modules |= 1 << module as u8;
+                }
+                let label = match module {
+                    Events => s.lang.t("系統事件", "Events"),
+                    Timeline => s.lang.t("時間軸", "Timeline"),
+                    Devices => s.lang.t("裝置與驅動", "Devices & drivers"),
+                    Platform => s.lang.t("平台", "Platform"),
+                    Storage => s.lang.t("儲存裝置", "Storage"),
+                    Gpu => s.lang.t("顯卡與螢幕", "GPU & display"),
+                    Correlation => s.lang.t("事件關聯", "Correlations"),
+                };
+                let stage = if finished {
+                    s.lang.t("已處理", "Processed")
+                } else {
+                    s.lang.t("讀取中", "Reading")
+                };
+                s.status = format!(
+                    "{} / 7   ·   {stage}   {label}",
+                    s.completed_modules.count_ones()
+                )
+            }
+            DiagEvent::Progress(TaskProgress::SurfaceScan {
+                bytes_processed,
+                bytes_total,
+                ..
+            }) => {
+                s.status = format!(
+                    "{:.1} %",
+                    bytes_processed as f64 * 100. / bytes_total.max(1) as f64
+                );
+            }
+            DiagEvent::Done => {}
+        }
+    }
+    fn primary_event(&mut self, event: DiagEvent) {
+        // Preview data is incomplete until the corresponding final event.
+        // A failed worker must never leave a preview exportable as "Complete".
+        if matches!(event, DiagEvent::Failed(_)) {
+            match self.state.job {
+                Some(Job::CpuDiag) => self.state.cpu.show_result = false,
+                Some(Job::Session) => self.state.recording = self.prior_recording.take(),
+                Some(Job::Snapshot) => {
+                    if let Some(s) = &self.state.snapshot {
+                        self.state.days = s.lookback_days;
+                    }
+                }
+                Some(Job::Scan) => {
+                    if let Some(m) = &mut self.state.surface {
+                        Arc::make_mut(m).status = diag_model::ScanStatus::Interrupted;
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.event(event);
+    }
+    fn poll_devices(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.device_start) {
+            let wake = ctx.clone();
+            match self
+                .controller
+                .start_device_monitor(move || wake.request_repaint())
+            {
+                Ok(rx) => {
+                    self.device_events = Some(rx);
+                    self.state.devices.pending = true;
+                }
+                Err(e) => self.state.devices.fail(e.to_string()),
+            }
+        }
+        let Some(rx) = &self.device_events else {
+            return;
+        };
+        let mut received = false;
+        while let Ok(evt) = rx.try_recv() {
+            received = true;
+            match evt {
+                DiagEvent::DevicesDriversUpdated(report) => {
+                    self.state.devices.accept(report);
+                }
+                DiagEvent::Failed(reason) => self.state.devices.fail(reason),
+                _ => {}
+            }
+        }
+        // The subscriber queue is bounded when the window is minimized.
+        if received && let Some(report) = self.controller.latest_devices_drivers() {
+            self.state.devices.accept(report);
+        }
+    }
+    fn poll(&mut self) {
+        self.poll_update();
+        if self
+            .topology_query
+            .as_ref()
+            .is_some_and(TaskHandle::is_finished)
+            && let Some(task) = self.topology_query.take()
+        {
+            self.state.cpu.loading = false;
+            for e in task.events.try_iter() {
+                self.event(e);
+            }
+        }
+        while let Ok(event) = self.sensor_events.try_recv() {
+            self.event(event);
+        }
+        if self.state.page == Page::Sensors
+            && self.state.monitor.started
+            && let Some(report) = self.controller.latest_sensor_tree()
+        {
+            self.state.monitor.accept(report, &self.state.sensors);
+        }
+        if self.recheck.as_ref().is_some_and(|j| j.is_finished())
+            && let Some(job) = self.recheck.take()
+        {
+            self.state.sensors.checking = false;
+            match job.join() {
+                Ok(status) => self.event(DiagEvent::KernelSensorStatusChanged(status)),
+                Err(_) => self.state.error = Some("PawnIO:CheckFailed".into()),
+            }
+        }
+        if self
+            .volume_query
+            .as_ref()
+            .is_some_and(|(_, t)| t.is_finished())
+            && let Some((index, task)) = self.volume_query.take()
+        {
+            for message in task.events.try_iter() {
+                if self.state.drive == Some(index) {
+                    if matches!(message, DiagEvent::Failed(_)) {
+                        self.state.volumes = Some((index, vec![]));
+                    }
+                    self.event(message);
+                }
+            }
+        }
+        if let Some(session) = &self.picker {
+            // Read completion first so the last queued update is always drained.
+            let finished = session.is_finished();
+            for update in session.updates.try_iter() {
+                self.state.apply_picker(update);
+            }
+            if self.state.picker.is_none() || finished {
+                self.picker = None;
+                if self.state.picker.take().is_some() {
+                    self.state.error = Some("WindowPicker:WorkerStopped".into());
+                }
+            }
+        }
+        if self.jump.as_ref().is_some_and(jump::Worker::is_finished)
+            && let Some(job) = self.jump.take()
+        {
+            self.state.jump_notice = job
+                .join()
+                .unwrap_or_else(|_| Some(jump::Notice::failure("NativeJump:WorkerPanic".into())));
+        }
+        let mut messages = Vec::new();
+        if let Some(t) = &self.active {
+            messages.extend(t.events.try_iter().take(64));
+        }
+        for event in messages.drain(..) {
+            self.primary_event(event);
+        }
+        for (origin, t) in &self.auxiliary {
+            // An earlier automatic FPS save may finish after the next job.
+            // Keep failures visible without replacing newer export feedback.
+            messages.extend(t.events.try_iter().take(16).filter(|e| {
+                !matches!(e, DiagEvent::Saved(_))
+                    || origin.is_none_or(|id| id == self.job_generation)
+            }));
+        }
+        if let Some(t) = &self.saving {
+            messages.extend(t.events.try_iter());
+        }
+        for event in messages {
+            self.event(event);
+        }
+        // A handle can join only after the worker has terminated and all final
+        // messages have been processed. No blocking recv or disk access here.
+        let ready = |t: &TaskHandle| t.is_finished() && t.events.is_empty();
+        if self.active.as_ref().is_some_and(ready) {
+            self.active.take();
+            if self.state.job == Some(Job::CpuDiag) {
+                self.state.cpu.progress = None;
+                self.state.cpu.stopping = false;
+            }
+            self.state.bench_progress = None;
+            self.state.job = None;
+            self.state.stopping = false;
+            self.state.completed_modules = 0;
+            self.state.paused = false;
+            self.state.status.clear();
+        }
+        self.auxiliary.retain(|(_, t)| !ready(t));
+        if self.saving.as_ref().is_some_and(ready) {
+            self.saving.take();
+        }
+    }
+
+    fn window(&mut self, ctx: &egui::Context) {
+        if !self.position_checked
+            && let Some(rect) = ctx.input(|i| i.viewport().outer_rect)
+        {
+            self.position_checked = true;
+            let scale = ctx.pixels_per_point();
+            if !diag_core::title_bar_visible(
+                (rect.left() * scale) as i32,
+                (rect.top() * scale) as i32,
+                (rect.width() * scale) as i32,
+            ) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(28., 28.)));
+            }
+        }
+        let old = self.prefs.clone();
+        let prefs = &mut self.prefs;
+        prefs.local_time = self.state.local_time;
+        prefs.language = match self.state.lang {
+            Lang::Zh => "zh-Hant",
+            Lang::En => "en",
+        }
+        .into();
+        ctx.input(|i| {
+            let v = i.viewport();
+            if v.minimized == Some(true) {
+                return;
+            }
+            prefs.maximized = v.maximized.unwrap_or(prefs.maximized);
+            if !prefs.maximized {
+                if let Some(r) = v.inner_rect
+                    && r.width() >= 960.
+                    && r.height() >= 560.
+                {
+                    prefs.width = r.width().round();
+                    prefs.height = r.height().round();
+                }
+                if let Some(r) = v.outer_rect {
+                    prefs.x = Some(r.left().round());
+                    prefs.y = Some(r.top().round());
+                }
+            }
+        });
+        if self.allow_save && old != self.prefs {
+            self.dirty = Some(Instant::now());
+        }
+        let requested = ctx.input(|i| i.viewport().close_requested());
+        if requested && self.state.updates.installing() && !self.restart_pending {
+            // Do not interrupt a verified transaction halfway through rename.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        } else if !self.closing && (requested || self.restart_pending) {
+            self.closing = true;
+            if let Some(task) = &self.update_task {
+                task.cancel();
+            }
+            for (origin, task) in &self.auxiliary {
+                if origin.is_none() {
+                    task.cancel();
+                }
+            }
+            if let Some((_, task)) = &self.volume_query {
+                task.cancel();
+            }
+            if let Some(task) = &self.topology_query {
+                task.cancel();
+            }
+            if self.state.monitor.started {
+                let _ = self.controller.set_sensor_poll_interval_ms(None);
+            }
+            let sensors = &mut self.state.sensors;
+            if (sensors.status.is_active() || sensors.pending == Some(true))
+                && sensors.pending != Some(false)
+                && self.controller.request_pawnio_enabled(false).is_ok()
+            {
+                sensors.pending = Some(false);
+            }
+            self.picker = None;
+            self.state.picker = None;
+            self.state.gallery.dismiss();
+            if let Some(t) = &self.active
+                && self.state.job != Some(Job::Export)
+            {
+                t.cancel();
+            }
+            if self.device_events.take().is_some() {
+                // Deregistration waits for callbacks and may join a slow driver
+                // query. Let the renderer finish closing without blocking it.
+                let controller = self.controller.clone();
+                self.device_stop = std::thread::Builder::new()
+                    .name("pc-diag-pnp-shutdown".into())
+                    .spawn(move || controller.stop_device_monitor())
+                    .ok();
+                // If spawning failed, final controller Drop still joins the worker.
+            }
+        }
+        if self.device_stop.as_ref().is_some_and(|h| h.is_finished())
+            && let Some(h) = self.device_stop.take()
+        {
+            let _ = h.join();
+        }
+        if self.saving.is_none()
+            && !self.state.updates.writing()
+            && self
+                .dirty
+                .is_some_and(|t| self.closing || t.elapsed() >= Duration::from_millis(500))
+        {
+            self.dirty = None;
+            match self.controller.save_preferences(self.prefs.clone()) {
+                Ok(t) => self.saving = Some(t),
+                Err(e) => self.state.error = Some(e.to_string()),
+            }
+        }
+        let pending = self.state.sensors.pending.is_some()
+            || self.update_task.is_some()
+            || self.device_stop.is_some()
+            || self.recheck.is_some()
+            || self.active.is_some()
+            || self.volume_query.is_some()
+            || self.topology_query.is_some()
+            || self.jump.is_some()
+            || !self.auxiliary.is_empty()
+            || self.saving.is_some()
+            || self.dirty.is_some();
+        if self.closing {
+            if pending {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.state.status = self.state.lang.t("正在關閉", "Closing").into();
+            } else {
+                if self.restart_pending {
+                    self.restart_signal.store(true, Ordering::Release);
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+        if self.picker.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(30));
+        } else if pending {
+            ctx.request_repaint_after(Duration::from_millis(if self.active.is_some() {
+                45
+            } else {
+                90
+            }));
+        } else {
+            let visible =
+                self.state.sensors.live && !ctx.input(|i| i.viewport().minimized == Some(true));
+            let driver = self.state.sensors.status.is_active();
+            let on_tree = self.state.page == Page::Sensors && self.state.monitor.started;
+            let on_dashboard = matches!(self.state.page, Page::Overview | Page::Platform) && driver;
+            if visible && (on_tree || on_dashboard) {
+                // Follow the selected sampling interval instead of repainting
+                // at a fixed rate when displaying low-frequency telemetry.
+                let ms = if self.state.monitor.started {
+                    self.state.monitor.interval_ms
+                } else {
+                    self.state.sensors.interval_ms
+                };
+                ctx.request_repaint_after(Duration::from_millis((ms / 3).clamp(90, 500)));
+            } else if driver {
+                // Keep the global safety badge current while monitoring is hidden.
+                ctx.request_repaint_after(Duration::from_secs(1));
+            }
+        }
+    }
+}
+impl eframe::App for Desktop {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_devices(ctx);
+        self.poll();
+        #[cfg(debug_assertions)]
+        self.verify
+            .step(ctx, &mut self.state, &mut self.timeline, &mut self.charts);
+        let picking_window = self.state.gallery.visible;
+        shell::shortcuts(
+            ctx,
+            &mut self.state,
+            self.closing || self.lookup.visible() || picking_window,
+        );
+        shell::show(ctx, &mut self.state);
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BG)
+                    .inner_margin(egui::Margin::symmetric(24, 18)),
+            )
+            .show(ctx, |ui| {
+                if self.state.page == Page::Devices {
+                    crate::devices::show(ui, &mut self.state);
+                    return;
+                }
+                if self.state.page == Page::Sensors {
+                    crate::monitor::show(ui, &mut self.state);
+                    return;
+                }
+                if self.state.page == Page::CpuDiag {
+                    crate::cpu_diag::show(ui, &mut self.state);
+                    return;
+                }
+                egui::ScrollArea::vertical()
+                    .id_salt(("page", self.state.page))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        match self.state.page {
+                            Page::Timeline => self.timeline.show(ui, &mut self.state),
+                            Page::Session | Page::Storage => self.charts.show(ui, &mut self.state),
+                            _ => self.views.show(ui, &mut self.state),
+                        }
+                        ui.add_space(12.);
+                    });
+            });
+        if self.state.updates.visible {
+            let can_install = self.can_install();
+            #[cfg(debug_assertions)]
+            let preview = self.verify.synthetic();
+            #[cfg(not(debug_assertions))]
+            let preview = false;
+            let can_save = self.saving.is_none() && (self.allow_save || preview);
+            crate::updates::modal(ctx, &mut self.state, can_install, can_save);
+        } else if self.state.navigation.visible() {
+            shell::quick_panel(ctx, &mut self.state);
+        } else if !picking_window && !self.state.gallery.visible {
+            self.lookup.show(ctx, self.state.lang);
+        }
+        #[cfg(debug_assertions)]
+        if self.verify.synthetic() {
+            self.state.actions.clear();
+            self.window(ctx);
+            return;
+        }
+        if !self.closing && !self.restart_pending {
+            // Serialize exports to the same portable directory. A click while
+            // one is in flight is consumed after the previous worker exits.
+            if self.jump.is_none()
+                && let Some(target) = jump::take(ctx)
+            {
+                self.state.jump_notice = None;
+                match jump::start(target, self.state.lang) {
+                    Ok(job) => self.jump = Some(job),
+                    Err(e) => self.state.jump_notice = Some(jump::Notice::failure(e.to_string())),
+                }
+            }
+            for action in std::mem::take(&mut self.state.actions) {
+                if let Err(e) = self.dispatch(action) {
+                    self.state.error = Some(e.to_string());
+                }
+            }
+            let live = !self.state.monitor.started
+                && self.state.sensors.poll_on(self.state.page)
+                && !ctx.input(|i| i.viewport().minimized == Some(true));
+            if !self.state.updates.installing()
+                && let Err(e) = self.controller.set_kernel_sensor_polling(live)
+            {
+                self.state.error = Some(e.to_string());
+            }
+        }
+        if !self.state.actions.is_empty() {
+            ctx.request_repaint();
+        }
+        self.window(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cpu_progress_is_not_a_finished_export() {
+        use diag_model::{CpuDegradationReport, SystemSnapshot};
+        let mut app = Desktop::new(
+            PortablePaths::current().unwrap(),
+            AppConfig::default(),
+            false,
+            UiPreferences::default(),
+            None,
+        );
+        app.state.snapshot = Some(Arc::new(SystemSnapshot::new(
+            std::time::SystemTime::now().into(),
+            14,
+            None,
+        )));
+        app.state.job = Some(Job::CpuDiag);
+        app.primary_event(DiagEvent::CpuProgress(Box::default()));
+        assert!(app.state.cpu.progress.is_some());
+        assert!(
+            app.state
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .last_cpu_degradation
+                .is_none()
+        );
+        let report = CpuDegradationReport {
+            stop_reason: "Cancelled".into(),
+            ..Default::default()
+        };
+        app.primary_event(DiagEvent::CpuReport(Box::new(report.clone())));
+        assert!(app.state.cpu.progress.is_none());
+        assert_eq!(
+            app.state
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .last_cpu_degradation
+                .as_ref(),
+            Some(&report)
+        );
+    }
+    #[test]
+    fn only_failed_primary_recording_discards_live_preview() {
+        let mut app = Desktop::new(
+            PortablePaths::current().unwrap(),
+            AppConfig::default(),
+            false,
+            UiPreferences::default(),
+            None,
+        );
+        app.state.job = Some(Job::Session);
+        app.state.recording = Some(Arc::default());
+        app.event(DiagEvent::Failed("FileList".into()));
+        assert!(app.state.recording.is_some());
+        app.primary_event(DiagEvent::Failed("Sample".into()));
+        assert!(app.state.recording.is_none());
+        assert_eq!(app.state.error.as_deref(), Some("Sample"));
+    }
+    #[test]
+    fn hot_swap_blocks_stale_self_test_and_failed_refresh_restores_days() {
+        use diag_model::{SelfTestRecord, SystemSnapshot};
+        let mut app = Desktop::new(
+            PortablePaths::current().unwrap(),
+            AppConfig::default(),
+            false,
+            UiPreferences::default(),
+            None,
+        );
+        let before = DriveStorageReport {
+            serial: "A".into(),
+            ..Default::default()
+        };
+        let after = DriveStorageReport {
+            serial: "B".into(),
+            ..before.clone()
+        };
+        let mut snap = SystemSnapshot::new(std::time::SystemTime::now().into(), 7, None);
+        snap.storage = Some(vec![after]);
+        app.event(DiagEvent::Snapshot(Box::new(snap)));
+        app.event(DiagEvent::Test(Box::new(before), SelfTestRecord::default()));
+        assert!(selected(&app.state).unwrap().self_test.is_none());
+        assert_eq!(app.state.error.as_deref(), Some("Storage:DriveChanged"));
+        app.state.job = Some(Job::Snapshot);
+        app.state.days = 30;
+        app.primary_event(DiagEvent::Failed("Snapshot".into()));
+        assert_eq!(app.state.days, 7);
+    }
+}

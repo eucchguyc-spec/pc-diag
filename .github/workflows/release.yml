@@ -1,0 +1,101 @@
+name: Signed portable release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pc-diag-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      TAG: ${{ github.ref_name }}
+      PC_DIAG_REPO_OWNER: ${{ github.repository_owner }}
+      PC_DIAG_REPO_NAME: ${{ github.event.repository.name }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check stable tag and workspace version
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:TAG -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Invalid release tag' }
+          $project = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or !$project.packages) { throw 'Cannot read Cargo workspace' }
+          foreach ($package in $project.packages) {
+            if ($package.version -cne $env:TAG.Substring(1)) { throw "Tag mismatch for $($package.name)" }
+          }
+
+      - name: Build and test locked sources
+        run: |
+          cargo test --workspace --locked
+          if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
+          cargo build --release --workspace --locked
+          if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
+
+      - name: Package explicit release inputs
+        env:
+          WITH_PAWNIO: ${{ vars.BUNDLE_PAWNIO == 'true' }}
+        run: |
+          $bundle = ($env:WITH_PAWNIO -eq 'true') -and (Test-Path -LiteralPath 'drivers/pawnio' -PathType Container)
+          .\scripts\release-bundle.ps1 -Tag $env:TAG -Repository $env:GITHUB_REPOSITORY -BundlePawnio:$bundle
+
+      - name: Sign original bytes and verify the embedded public key
+        env:
+          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_SIGNING_PRIVATE_KEY)) { throw 'Signing secret unavailable' }
+          .\target\release\diag-cli.exe update sign --key-env UPDATE_SIGNING_PRIVATE_KEY --require-embedded --manifest target/release-assets/manifest.json --out target/release-assets/manifest.json.sig
+          if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
+
+      - name: Reject previously published tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $published = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .tag_name'
+          if ($LASTEXITCODE -ne 0 -or $env:TAG -cin @($published)) { throw 'Release history unavailable or tag already published' }
+
+      - name: Upload all three files as a draft
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          body_path: release-notes.md
+          draft: true
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            target/release-assets/pc-diag-${{ github.ref_name }}-windows-x64.zip
+            target/release-assets/manifest.json
+            target/release-assets/manifest.json.sig
+
+      - name: Verify draft assets before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $TAG = $env:TAG
+          function Test-ReleaseAssets([bool]$Draft) {
+            $r = gh release view $TAG --json tagName,isDraft,isPrerelease,assets | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $r.tagName -cne $TAG -or $r.isDraft -ne $Draft -or $r.isPrerelease -or $r.assets.Count -ne 3) { throw 'Unexpected release state' }
+            foreach ($name in "pc-diag-$TAG-windows-x64.zip",'manifest.json','manifest.json.sig') {
+              $file = Get-Item -LiteralPath "target/release-assets/$name"
+              $asset = @($r.assets | Where-Object name -CEQ $name)
+              if ($asset.Count -ne 1 -or $file.Length -le 0 -or $asset[0].size -ne $file.Length -or $asset[0].state -ne 'uploaded') { throw "Invalid upload $name" }
+              if ($asset[0].digest -and $asset[0].digest -ne "sha256:$((Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash)") { throw "Invalid upload digest $name" }
+              "$name $($file.Length) bytes"
+            }
+          }
+          Test-ReleaseAssets $true
+          gh release edit "$TAG" --draft=false --prerelease=false
+          if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
+          Test-ReleaseAssets $false

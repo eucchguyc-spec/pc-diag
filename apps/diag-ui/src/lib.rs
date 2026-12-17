@@ -1,0 +1,24 @@
+//! Shared UI code and tests never inherit the executable's UAC manifest.
+#![forbid(unsafe_code)]
+mod app;
+mod charts;
+mod clock;
+mod codes;
+mod cpu_diag;
+mod devices;
+mod jump;
+mod monitor;
+mod readiness;
+mod sensors;
+mod shell;
+mod state;
+mod theme;
+mod timeline;
+mod updates;
+#[cfg(debug_assertions)]
+mod verify;
+mod views;
+pub use app::Desktop;
+pub use theme::install;
+#[cfg(debug_assertions)]
+pub use verify::{map_benchmark, timeline_benchmark};

@@ -1,0 +1,338 @@
+use super::*;
+use diag_model::{CoreDegradationResult, DegradationAnomaly};
+
+fn status(r: &Report, l: Lang) -> (&'static str, Color32) {
+    if r.overall_passed {
+        return (l.t("本次通過", "Pass"), GREEN);
+    }
+    if !r.anomalies.is_empty() {
+        return (l.t("發現異常", "Anomalies detected"), RED);
+    }
+    match r.stop_reason.as_str() {
+        "Cancelled" => (l.t("已停止", "Stopped"), AMBER),
+        "PackageTemperatureLimit" => (l.t("達到溫度上限", "Package limit"), RED),
+        "PackageTemperatureLost" => (l.t("封裝溫度訊號中斷", "Package reading lost"), AMBER),
+        "CpuTelemetryTimeout" => (l.t("核心感測器讀取逾時", "Sensor timeout"), AMBER),
+        "CpuTelemetryUnavailable" => (l.t("核心感測器連線中斷", "Sensor connection lost"), AMBER),
+        "IncompleteCoverage" => (
+            l.t("部分已選核心未測試", "Some selected cores untested"),
+            AMBER,
+        ),
+        "CompletedWheaUnavailable" => (
+            l.t(
+                "已完成負載，未能核對 WHEA",
+                "Workloads complete, WHEA unavailable",
+            ),
+            AMBER,
+        ),
+        "WorkerUnavailable" => (l.t("工作程序未能完成", "Worker incomplete"), AMBER),
+        "StartupTimeout" | "WorkerTimeout" => (l.t("工作程序逾時", "Worker timeout"), AMBER),
+        _ => (l.t("未完成驗證", "Inconclusive"), AMBER),
+    }
+}
+
+fn banner(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang) {
+    let temp = |v: Option<f32>| v.map_or("N/A".into(), |t| format!("{t:.1} °C"));
+    let live = progress.is_some();
+    section(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            if let Some(p) = progress {
+                theme::badge(
+                    ui,
+                    &format!(
+                        "{}  {}/{}",
+                        l.t("輪次", "Pass"),
+                        p.loop_index,
+                        passes(r.config.loops)
+                    ),
+                    BLUE,
+                );
+                title(ui, workload(l, p.workload));
+                let detail = if p.active_cores.is_empty() {
+                    l.t("準備中", "Preparing").to_owned()
+                } else {
+                    format!(
+                        "{}  {:.1} / {} s",
+                        l.t("本階段", "Stage"),
+                        p.stage_elapsed_ms as f64 / 1000.,
+                        p.stage_total_secs
+                    )
+                };
+                ui.label(mono(detail, MUTED));
+            } else {
+                let (text, tint) = status(r, l);
+                theme::badge(ui, text, tint);
+                ui.label(mono(
+                    format!(
+                        "{}/{}  ·  {}",
+                        r.completed_loops,
+                        passes(r.config.loops),
+                        clock(r.actual_duration_secs as u64)
+                    ),
+                    TEXT,
+                ));
+                ui.label(mono(&r.stop_reason, MUTED));
+            }
+            ui.add_space(8.);
+            let label = if live {
+                l.t("封裝", "Package")
+            } else {
+                l.t("峰值", "Peak")
+            };
+            let reading = progress.map_or(r.peak_pkg_temp_c, |p| p.package_temp_c);
+            ui.label(mono(
+                format!("{label}  {}", temp(reading)),
+                if reading.is_none() { AMBER } else { TEXT },
+            ));
+            if !r.whea_available {
+                theme::badge(ui, l.t("WHEA 未取得", "WHEA unavailable"), AMBER);
+            } else {
+                ui.label(mono("WHEA 19/18", MUTED));
+            }
+            if let Some(warning) = r.warnings.first() {
+                theme::badge(
+                    ui,
+                    &format!("{} {}", l.t("警告", "Warnings"), r.warnings.len()),
+                    AMBER,
+                )
+                .on_hover_text(if r.warnings.len() == 1 {
+                    warning.to_owned()
+                } else {
+                    r.warnings.join("\n")
+                });
+            }
+        });
+        if let Some(p) = progress {
+            let fraction =
+                (p.stage_elapsed_ms as f32 / 1000. / p.stage_total_secs.max(1) as f32).min(1.);
+            ui.add(
+                egui::ProgressBar::new(fraction)
+                    .desired_width(ui.available_width())
+                    .desired_height(4.)
+                    .fill(BLUE),
+            );
+        } else {
+            theme::label(ui,l.t("結果僅反映本次負載。異常核心編號按工作綁定或 WHEA APIC ID 標記。","Evidence for this run only. Core attribution follows worker affinity or WHEA APIC ID."));
+        }
+    });
+}
+
+fn panel(ui: &mut Ui, c: &CoreDegradationResult, map: &Map, active: bool, l: Lang, width: f32) {
+    let (r, response) = ui.allocate_exact_size(vec2(width, 90.), Sense::hover());
+    let painter = ui.painter_at(r);
+    let (state, tint) = match c.verdict {
+        Verdict::Fail => ("FAIL", RED),
+        _ if active => (l.t("運算中", "RUN"), BLUE),
+        Verdict::Pass => ("PASS", GREEN),
+        Verdict::Skipped => (l.t("略過", "SKIP"), MUTED),
+        Verdict::Untested => (l.t("未測", "IDLE"), MUTED),
+    };
+    let failed = c.verdict == Verdict::Fail;
+    let emphasis = active || failed;
+    painter.rect_filled(
+        r,
+        7.,
+        if emphasis {
+            tint.gamma_multiply(0.105)
+        } else {
+            CARD
+        },
+    );
+    painter.rect_stroke(
+        r,
+        7.,
+        (
+            if emphasis { 1.5 } else { 1. },
+            if emphasis { tint } else { BORDER },
+        ),
+        StrokeKind::Inside,
+    );
+    let text = |y: f32, left: bool, size: f32, txt: &str, color: Color32| {
+        painter.text(
+            pos2(
+                if left {
+                    r.left() + 10.
+                } else {
+                    r.right() - 10.
+                },
+                r.top() + y,
+            ),
+            if left {
+                Align2::LEFT_CENTER
+            } else {
+                Align2::RIGHT_CENTER
+            },
+            txt,
+            FontId::monospace(size),
+            color,
+        )
+    };
+    let id = map
+        .cores
+        .iter()
+        .find(|v| v.core_index == c.core_index)
+        .map_or_else(|| format!("#{}", c.core_index), |v| label(map, v));
+    let drawn = text(
+        15.,
+        true,
+        15.,
+        &id,
+        if c.is_p_core {
+            BLUE
+        } else {
+            crate::sensors::CYAN
+        },
+    );
+    if c.is_favored {
+        star(ui, drawn.right_center() + vec2(10., 0.), 6.);
+    }
+    let mark = text(15., false, 12., state, tint);
+    painter.circle_filled(mark.left_center() - vec2(8., 0.), 3., tint);
+    let freq = c
+        .peak_freq_mhz
+        .map_or("— MHz".into(), |n| format!("{n:.0} MHz"));
+    let perf = c.peak_perf_pct.map_or("— %".into(), |n| format!("{n:.1}%"));
+    text(
+        37.,
+        true,
+        14.,
+        &freq,
+        if c.peak_freq_mhz.is_some() {
+            TEXT
+        } else {
+            MUTED
+        },
+    );
+    text(
+        37.,
+        false,
+        12.,
+        &perf,
+        if c.thermal_throttled { AMBER } else { MUTED },
+    );
+    let errors = c.checksum_errors.saturating_add(c.exceptions_caught);
+    let ids = apic(&c.apic_ids);
+    text(57., true, 11.5, &format!("APIC {ids}"), MUTED);
+    text(
+        57.,
+        false,
+        11.5,
+        &format!("CRC {}", c.checksum_errors),
+        if c.checksum_errors > 0 { RED } else { MUTED },
+    );
+    text(
+        75.,
+        true,
+        11.5,
+        &format!("WHEA {}/{}", c.whea_19_count, c.whea_18_count),
+        if c.whea_19_count > 0 || c.whea_18_count > 0 {
+            RED
+        } else {
+            MUTED
+        },
+    );
+    text(
+        75.,
+        false,
+        11.5,
+        &format!("EXC {}", c.exceptions_caught),
+        if c.exceptions_caught > 0 { RED } else { MUTED },
+    );
+    response.on_hover_text(format!(
+        "{} #{}   ·   APIC {}\n{}  {}   ·   {}  {}\n{}  {}   ·   {}  {}\n{}",
+        l.t("物理核心", "Physical core"),
+        c.core_index,
+        ids,
+        l.t("已驗證區塊", "Verified blocks"),
+        c.verified_blocks,
+        l.t("運算異常", "Compute faults"),
+        errors,
+        l.t("峰值倍頻", "Peak ratio"),
+        c.peak_ratio.map_or("—".into(), |n| format!("{n:.1}×")),
+        l.t("溫度降頻", "Thermal throttle"),
+        if c.thermal_throttled {
+            l.t("是", "Yes")
+        } else {
+            l.t("未觀察到", "Not observed")
+        },
+        l.t(
+            "CRC 校驗錯位 · WHEA 19/18 · EXC 工作者例外",
+            "CRC mismatch · WHEA 19/18 · EXC worker exception"
+        )
+    ));
+}
+
+fn anomaly(ui: &mut Ui, e: &DegradationAnomaly, l: Lang) {
+    let elapsed = crate::clock::get(ui).tagged(e.timestamp_utc, "%H:%M:%S%.3f");
+    let source = format!(
+        "{} {} · APIC {}",
+        l.t("物理核心", "Core"),
+        e.physical_core.map_or("—".into(), |n| format!("#{n}")),
+        e.apic_id.map_or("—".into(), |n| n.to_string())
+    );
+    let text = format!(
+        "{elapsed} · {} {} · {} · {source}",
+        l.t("輪次", "Pass"),
+        e.loop_index,
+        workload(l, e.workload)
+    );
+    ui.horizontal(|ui| {
+        ui.label(mono(text, TEXT));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            crate::jump::event(ui, l, e.channel.as_deref(), e.event_record_id);
+        });
+    });
+    let details = format!("{}   ·   {}", e.kind, e.detail);
+    ui.add(egui::Label::new(mono(&details, RED)).truncate())
+        .on_hover_text(details);
+}
+
+pub(super) fn show(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang) {
+    banner(ui, r, progress, l);
+    if !r.anomalies.is_empty() {
+        section(ui, |ui| {
+            ui.horizontal(|ui| {
+                title(ui, l.t("異常明細", "Anomalies"));
+                theme::badge(ui, &r.anomalies.len().to_string(), RED);
+            });
+            egui::ScrollArea::vertical()
+                .id_salt("cpu.faults")
+                .max_height(138.)
+                .show_rows(ui, 54., r.anomalies.len(), |ui, range| {
+                    for i in range {
+                        ui.push_id(i, |ui| {
+                            anomaly(ui, &r.anomalies[r.anomalies.len() - 1 - i], l)
+                        });
+                    }
+                });
+        });
+    }
+    ui.horizontal_wrapped(|ui|{
+        title(ui,l.t("核心體質矩陣","Core results"));
+        let passed=r.core_results.iter().filter(|c|c.verdict==Verdict::Pass).count();
+        let failed=r.core_results.iter().filter(|c|c.verdict==Verdict::Fail).count();
+        ui.label(mono(format!("{passed} PASS"),GREEN));
+        ui.label(mono(format!("{failed} FAIL"),if failed==0{MUTED}else{RED}));
+        ui.add_space(8.);
+        theme::label(ui,l.t("峰值頻率及效能   ·   CRC 錯位   ·   WHEA 19/18   ·   EXC 例外","Peak clock and performance   ·   CRC mismatch   ·   WHEA 19/18   ·   EXC exception"));
+    });
+    let gap = 7.;
+    ui.spacing_mut().item_spacing = vec2(gap, gap);
+    let width = ui.available_width();
+    let cols = (((width + gap) / 172.).floor() as usize).clamp(1, 10);
+    let cell = (width + gap) / cols as f32 - gap;
+    for row in r.core_results.chunks(cols) {
+        ui.horizontal(|ui| {
+            for c in row {
+                panel(
+                    ui,
+                    c,
+                    &r.topology,
+                    progress.is_some_and(|p| p.active_cores.contains(&c.core_index)),
+                    l,
+                    cell,
+                );
+            }
+        });
+    }
+}

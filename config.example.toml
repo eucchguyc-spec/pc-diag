@@ -1,0 +1,62 @@
+[events]
+lookback_days = 14
+format = "table"
+
+[storage]
+nvme_temp_limit_c = 70
+sata_temp_limit_c = 60
+hdd_temp_limit_c = 55
+block_timeout_ms = 3000
+
+[cpu_diag]
+preset = "Quick"
+loops = 2
+core_selection = "AllPCores"
+failure_policy = "StopOnFirstError"
+pkg_temp_limit_c = 100
+
+[sensors]
+poll_interval_ms = 1000
+
+[kernel_sensors]
+enable_on_startup = false
+block_on_anticheat = true
+poll_interval_ms = 1000
+
+[session]
+default_duration_secs = 60
+interval_ms = 200
+enable_etw_present = true
+enable_etw_dpc = true
+vram_ratio = 0.95
+copy_pct = 15.0
+cpu_perf_drop_pct = 25.0
+thermal_delta_c = 20
+dpc_us = 1000.0
+dpc_pct = 5.0
+page_reads_per_sec = 50.0
+disk_read_ms = 50.0
+single_core_pct = 98.0
+cpu_total_below_pct = 85.0
+background_cpu_pct = 15.0
+background_gpu_pct = 15.0
+frame_spike_factor = 2.5
+
+[timeline]
+include_app_crashes = true
+include_usb_churn = true
+cluster_gap_secs = 300
+
+[update]
+enabled = true
+check_on_startup = true
+repo_owner = "eucchguyc-spec"
+repo_name = "pc-diag"
+skipped_version = ""
+
+[ui]
+local_time = true
+language = "zh-Hant"
+width = 1320.0
+height = 860.0
+maximized = false
