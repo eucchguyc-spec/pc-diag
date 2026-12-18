@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "db_version": 2026121801,
+  "db_version": 2026121802,
   "entries": [
     {
       "id": "win-pnp-code-43-usb",
@@ -1630,6 +1630,5676 @@
       "check": "核心傾印的鎖定擁有者 · 等候執行緒堆疊",
       "source": "curated",
       "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000002",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000002"
+      },
+      "severity": "info",
+      "title": "DEVICE_QUEUE_NOT_BUSY",
+      "spec": "Windows Bug Check 0x00000002",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000003",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000003"
+      },
+      "severity": "info",
+      "title": "INVALID_AFFINITY_SET",
+      "spec": "Windows Bug Check 0x00000003",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000004",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000004"
+      },
+      "severity": "info",
+      "title": "INVALID_DATA_ACCESS_TRAP",
+      "spec": "Windows Bug Check 0x00000004",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000005",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000005"
+      },
+      "severity": "info",
+      "title": "INVALID_PROCESS_ATTACH_ATTEMPT",
+      "spec": "Windows Bug Check 0x00000005",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000006",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000006"
+      },
+      "severity": "info",
+      "title": "INVALID_PROCESS_DETACH_ATTEMPT",
+      "spec": "Windows Bug Check 0x00000006",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000007",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000007"
+      },
+      "severity": "info",
+      "title": "INVALID_SOFTWARE_INTERRUPT",
+      "spec": "Windows Bug Check 0x00000007",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000008",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000008"
+      },
+      "severity": "info",
+      "title": "IRQL_NOT_DISPATCH_LEVEL",
+      "spec": "Windows Bug Check 0x00000008",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000009",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000009"
+      },
+      "severity": "info",
+      "title": "IRQL_NOT_GREATER_OR_EQUAL",
+      "spec": "Windows Bug Check 0x00000009",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000000B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000000B"
+      },
+      "severity": "info",
+      "title": "NO_EXCEPTION_HANDLING_SUPPORT",
+      "spec": "Windows Bug Check 0x0000000B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000000C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000000C"
+      },
+      "severity": "info",
+      "title": "MAXIMUM_WAIT_OBJECTS_EXCEEDED",
+      "spec": "Windows Bug Check 0x0000000C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000000D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000000D"
+      },
+      "severity": "info",
+      "title": "MUTEX_LEVEL_NUMBER_VIOLATION",
+      "spec": "Windows Bug Check 0x0000000D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000000E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000000E"
+      },
+      "severity": "info",
+      "title": "NO_USER_MODE_CONTEXT",
+      "spec": "Windows Bug Check 0x0000000E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000000F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000000F"
+      },
+      "severity": "info",
+      "title": "SPIN_LOCK_ALREADY_OWNED",
+      "spec": "Windows Bug Check 0x0000000F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000010",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000010"
+      },
+      "severity": "info",
+      "title": "SPIN_LOCK_NOT_OWNED",
+      "spec": "Windows Bug Check 0x00000010",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000011",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000011"
+      },
+      "severity": "info",
+      "title": "THREAD_NOT_MUTEX_OWNER",
+      "spec": "Windows Bug Check 0x00000011",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000012",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000012"
+      },
+      "severity": "info",
+      "title": "TRAP_CAUSE_UNKNOWN",
+      "spec": "Windows Bug Check 0x00000012",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000013",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000013"
+      },
+      "severity": "info",
+      "title": "EMPTY_THREAD_REAPER_LIST",
+      "spec": "Windows Bug Check 0x00000013",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000014",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000014"
+      },
+      "severity": "info",
+      "title": "CREATE_DELETE_LOCK_NOT_LOCKED",
+      "spec": "Windows Bug Check 0x00000014",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000015",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000015"
+      },
+      "severity": "info",
+      "title": "LAST_CHANCE_CALLED_FROM_KMODE",
+      "spec": "Windows Bug Check 0x00000015",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000016",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000016"
+      },
+      "severity": "info",
+      "title": "CID_HANDLE_CREATION",
+      "spec": "Windows Bug Check 0x00000016",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000017",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000017"
+      },
+      "severity": "info",
+      "title": "CID_HANDLE_DELETION",
+      "spec": "Windows Bug Check 0x00000017",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000018",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000018"
+      },
+      "severity": "info",
+      "title": "REFERENCE_BY_POINTER",
+      "spec": "Windows Bug Check 0x00000018",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000001B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000001B"
+      },
+      "severity": "info",
+      "title": "PFN_SHARE_COUNT",
+      "spec": "Windows Bug Check 0x0000001B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000001C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000001C"
+      },
+      "severity": "info",
+      "title": "PFN_REFERENCE_COUNT",
+      "spec": "Windows Bug Check 0x0000001C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000001D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000001D"
+      },
+      "severity": "info",
+      "title": "NO_SPIN_LOCK_AVAILABLE",
+      "spec": "Windows Bug Check 0x0000001D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000001F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000001F"
+      },
+      "severity": "info",
+      "title": "SHARED_RESOURCE_CONV_ERROR",
+      "spec": "Windows Bug Check 0x0000001F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000020",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000020"
+      },
+      "severity": "info",
+      "title": "KERNEL_APC_PENDING_DURING_EXIT",
+      "spec": "Windows Bug Check 0x00000020",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000021",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000021"
+      },
+      "severity": "info",
+      "title": "QUOTA_UNDERFLOW",
+      "spec": "Windows Bug Check 0x00000021",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000022",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000022"
+      },
+      "severity": "info",
+      "title": "FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x00000022",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000025",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000025"
+      },
+      "severity": "info",
+      "title": "NPFS_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x00000025",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000026",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000026"
+      },
+      "severity": "info",
+      "title": "CDFS_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x00000026",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000027",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000027"
+      },
+      "severity": "info",
+      "title": "RDR_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x00000027",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000028",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000028"
+      },
+      "severity": "info",
+      "title": "CORRUPT_ACCESS_TOKEN",
+      "spec": "Windows Bug Check 0x00000028",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000029",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000029"
+      },
+      "severity": "info",
+      "title": "SECURITY_SYSTEM",
+      "spec": "Windows Bug Check 0x00000029",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000002A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000002A"
+      },
+      "severity": "info",
+      "title": "INCONSISTENT_IRP",
+      "spec": "Windows Bug Check 0x0000002A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000002B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000002B"
+      },
+      "severity": "info",
+      "title": "PANIC_STACK_SWITCH",
+      "spec": "Windows Bug Check 0x0000002B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000002C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000002C"
+      },
+      "severity": "info",
+      "title": "PORT_DRIVER_INTERNAL",
+      "spec": "Windows Bug Check 0x0000002C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000002D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000002D"
+      },
+      "severity": "info",
+      "title": "SCSI_DISK_DRIVER_INTERNAL",
+      "spec": "Windows Bug Check 0x0000002D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000002F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000002F"
+      },
+      "severity": "info",
+      "title": "INSTRUCTION_BUS_ERROR",
+      "spec": "Windows Bug Check 0x0000002F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000030",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000030"
+      },
+      "severity": "info",
+      "title": "SET_OF_INVALID_CONTEXT",
+      "spec": "Windows Bug Check 0x00000030",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000031",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000031"
+      },
+      "severity": "info",
+      "title": "PHASE0_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000031",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000032",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000032"
+      },
+      "severity": "info",
+      "title": "PHASE1_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000032",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000033",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000033"
+      },
+      "severity": "info",
+      "title": "UNEXPECTED_INITIALIZATION_CALL",
+      "spec": "Windows Bug Check 0x00000033",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000036",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000036"
+      },
+      "severity": "info",
+      "title": "DEVICE_REFERENCE_COUNT_NOT_ZERO",
+      "spec": "Windows Bug Check 0x00000036",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000037",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000037"
+      },
+      "severity": "info",
+      "title": "FLOPPY_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x00000037",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000038",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000038"
+      },
+      "severity": "info",
+      "title": "SERIAL_DRIVER_INTERNAL",
+      "spec": "Windows Bug Check 0x00000038",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000039",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000039"
+      },
+      "severity": "info",
+      "title": "SYSTEM_EXIT_OWNED_MUTEX",
+      "spec": "Windows Bug Check 0x00000039",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000003A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000003A"
+      },
+      "severity": "info",
+      "title": "SYSTEM_UNWIND_PREVIOUS_USER",
+      "spec": "Windows Bug Check 0x0000003A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000003C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000003C"
+      },
+      "severity": "info",
+      "title": "INTERRUPT_UNWIND_ATTEMPTED",
+      "spec": "Windows Bug Check 0x0000003C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000003D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000003D"
+      },
+      "severity": "info",
+      "title": "INTERRUPT_EXCEPTION_NOT_HANDLED",
+      "spec": "Windows Bug Check 0x0000003D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000003E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000003E"
+      },
+      "severity": "info",
+      "title": "MULTIPROCESSOR_CONFIGURATION_NOT_SUPPORTED",
+      "spec": "Windows Bug Check 0x0000003E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000003F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000003F"
+      },
+      "severity": "info",
+      "title": "NO_MORE_SYSTEM_PTES",
+      "spec": "Windows Bug Check 0x0000003F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000040",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000040"
+      },
+      "severity": "info",
+      "title": "TARGET_MDL_TOO_SMALL",
+      "spec": "Windows Bug Check 0x00000040",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000041",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000041"
+      },
+      "severity": "info",
+      "title": "MUST_SUCCEED_POOL_EMPTY",
+      "spec": "Windows Bug Check 0x00000041",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000042",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000042"
+      },
+      "severity": "info",
+      "title": "ATDISK_DRIVER_INTERNAL",
+      "spec": "Windows Bug Check 0x00000042",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000043",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000043"
+      },
+      "severity": "info",
+      "title": "NO_SUCH_PARTITION",
+      "spec": "Windows Bug Check 0x00000043",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000045",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000045"
+      },
+      "severity": "info",
+      "title": "INSUFFICIENT_SYSTEM_MAP_REGS",
+      "spec": "Windows Bug Check 0x00000045",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000046",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000046"
+      },
+      "severity": "info",
+      "title": "DEREF_UNKNOWN_LOGON_SESSION",
+      "spec": "Windows Bug Check 0x00000046",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000047",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000047"
+      },
+      "severity": "info",
+      "title": "REF_UNKNOWN_LOGON_SESSION",
+      "spec": "Windows Bug Check 0x00000047",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000048",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000048"
+      },
+      "severity": "info",
+      "title": "CANCEL_STATE_IN_COMPLETED_IRP",
+      "spec": "Windows Bug Check 0x00000048",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000049",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000049"
+      },
+      "severity": "info",
+      "title": "PAGE_FAULT_WITH_INTERRUPTS_OFF",
+      "spec": "Windows Bug Check 0x00000049",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000004B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000004B"
+      },
+      "severity": "info",
+      "title": "STREAMS_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x0000004B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000004C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000004C"
+      },
+      "severity": "info",
+      "title": "FATAL_UNHANDLED_HARD_ERROR",
+      "spec": "Windows Bug Check 0x0000004C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000004D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000004D"
+      },
+      "severity": "info",
+      "title": "NO_PAGES_AVAILABLE",
+      "spec": "Windows Bug Check 0x0000004D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000004F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000004F"
+      },
+      "severity": "info",
+      "title": "NDIS_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x0000004F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000052",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000052"
+      },
+      "severity": "info",
+      "title": "MAILSLOT_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x00000052",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000053",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000053"
+      },
+      "severity": "info",
+      "title": "NO_BOOT_DEVICE",
+      "spec": "Windows Bug Check 0x00000053",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000054",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000054"
+      },
+      "severity": "info",
+      "title": "LM_SERVER_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x00000054",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000055",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000055"
+      },
+      "severity": "info",
+      "title": "DATA_COHERENCY_EXCEPTION",
+      "spec": "Windows Bug Check 0x00000055",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000056",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000056"
+      },
+      "severity": "info",
+      "title": "INSTRUCTION_COHERENCY_EXCEPTION",
+      "spec": "Windows Bug Check 0x00000056",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000057",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000057"
+      },
+      "severity": "info",
+      "title": "XNS_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x00000057",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000058",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000058"
+      },
+      "severity": "info",
+      "title": "FTDISK_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x00000058",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000059",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000059"
+      },
+      "severity": "info",
+      "title": "PINBALL_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x00000059",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000005A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000005A"
+      },
+      "severity": "info",
+      "title": "CRITICAL_SERVICE_FAILED",
+      "spec": "Windows Bug Check 0x0000005A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000005B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000005B"
+      },
+      "severity": "info",
+      "title": "SET_ENV_VAR_FAILED",
+      "spec": "Windows Bug Check 0x0000005B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000005C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000005C"
+      },
+      "severity": "info",
+      "title": "HAL_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000005C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000005D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000005D"
+      },
+      "severity": "info",
+      "title": "UNSUPPORTED_PROCESSOR",
+      "spec": "Windows Bug Check 0x0000005D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000005E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000005E"
+      },
+      "severity": "info",
+      "title": "OBJECT_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000005E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000005F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000005F"
+      },
+      "severity": "info",
+      "title": "SECURITY_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000005F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000060",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000060"
+      },
+      "severity": "info",
+      "title": "PROCESS_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000060",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000061",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000061"
+      },
+      "severity": "info",
+      "title": "HAL1_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000061",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000062",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000062"
+      },
+      "severity": "info",
+      "title": "OBJECT1_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000062",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000063",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000063"
+      },
+      "severity": "info",
+      "title": "SECURITY1_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000063",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000064",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000064"
+      },
+      "severity": "info",
+      "title": "SYMBOLIC_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000064",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000065",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000065"
+      },
+      "severity": "info",
+      "title": "MEMORY1_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000065",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000066",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000066"
+      },
+      "severity": "info",
+      "title": "CACHE_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000066",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000067",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000067"
+      },
+      "severity": "info",
+      "title": "CONFIG_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000067",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000068",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000068"
+      },
+      "severity": "info",
+      "title": "FILE_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000068",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000069",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000069"
+      },
+      "severity": "info",
+      "title": "IO1_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000069",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000006A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000006A"
+      },
+      "severity": "info",
+      "title": "LPC_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000006A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000006B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000006B"
+      },
+      "severity": "info",
+      "title": "PROCESS1_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000006B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000006C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000006C"
+      },
+      "severity": "info",
+      "title": "REFMON_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000006C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000006D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000006D"
+      },
+      "severity": "info",
+      "title": "SESSION1_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000006D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000006E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000006E"
+      },
+      "severity": "info",
+      "title": "SESSION2_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000006E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000006F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000006F"
+      },
+      "severity": "info",
+      "title": "SESSION3_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000006F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000070",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000070"
+      },
+      "severity": "info",
+      "title": "SESSION4_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000070",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000071",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000071"
+      },
+      "severity": "info",
+      "title": "SESSION5_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000071",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000072",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000072"
+      },
+      "severity": "info",
+      "title": "ASSIGN_DRIVE_LETTERS_FAILED",
+      "spec": "Windows Bug Check 0x00000072",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000073",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000073"
+      },
+      "severity": "info",
+      "title": "CONFIG_LIST_FAILED",
+      "spec": "Windows Bug Check 0x00000073",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000075",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000075"
+      },
+      "severity": "info",
+      "title": "CANNOT_WRITE_CONFIGURATION",
+      "spec": "Windows Bug Check 0x00000075",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000076",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000076"
+      },
+      "severity": "info",
+      "title": "PROCESS_HAS_LOCKED_PAGES",
+      "spec": "Windows Bug Check 0x00000076",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000078",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000078"
+      },
+      "severity": "info",
+      "title": "PHASE0_EXCEPTION",
+      "spec": "Windows Bug Check 0x00000078",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000079",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000079"
+      },
+      "severity": "info",
+      "title": "MISMATCHED_HAL",
+      "spec": "Windows Bug Check 0x00000079",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000007C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000007C"
+      },
+      "severity": "info",
+      "title": "BUGCODE_NDIS_DRIVER",
+      "spec": "Windows Bug Check 0x0000007C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000007D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000007D"
+      },
+      "severity": "info",
+      "title": "INSTALL_MORE_MEMORY",
+      "spec": "Windows Bug Check 0x0000007D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000081",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000081"
+      },
+      "severity": "info",
+      "title": "SPIN_LOCK_INIT_FAILURE",
+      "spec": "Windows Bug Check 0x00000081",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000082",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000082"
+      },
+      "severity": "info",
+      "title": "DFS_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x00000082",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000085",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000085"
+      },
+      "severity": "info",
+      "title": "SETUP_FAILURE",
+      "spec": "Windows Bug Check 0x00000085",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000008B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000008B"
+      },
+      "severity": "info",
+      "title": "MBR_CHECKSUM_MISMATCH",
+      "spec": "Windows Bug Check 0x0000008B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000008E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000008E"
+      },
+      "severity": "info",
+      "title": "KERNEL_MODE_EXCEPTION_NOT_HANDLED",
+      "spec": "Windows Bug Check 0x0000008E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000008F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000008F"
+      },
+      "severity": "info",
+      "title": "PP0_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000008F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000090",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000090"
+      },
+      "severity": "info",
+      "title": "PP1_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x00000090",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000092",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000092"
+      },
+      "severity": "info",
+      "title": "UP_DRIVER_ON_MP_SYSTEM",
+      "spec": "Windows Bug Check 0x00000092",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000093",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000093"
+      },
+      "severity": "info",
+      "title": "INVALID_KERNEL_HANDLE",
+      "spec": "Windows Bug Check 0x00000093",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000094",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000094"
+      },
+      "severity": "info",
+      "title": "KERNEL_STACK_LOCKED_AT_EXIT",
+      "spec": "Windows Bug Check 0x00000094",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000096",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000096"
+      },
+      "severity": "info",
+      "title": "INVALID_WORK_QUEUE_ITEM",
+      "spec": "Windows Bug Check 0x00000096",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000097",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000097"
+      },
+      "severity": "info",
+      "title": "BOUND_IMAGE_UNSUPPORTED",
+      "spec": "Windows Bug Check 0x00000097",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000098",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000098"
+      },
+      "severity": "info",
+      "title": "END_OF_NT_EVALUATION_PERIOD",
+      "spec": "Windows Bug Check 0x00000098",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000099",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000099"
+      },
+      "severity": "info",
+      "title": "INVALID_REGION_OR_SEGMENT",
+      "spec": "Windows Bug Check 0x00000099",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000009A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000009A"
+      },
+      "severity": "info",
+      "title": "SYSTEM_LICENSE_VIOLATION",
+      "spec": "Windows Bug Check 0x0000009A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000009B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000009B"
+      },
+      "severity": "info",
+      "title": "UDFS_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x0000009B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000009E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000009E"
+      },
+      "severity": "info",
+      "title": "USER_MODE_HEALTH_MONITOR",
+      "spec": "Windows Bug Check 0x0000009E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000A0",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000A0"
+      },
+      "severity": "info",
+      "title": "INTERNAL_POWER_ERROR",
+      "spec": "Windows Bug Check 0x000000A0",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000A1",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000A1"
+      },
+      "severity": "info",
+      "title": "PCI_BUS_DRIVER_INTERNAL",
+      "spec": "Windows Bug Check 0x000000A1",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000A2",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000A2"
+      },
+      "severity": "info",
+      "title": "MEMORY_IMAGE_CORRUPT",
+      "spec": "Windows Bug Check 0x000000A2",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000A3",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000A3"
+      },
+      "severity": "info",
+      "title": "ACPI_DRIVER_INTERNAL",
+      "spec": "Windows Bug Check 0x000000A3",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000A4",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000A4"
+      },
+      "severity": "info",
+      "title": "CNSS_FILE_SYSTEM_FILTER",
+      "spec": "Windows Bug Check 0x000000A4",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000A5",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000A5"
+      },
+      "severity": "info",
+      "title": "ACPI_BIOS_ERROR",
+      "spec": "Windows Bug Check 0x000000A5",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000A7",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000A7"
+      },
+      "severity": "info",
+      "title": "BAD_EXHANDLE",
+      "spec": "Windows Bug Check 0x000000A7",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000AC",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000AC"
+      },
+      "severity": "info",
+      "title": "HAL_MEMORY_ALLOCATION",
+      "spec": "Windows Bug Check 0x000000AC",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000AD",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000AD"
+      },
+      "severity": "info",
+      "title": "VIDEO_DRIVER_DEBUG_REPORT_REQUEST",
+      "spec": "Windows Bug Check 0x000000AD",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000B1",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000B1"
+      },
+      "severity": "info",
+      "title": "BGI_DETECTED_VIOLATION",
+      "spec": "Windows Bug Check 0x000000B1",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000B4",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000B4"
+      },
+      "severity": "info",
+      "title": "VIDEO_DRIVER_INIT_FAILURE",
+      "spec": "Windows Bug Check 0x000000B4",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000B8",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000B8"
+      },
+      "severity": "info",
+      "title": "ATTEMPTED_SWITCH_FROM_DPC",
+      "spec": "Windows Bug Check 0x000000B8",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000B9",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000B9"
+      },
+      "severity": "info",
+      "title": "CHIPSET_DETECTED_ERROR",
+      "spec": "Windows Bug Check 0x000000B9",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000BA",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000BA"
+      },
+      "severity": "info",
+      "title": "SESSION_HAS_VALID_VIEWS_ON_EXIT",
+      "spec": "Windows Bug Check 0x000000BA",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000BB",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000BB"
+      },
+      "severity": "info",
+      "title": "NETWORK_BOOT_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x000000BB",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000BC",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000BC"
+      },
+      "severity": "info",
+      "title": "NETWORK_BOOT_DUPLICATE_ADDRESS",
+      "spec": "Windows Bug Check 0x000000BC",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000BD",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000BD"
+      },
+      "severity": "info",
+      "title": "INVALID_HIBERNATED_STATE",
+      "spec": "Windows Bug Check 0x000000BD",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000BF",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000BF"
+      },
+      "severity": "info",
+      "title": "MUTEX_ALREADY_OWNED",
+      "spec": "Windows Bug Check 0x000000BF",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000C1",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000C1"
+      },
+      "severity": "info",
+      "title": "SPECIAL_POOL_DETECTED_MEMORY_CORRUPTION",
+      "spec": "Windows Bug Check 0x000000C1",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000C4",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000C4"
+      },
+      "severity": "info",
+      "title": "DRIVER_VERIFIER_DETECTED_VIOLATION",
+      "spec": "Windows Bug Check 0x000000C4",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000C6",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000C6"
+      },
+      "severity": "info",
+      "title": "DRIVER_CAUGHT_MODIFYING_FREED_POOL",
+      "spec": "Windows Bug Check 0x000000C6",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000C7",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000C7"
+      },
+      "severity": "info",
+      "title": "TIMER_OR_DPC_INVALID",
+      "spec": "Windows Bug Check 0x000000C7",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000C8",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000C8"
+      },
+      "severity": "info",
+      "title": "IRQL_UNEXPECTED_VALUE",
+      "spec": "Windows Bug Check 0x000000C8",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000C9",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000C9"
+      },
+      "severity": "info",
+      "title": "DRIVER_VERIFIER_IOMANAGER_VIOLATION",
+      "spec": "Windows Bug Check 0x000000C9",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000CA",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000CA"
+      },
+      "severity": "info",
+      "title": "PNP_DETECTED_FATAL_ERROR",
+      "spec": "Windows Bug Check 0x000000CA",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000CB",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000CB"
+      },
+      "severity": "info",
+      "title": "DRIVER_LEFT_LOCKED_PAGES_IN_PROCESS",
+      "spec": "Windows Bug Check 0x000000CB",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000CC",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000CC"
+      },
+      "severity": "info",
+      "title": "PAGE_FAULT_IN_FREED_SPECIAL_POOL",
+      "spec": "Windows Bug Check 0x000000CC",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000CD",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000CD"
+      },
+      "severity": "info",
+      "title": "PAGE_FAULT_BEYOND_END_OF_ALLOCATION",
+      "spec": "Windows Bug Check 0x000000CD",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000CE",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000CE"
+      },
+      "severity": "info",
+      "title": "DRIVER_UNLOADED_WITHOUT_CANCELLING_PENDING_OPERATIONS",
+      "spec": "Windows Bug Check 0x000000CE",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000CF",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000CF"
+      },
+      "severity": "info",
+      "title": "TERMINAL_SERVER_DRIVER_MADE_INCORRECT_MEMORY_REFERENCE",
+      "spec": "Windows Bug Check 0x000000CF",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000D0",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000D0"
+      },
+      "severity": "info",
+      "title": "DRIVER_CORRUPTED_MMPOOL",
+      "spec": "Windows Bug Check 0x000000D0",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000D2",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000D2"
+      },
+      "severity": "info",
+      "title": "BUGCODE_ID_DRIVER",
+      "spec": "Windows Bug Check 0x000000D2",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000D3",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000D3"
+      },
+      "severity": "info",
+      "title": "DRIVER_PORTION_MUST_BE_NONPAGED",
+      "spec": "Windows Bug Check 0x000000D3",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000D4",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000D4"
+      },
+      "severity": "info",
+      "title": "SYSTEM_SCAN_AT_RAISED_IRQL_CAUGHT_IMPROPER_DRIVER_UNLOAD",
+      "spec": "Windows Bug Check 0x000000D4",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000D5",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000D5"
+      },
+      "severity": "info",
+      "title": "DRIVER_PAGE_FAULT_IN_FREED_SPECIAL_POOL",
+      "spec": "Windows Bug Check 0x000000D5",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000D6",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000D6"
+      },
+      "severity": "info",
+      "title": "DRIVER_PAGE_FAULT_BEYOND_END_OF_ALLOCATION",
+      "spec": "Windows Bug Check 0x000000D6",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000D7",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000D7"
+      },
+      "severity": "info",
+      "title": "DRIVER_UNMAPPING_INVALID_VIEW",
+      "spec": "Windows Bug Check 0x000000D7",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000D9",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000D9"
+      },
+      "severity": "info",
+      "title": "LOCKED_PAGES_TRACKER_CORRUPTION",
+      "spec": "Windows Bug Check 0x000000D9",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000DA",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000DA"
+      },
+      "severity": "info",
+      "title": "SYSTEM_PTE_MISUSE",
+      "spec": "Windows Bug Check 0x000000DA",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000DB",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000DB"
+      },
+      "severity": "info",
+      "title": "DRIVER_CORRUPTED_SYSPTES",
+      "spec": "Windows Bug Check 0x000000DB",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000DC",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000DC"
+      },
+      "severity": "info",
+      "title": "DRIVER_INVALID_STACK_ACCESS",
+      "spec": "Windows Bug Check 0x000000DC",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000DE",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000DE"
+      },
+      "severity": "info",
+      "title": "POOL_CORRUPTION_IN_FILE_AREA",
+      "spec": "Windows Bug Check 0x000000DE",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000DF",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000DF"
+      },
+      "severity": "info",
+      "title": "IMPERSONATING_WORKER_THREAD",
+      "spec": "Windows Bug Check 0x000000DF",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000E0",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000E0"
+      },
+      "severity": "info",
+      "title": "ACPI_BIOS_FATAL_ERROR",
+      "spec": "Windows Bug Check 0x000000E0",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000E1",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000E1"
+      },
+      "severity": "info",
+      "title": "WORKER_THREAD_RETURNED_AT_BAD_IRQL",
+      "spec": "Windows Bug Check 0x000000E1",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000E2",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000E2"
+      },
+      "severity": "info",
+      "title": "MANUALLY_INITIATED_CRASH",
+      "spec": "Windows Bug Check 0x000000E2",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000E3",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000E3"
+      },
+      "severity": "info",
+      "title": "RESOURCE_NOT_OWNED",
+      "spec": "Windows Bug Check 0x000000E3",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000E4",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000E4"
+      },
+      "severity": "info",
+      "title": "WORKER_INVALID",
+      "spec": "Windows Bug Check 0x000000E4",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000E6",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000E6"
+      },
+      "severity": "info",
+      "title": "DRIVER_VERIFIER_DMA_VIOLATION",
+      "spec": "Windows Bug Check 0x000000E6",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000E7",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000E7"
+      },
+      "severity": "info",
+      "title": "INVALID_FLOATING_POINT_STATE",
+      "spec": "Windows Bug Check 0x000000E7",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000E8",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000E8"
+      },
+      "severity": "info",
+      "title": "INVALID_CANCEL_OF_FILE_OPEN",
+      "spec": "Windows Bug Check 0x000000E8",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000E9",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000E9"
+      },
+      "severity": "info",
+      "title": "ACTIVE_EX_WORKER_THREAD_TERMINATION",
+      "spec": "Windows Bug Check 0x000000E9",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000EB",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000EB"
+      },
+      "severity": "info",
+      "title": "DIRTY_MAPPED_PAGES_CONGESTION",
+      "spec": "Windows Bug Check 0x000000EB",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000EC",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000EC"
+      },
+      "severity": "info",
+      "title": "SESSION_HAS_VALID_SPECIAL_POOL_ON_EXIT",
+      "spec": "Windows Bug Check 0x000000EC",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000ED",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000ED"
+      },
+      "severity": "info",
+      "title": "UNMOUNTABLE_BOOT_VOLUME",
+      "spec": "Windows Bug Check 0x000000ED",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000F0",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000F0"
+      },
+      "severity": "info",
+      "title": "STORAGE_MINIPORT_ERROR",
+      "spec": "Windows Bug Check 0x000000F0",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000F1",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000F1"
+      },
+      "severity": "info",
+      "title": "SCSI_VERIFIER_DETECTED_VIOLATION",
+      "spec": "Windows Bug Check 0x000000F1",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000F2",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000F2"
+      },
+      "severity": "info",
+      "title": "HARDWARE_INTERRUPT_STORM",
+      "spec": "Windows Bug Check 0x000000F2",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000F3",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000F3"
+      },
+      "severity": "info",
+      "title": "DISORDERLY_SHUTDOWN",
+      "spec": "Windows Bug Check 0x000000F3",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000F5",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000F5"
+      },
+      "severity": "info",
+      "title": "FLTMGR_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x000000F5",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000F6",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000F6"
+      },
+      "severity": "info",
+      "title": "PCI_VERIFIER_DETECTED_VIOLATION",
+      "spec": "Windows Bug Check 0x000000F6",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000F7",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000F7"
+      },
+      "severity": "info",
+      "title": "DRIVER_OVERRAN_STACK_BUFFER",
+      "spec": "Windows Bug Check 0x000000F7",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000F8",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000F8"
+      },
+      "severity": "info",
+      "title": "RAMDISK_BOOT_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x000000F8",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000F9",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000F9"
+      },
+      "severity": "info",
+      "title": "DRIVER_RETURNED_STATUS_REPARSE_FOR_VOLUME_OPEN",
+      "spec": "Windows Bug Check 0x000000F9",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000FA",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000FA"
+      },
+      "severity": "info",
+      "title": "HTTP_DRIVER_CORRUPTED",
+      "spec": "Windows Bug Check 0x000000FA",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000FC",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000FC"
+      },
+      "severity": "info",
+      "title": "ATTEMPTED_EXECUTE_OF_NOEXECUTE_MEMORY",
+      "spec": "Windows Bug Check 0x000000FC",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000FD",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000FD"
+      },
+      "severity": "info",
+      "title": "DIRTY_NOWRITE_PAGES_CONGESTION",
+      "spec": "Windows Bug Check 0x000000FD",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000FE",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000FE"
+      },
+      "severity": "info",
+      "title": "BUGCODE_USB_DRIVER",
+      "spec": "Windows Bug Check 0x000000FE",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000FF",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000FF"
+      },
+      "severity": "info",
+      "title": "RESERVE_QUEUE_OVERFLOW",
+      "spec": "Windows Bug Check 0x000000FF",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000100",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000100"
+      },
+      "severity": "info",
+      "title": "LOADER_BLOCK_MISMATCH",
+      "spec": "Windows Bug Check 0x00000100",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000102",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000102"
+      },
+      "severity": "info",
+      "title": "DPC_WATCHDOG_TIMEOUT",
+      "spec": "Windows Bug Check 0x00000102",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000103",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000103"
+      },
+      "severity": "info",
+      "title": "MUP_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x00000103",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000104",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000104"
+      },
+      "severity": "info",
+      "title": "AGP_INVALID_ACCESS",
+      "spec": "Windows Bug Check 0x00000104",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000105",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000105"
+      },
+      "severity": "info",
+      "title": "AGP_GART_CORRUPTION",
+      "spec": "Windows Bug Check 0x00000105",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000106",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000106"
+      },
+      "severity": "info",
+      "title": "AGP_ILLEGALLY_REPROGRAMMED",
+      "spec": "Windows Bug Check 0x00000106",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000108",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000108"
+      },
+      "severity": "info",
+      "title": "THIRD_PARTY_FILE_SYSTEM_FAILURE",
+      "spec": "Windows Bug Check 0x00000108",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000109",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000109"
+      },
+      "severity": "info",
+      "title": "CRITICAL_STRUCTURE_CORRUPTION",
+      "spec": "Windows Bug Check 0x00000109",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000010A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000010A"
+      },
+      "severity": "info",
+      "title": "APP_TAGGING_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000010A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000010C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000010C"
+      },
+      "severity": "info",
+      "title": "FSRTL_EXTRA_CREATE_PARAMETER_VIOLATION",
+      "spec": "Windows Bug Check 0x0000010C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000010D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000010D"
+      },
+      "severity": "info",
+      "title": "WDF_VIOLATION",
+      "spec": "Windows Bug Check 0x0000010D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000010F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000010F"
+      },
+      "severity": "info",
+      "title": "RESOURCE_MANAGER_EXCEPTION_NOT_HANDLED",
+      "spec": "Windows Bug Check 0x0000010F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000111",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000111"
+      },
+      "severity": "info",
+      "title": "RECURSIVE_NMI",
+      "spec": "Windows Bug Check 0x00000111",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000112",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000112"
+      },
+      "severity": "info",
+      "title": "MSRPC_STATE_VIOLATION",
+      "spec": "Windows Bug Check 0x00000112",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000114",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000114"
+      },
+      "severity": "info",
+      "title": "VIDEO_SHADOW_DRIVER_FATAL_ERROR",
+      "spec": "Windows Bug Check 0x00000114",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000115",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000115"
+      },
+      "severity": "info",
+      "title": "AGP_INTERNAL",
+      "spec": "Windows Bug Check 0x00000115",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000117",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000117"
+      },
+      "severity": "info",
+      "title": "VIDEO_TDR_TIMEOUT_DETECTED",
+      "spec": "Windows Bug Check 0x00000117",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000011A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000011A"
+      },
+      "severity": "info",
+      "title": "EM_INITIALIZATION_FAILURE",
+      "spec": "Windows Bug Check 0x0000011A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000011B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000011B"
+      },
+      "severity": "info",
+      "title": "DRIVER_RETURNED_HOLDING_CANCEL_LOCK",
+      "spec": "Windows Bug Check 0x0000011B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000011C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000011C"
+      },
+      "severity": "info",
+      "title": "ATTEMPTED_WRITE_TO_CM_PROTECTED_STORAGE",
+      "spec": "Windows Bug Check 0x0000011C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000011D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000011D"
+      },
+      "severity": "info",
+      "title": "EVENT_TRACING_FATAL_ERROR",
+      "spec": "Windows Bug Check 0x0000011D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000011E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000011E"
+      },
+      "severity": "info",
+      "title": "TOO_MANY_RECURSIVE_FAULTS",
+      "spec": "Windows Bug Check 0x0000011E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000011F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000011F"
+      },
+      "severity": "info",
+      "title": "INVALID_DRIVER_HANDLE",
+      "spec": "Windows Bug Check 0x0000011F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000120",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000120"
+      },
+      "severity": "info",
+      "title": "BITLOCKER_FATAL_ERROR",
+      "spec": "Windows Bug Check 0x00000120",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000121",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000121"
+      },
+      "severity": "info",
+      "title": "DRIVER_VIOLATION",
+      "spec": "Windows Bug Check 0x00000121",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000122",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000122"
+      },
+      "severity": "info",
+      "title": "WHEA_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x00000122",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000123",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000123"
+      },
+      "severity": "info",
+      "title": "CRYPTO_SELF_TEST_FAILURE",
+      "spec": "Windows Bug Check 0x00000123",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000125",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000125"
+      },
+      "severity": "info",
+      "title": "NMR_INVALID_STATE",
+      "spec": "Windows Bug Check 0x00000125",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000126",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000126"
+      },
+      "severity": "info",
+      "title": "NETIO_INVALID_POOL_CALLER",
+      "spec": "Windows Bug Check 0x00000126",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000127",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000127"
+      },
+      "severity": "info",
+      "title": "PAGE_NOT_ZERO",
+      "spec": "Windows Bug Check 0x00000127",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000128",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000128"
+      },
+      "severity": "info",
+      "title": "WORKER_THREAD_RETURNED_WITH_BAD_IO_PRIORITY",
+      "spec": "Windows Bug Check 0x00000128",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000129",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000129"
+      },
+      "severity": "info",
+      "title": "WORKER_THREAD_RETURNED_WITH_BAD_PAGING_IO_PRIORITY",
+      "spec": "Windows Bug Check 0x00000129",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000012A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000012A"
+      },
+      "severity": "info",
+      "title": "MUI_NO_VALID_SYSTEM_LANGUAGE",
+      "spec": "Windows Bug Check 0x0000012A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000012B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000012B"
+      },
+      "severity": "info",
+      "title": "FAULTY_HARDWARE_CORRUPTED_PAGE",
+      "spec": "Windows Bug Check 0x0000012B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000012C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000012C"
+      },
+      "severity": "info",
+      "title": "EXFAT_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x0000012C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000012D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000012D"
+      },
+      "severity": "info",
+      "title": "VOLSNAP_OVERLAPPED_TABLE_ACCESS",
+      "spec": "Windows Bug Check 0x0000012D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000012E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000012E"
+      },
+      "severity": "info",
+      "title": "INVALID_MDL_RANGE",
+      "spec": "Windows Bug Check 0x0000012E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000012F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000012F"
+      },
+      "severity": "info",
+      "title": "VHD_BOOT_INITIALIZATION_FAILED",
+      "spec": "Windows Bug Check 0x0000012F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000130",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000130"
+      },
+      "severity": "info",
+      "title": "DYNAMIC_ADD_PROCESSOR_MISMATCH",
+      "spec": "Windows Bug Check 0x00000130",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000131",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000131"
+      },
+      "severity": "info",
+      "title": "INVALID_EXTENDED_PROCESSOR_STATE",
+      "spec": "Windows Bug Check 0x00000131",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000132",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000132"
+      },
+      "severity": "info",
+      "title": "RESOURCE_OWNER_POINTER_INVALID",
+      "spec": "Windows Bug Check 0x00000132",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000134",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000134"
+      },
+      "severity": "info",
+      "title": "DRIVE_EXTENDER",
+      "spec": "Windows Bug Check 0x00000134",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000135",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000135"
+      },
+      "severity": "info",
+      "title": "REGISTRY_FILTER_DRIVER_EXCEPTION",
+      "spec": "Windows Bug Check 0x00000135",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000136",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000136"
+      },
+      "severity": "info",
+      "title": "VHD_BOOT_HOST_VOLUME_NOT_ENOUGH_SPACE",
+      "spec": "Windows Bug Check 0x00000136",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000137",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000137"
+      },
+      "severity": "info",
+      "title": "WIN32K_HANDLE_MANAGER",
+      "spec": "Windows Bug Check 0x00000137",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000138",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000138"
+      },
+      "severity": "info",
+      "title": "GPIO_CONTROLLER_DRIVER_ERROR",
+      "spec": "Windows Bug Check 0x00000138",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000013B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000013B"
+      },
+      "severity": "info",
+      "title": "PASSIVE_INTERRUPT_ERROR",
+      "spec": "Windows Bug Check 0x0000013B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000013C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000013C"
+      },
+      "severity": "info",
+      "title": "INVALID_IO_BOOST_STATE",
+      "spec": "Windows Bug Check 0x0000013C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000013D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000013D"
+      },
+      "severity": "info",
+      "title": "CRITICAL_INITIALIZATION_FAILURE",
+      "spec": "Windows Bug Check 0x0000013D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000140",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000140"
+      },
+      "severity": "info",
+      "title": "STORAGE_DEVICE_ABNORMALITY_DETECTED",
+      "spec": "Windows Bug Check 0x00000140",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000143",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000143"
+      },
+      "severity": "info",
+      "title": "PROCESSOR_DRIVER_INTERNAL",
+      "spec": "Windows Bug Check 0x00000143",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000144",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000144"
+      },
+      "severity": "info",
+      "title": "BUGCODE_USB3_DRIVER",
+      "spec": "Windows Bug Check 0x00000144",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000145",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000145"
+      },
+      "severity": "info",
+      "title": "SECURE_BOOT_VIOLATION",
+      "spec": "Windows Bug Check 0x00000145",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000147",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000147"
+      },
+      "severity": "info",
+      "title": "ABNORMAL_RESET_DETECTED",
+      "spec": "Windows Bug Check 0x00000147",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000149",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000149"
+      },
+      "severity": "info",
+      "title": "REFS_FILE_SYSTEM",
+      "spec": "Windows Bug Check 0x00000149",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000014A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000014A"
+      },
+      "severity": "info",
+      "title": "KERNEL_WMI_INTERNAL",
+      "spec": "Windows Bug Check 0x0000014A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000014B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000014B"
+      },
+      "severity": "info",
+      "title": "SOC_SUBSYSTEM_FAILURE",
+      "spec": "Windows Bug Check 0x0000014B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000014C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000014C"
+      },
+      "severity": "info",
+      "title": "FATAL_ABNORMAL_RESET_ERROR",
+      "spec": "Windows Bug Check 0x0000014C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000014D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000014D"
+      },
+      "severity": "info",
+      "title": "EXCEPTION_SCOPE_INVALID",
+      "spec": "Windows Bug Check 0x0000014D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000014E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000014E"
+      },
+      "severity": "info",
+      "title": "SOC_CRITICAL_DEVICE_REMOVED",
+      "spec": "Windows Bug Check 0x0000014E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000014F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000014F"
+      },
+      "severity": "info",
+      "title": "PDC_WATCHDOG_TIMEOUT",
+      "spec": "Windows Bug Check 0x0000014F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000150",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000150"
+      },
+      "severity": "info",
+      "title": "TCPIP_AOAC_NIC_ACTIVE_REFERENCE_LEAK",
+      "spec": "Windows Bug Check 0x00000150",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000151",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000151"
+      },
+      "severity": "info",
+      "title": "UNSUPPORTED_INSTRUCTION_MODE",
+      "spec": "Windows Bug Check 0x00000151",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000152",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000152"
+      },
+      "severity": "info",
+      "title": "INVALID_PUSH_LOCK_FLAGS",
+      "spec": "Windows Bug Check 0x00000152",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000153",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000153"
+      },
+      "severity": "info",
+      "title": "KERNEL_LOCK_ENTRY_LEAKED_ON_THREAD_TERMINATION",
+      "spec": "Windows Bug Check 0x00000153",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000155",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000155"
+      },
+      "severity": "info",
+      "title": "OS_DATA_TAMPERING",
+      "spec": "Windows Bug Check 0x00000155",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000157",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000157"
+      },
+      "severity": "info",
+      "title": "KERNEL_THREAD_PRIORITY_FLOOR_VIOLATION",
+      "spec": "Windows Bug Check 0x00000157",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000158",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000158"
+      },
+      "severity": "info",
+      "title": "ILLEGAL_IOMMU_PAGE_FAULT",
+      "spec": "Windows Bug Check 0x00000158",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000159",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000159"
+      },
+      "severity": "info",
+      "title": "HAL_ILLEGAL_IOMMU_PAGE_FAULT",
+      "spec": "Windows Bug Check 0x00000159",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000015A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000015A"
+      },
+      "severity": "info",
+      "title": "SDBUS_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x0000015A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000015B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000015B"
+      },
+      "severity": "info",
+      "title": "WORKER_THREAD_RETURNED_WITH_SYSTEM_PAGE_PRIORITY_ACTIVE",
+      "spec": "Windows Bug Check 0x0000015B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000160",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000160"
+      },
+      "severity": "info",
+      "title": "WIN32K_ATOMIC_CHECK_FAILURE",
+      "spec": "Windows Bug Check 0x00000160",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000162",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000162"
+      },
+      "severity": "info",
+      "title": "KERNEL_AUTO_BOOST_INVALID_LOCK_RELEASE",
+      "spec": "Windows Bug Check 0x00000162",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000163",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000163"
+      },
+      "severity": "info",
+      "title": "WORKER_THREAD_TEST_CONDITION",
+      "spec": "Windows Bug Check 0x00000163",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000164",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000164"
+      },
+      "severity": "info",
+      "title": "WIN32K_CRITICAL_FAILURE",
+      "spec": "Windows Bug Check 0x00000164",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000016C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000016C"
+      },
+      "severity": "info",
+      "title": "INVALID_RUNDOWN_PROTECTION_FLAGS",
+      "spec": "Windows Bug Check 0x0000016C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000016D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000016D"
+      },
+      "severity": "info",
+      "title": "INVALID_SLOT_ALLOCATOR_FLAGS",
+      "spec": "Windows Bug Check 0x0000016D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000016E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000016E"
+      },
+      "severity": "info",
+      "title": "ERESOURCE_INVALID_RELEASE",
+      "spec": "Windows Bug Check 0x0000016E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000170",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000170"
+      },
+      "severity": "info",
+      "title": "CLUSTER_CSV_CLUSSVC_DISCONNECT_WATCHDOG",
+      "spec": "Windows Bug Check 0x00000170",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000171",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000171"
+      },
+      "severity": "info",
+      "title": "CRYPTO_LIBRARY_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x00000171",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000173",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000173"
+      },
+      "severity": "info",
+      "title": "COREMSGCALL_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x00000173",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000174",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000174"
+      },
+      "severity": "info",
+      "title": "COREMSG_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x00000174",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000178",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000178"
+      },
+      "severity": "info",
+      "title": "ELAM_DRIVER_DETECTED_FATAL_ERROR",
+      "spec": "Windows Bug Check 0x00000178",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000017B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000017B"
+      },
+      "severity": "info",
+      "title": "PROFILER_CONFIGURATION_ILLEGAL",
+      "spec": "Windows Bug Check 0x0000017B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000017E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000017E"
+      },
+      "severity": "info",
+      "title": "MICROCODE_REVISION_MISMATCH",
+      "spec": "Windows Bug Check 0x0000017E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000187",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000187"
+      },
+      "severity": "info",
+      "title": "VIDEO_DWMINIT_TIMEOUT_FALLBACK_BDD",
+      "spec": "Windows Bug Check 0x00000187",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000189",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000189"
+      },
+      "severity": "info",
+      "title": "BAD_OBJECT_HEADER",
+      "spec": "Windows Bug Check 0x00000189",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000018B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000018B"
+      },
+      "severity": "info",
+      "title": "SECURE_KERNEL_ERROR",
+      "spec": "Windows Bug Check 0x0000018B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000018C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000018C"
+      },
+      "severity": "info",
+      "title": "HYPERGUARD_VIOLATION",
+      "spec": "Windows Bug Check 0x0000018C",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000018D",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000018D"
+      },
+      "severity": "info",
+      "title": "SECURE_FAULT_UNHANDLED",
+      "spec": "Windows Bug Check 0x0000018D",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000018E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000018E"
+      },
+      "severity": "info",
+      "title": "KERNEL_PARTITION_REFERENCE_VIOLATION",
+      "spec": "Windows Bug Check 0x0000018E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000191",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000191"
+      },
+      "severity": "info",
+      "title": "PF_DETECTED_CORRUPTION",
+      "spec": "Windows Bug Check 0x00000191",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000192",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000192"
+      },
+      "severity": "info",
+      "title": "KERNEL_AUTO_BOOST_LOCK_ACQUISITION_WITH_RAISED_IRQL",
+      "spec": "Windows Bug Check 0x00000192",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000196",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000196"
+      },
+      "severity": "info",
+      "title": "LOADER_ROLLBACK_DETECTED",
+      "spec": "Windows Bug Check 0x00000196",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000197",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000197"
+      },
+      "severity": "info",
+      "title": "WIN32K_SECURITY_FAILURE",
+      "spec": "Windows Bug Check 0x00000197",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000199",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000199"
+      },
+      "severity": "info",
+      "title": "KERNEL_STORAGE_SLOT_IN_USE",
+      "spec": "Windows Bug Check 0x00000199",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000019A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000019A"
+      },
+      "severity": "info",
+      "title": "WORKER_THREAD_RETURNED_WHILE_ATTACHED_TO_SILO",
+      "spec": "Windows Bug Check 0x0000019A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000019B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000019B"
+      },
+      "severity": "info",
+      "title": "TTM_FATAL_ERROR",
+      "spec": "Windows Bug Check 0x0000019B",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001A0",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001A0"
+      },
+      "severity": "info",
+      "title": "TTM_WATCHDOG_TIMEOUT",
+      "spec": "Windows Bug Check 0x000001A0",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001A2",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001A2"
+      },
+      "severity": "info",
+      "title": "WIN32K_CALLOUT_WATCHDOG_BUGCHECK",
+      "spec": "Windows Bug Check 0x000001A2",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001AA",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001AA"
+      },
+      "severity": "info",
+      "title": "EXCEPTION_ON_INVALID_STACK",
+      "spec": "Windows Bug Check 0x000001AA",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001AB",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001AB"
+      },
+      "severity": "info",
+      "title": "UNWIND_ON_INVALID_STACK",
+      "spec": "Windows Bug Check 0x000001AB",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001C6",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001C6"
+      },
+      "severity": "info",
+      "title": "FAST_ERESOURCE_PRECONDITION_VIOLATION",
+      "spec": "Windows Bug Check 0x000001C6",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001C7",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001C7"
+      },
+      "severity": "info",
+      "title": "STORE_DATA_STRUCTURE_CORRUPTION",
+      "spec": "Windows Bug Check 0x000001C7",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001C8",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001C8"
+      },
+      "severity": "info",
+      "title": "MANUALLY_INITIATED_POWER_BUTTON_HOLD",
+      "spec": "Windows Bug Check 0x000001C8",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001CA",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001CA"
+      },
+      "severity": "info",
+      "title": "SYNTHETIC_WATCHDOG_TIMEOUT",
+      "spec": "Windows Bug Check 0x000001CA",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001CB",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001CB"
+      },
+      "severity": "info",
+      "title": "INVALID_SILO_DETACH",
+      "spec": "Windows Bug Check 0x000001CB",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001CD",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001CD"
+      },
+      "severity": "info",
+      "title": "INVALID_CALLBACK_STACK_ADDRESS",
+      "spec": "Windows Bug Check 0x000001CD",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001CE",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001CE"
+      },
+      "severity": "info",
+      "title": "INVALID_KERNEL_STACK_ADDRESS",
+      "spec": "Windows Bug Check 0x000001CE",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001CF",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001CF"
+      },
+      "severity": "info",
+      "title": "HARDWARE_WATCHDOG_TIMEOUT",
+      "spec": "Windows Bug Check 0x000001CF",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001D0",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001D0"
+      },
+      "severity": "info",
+      "title": "CPI_FIRMWARE_WATCHDOG_TIMEOUT",
+      "spec": "Windows Bug Check 0x000001D0",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001D2",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001D2"
+      },
+      "severity": "info",
+      "title": "WORKER_THREAD_INVALID_STATE",
+      "spec": "Windows Bug Check 0x000001D2",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001D3",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001D3"
+      },
+      "severity": "info",
+      "title": "WFP_INVALID_OPERATION",
+      "spec": "Windows Bug Check 0x000001D3",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001D5",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001D5"
+      },
+      "severity": "info",
+      "title": "DRIVER_PNP_WATCHDOG",
+      "spec": "Windows Bug Check 0x000001D5",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001D6",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001D6"
+      },
+      "severity": "info",
+      "title": "WORKER_THREAD_RETURNED_WITH_NON_DEFAULT_WORKLOAD_CLASS",
+      "spec": "Windows Bug Check 0x000001D6",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001D7",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001D7"
+      },
+      "severity": "info",
+      "title": "EFS_FATAL_ERROR",
+      "spec": "Windows Bug Check 0x000001D7",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001D9",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001D9"
+      },
+      "severity": "info",
+      "title": "HAL_IOMMU_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x000001D9",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001DA",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001DA"
+      },
+      "severity": "info",
+      "title": "HAL_BLOCKED_PROCESSOR_INTERNAL_ERROR",
+      "spec": "Windows Bug Check 0x000001DA",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001DB",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001DB"
+      },
+      "severity": "info",
+      "title": "IPI_WATCHDOG_TIMEOUT",
+      "spec": "Windows Bug Check 0x000001DB",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001DC",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001DC"
+      },
+      "severity": "info",
+      "title": "DMA_COMMON_BUFFER_VECTOR_ERROR",
+      "spec": "Windows Bug Check 0x000001DC",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001DD",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001DD"
+      },
+      "severity": "info",
+      "title": "BUGCODE_MBBADAPTER_DRIVER",
+      "spec": "Windows Bug Check 0x000001DD",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001DE",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001DE"
+      },
+      "severity": "info",
+      "title": "BUGCODE_WIFIADAPTER_DRIVER",
+      "spec": "Windows Bug Check 0x000001DE",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001DF",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001DF"
+      },
+      "severity": "info",
+      "title": "PROCESSOR_START_TIMEOUT",
+      "spec": "Windows Bug Check 0x000001DF",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001E4",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001E4"
+      },
+      "severity": "info",
+      "title": "VIDEO_DXGKRNL_SYSMM_FATAL_ERROR",
+      "spec": "Windows Bug Check 0x000001E4",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001E9",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001E9"
+      },
+      "severity": "info",
+      "title": "ILLEGAL_ATS_INITIALIZATION",
+      "spec": "Windows Bug Check 0x000001E9",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001EA",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001EA"
+      },
+      "severity": "info",
+      "title": "SECURE_PCI_CONFIG_SPACE_ACCESS_VIOLATION",
+      "spec": "Windows Bug Check 0x000001EA",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001EB",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001EB"
+      },
+      "severity": "info",
+      "title": "DAM_WATCHDOG_TIMEOUT",
+      "spec": "Windows Bug Check 0x000001EB",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001ED",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001ED"
+      },
+      "severity": "info",
+      "title": "HANDLE_ERROR_ON_CRITICAL_THREAD",
+      "spec": "Windows Bug Check 0x000001ED",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001F1",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001F1"
+      },
+      "severity": "info",
+      "title": "KASAN_ENLIGHTENMENT_VIOLATION",
+      "spec": "Windows Bug Check 0x000001F1",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001F2",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000001F2"
+      },
+      "severity": "info",
+      "title": "KASAN_ILLEGAL_ACCESS",
+      "spec": "Windows Bug Check 0x000001F2",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000356",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000356"
+      },
+      "severity": "info",
+      "title": "XBOX_ERACTRL_CS_TIMEOUT",
+      "spec": "Windows Bug Check 0x00000356",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000BFE",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000BFE"
+      },
+      "severity": "info",
+      "title": "BC_BLUETOOTH_VERIFIER_FAULT",
+      "spec": "Windows Bug Check 0x00000BFE",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000BFF",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000BFF"
+      },
+      "severity": "info",
+      "title": "BC_BTHMINI_VERIFIER_FAULT",
+      "spec": "Windows Bug Check 0x00000BFF",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00020001",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00020001"
+      },
+      "severity": "info",
+      "title": "HYPERVISOR_ERROR",
+      "spec": "Windows Bug Check 0x00020001",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x1000007E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x1000007E"
+      },
+      "severity": "info",
+      "title": "SYSTEM_THREAD_EXCEPTION_NOT_HANDLED_M",
+      "spec": "Windows Bug Check 0x1000007E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x1000007F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x1000007F"
+      },
+      "severity": "info",
+      "title": "UNEXPECTED_KERNEL_MODE_TRAP_M",
+      "spec": "Windows Bug Check 0x1000007F",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x1000008E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x1000008E"
+      },
+      "severity": "info",
+      "title": "KERNEL_MODE_EXCEPTION_NOT_HANDLED_M",
+      "spec": "Windows Bug Check 0x1000008E",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x100000EA",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x100000EA"
+      },
+      "severity": "info",
+      "title": "THREAD_STUCK_IN_DEVICE_DRIVER_M",
+      "spec": "Windows Bug Check 0x100000EA",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x4000008A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x4000008A"
+      },
+      "severity": "info",
+      "title": "THREAD_TERMINATE_HELD_MUTEX",
+      "spec": "Windows Bug Check 0x4000008A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0xC0000218",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0xC0000218"
+      },
+      "severity": "info",
+      "title": "STATUS_CANNOT_LOAD_REGISTRY_FILE",
+      "spec": "Windows Bug Check 0xC0000218",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0xC000021A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0xC000021A"
+      },
+      "severity": "info",
+      "title": "WINLOGON_FATAL_ERROR",
+      "spec": "Windows Bug Check 0xC000021A",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0xC0000221",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0xC0000221"
+      },
+      "severity": "info",
+      "title": "STATUS_IMAGE_CHECKSUM_MISMATCH",
+      "spec": "Windows Bug Check 0xC0000221",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0xDEADDEAD",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0xDEADDEAD"
+      },
+      "severity": "info",
+      "title": "MANUALLY_INITIATED_CRASH1",
+      "spec": "Windows Bug Check 0xDEADDEAD",
+      "causes": [],
+      "check": "核對系統事件 1001 及相應的記憶體傾印。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000000AB",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000000AB"
+      },
+      "severity": "info",
+      "title": "SESSION_HAS_VALID_POOL_ON_EXIT",
+      "spec": "Windows Kernel Live Dump 0x000000AB",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000124",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000124"
+      },
+      "severity": "info",
+      "title": "WHEA_UNCORRECTABLE_ERROR",
+      "spec": "Windows Kernel Live Dump 0x00000124",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000142",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000142"
+      },
+      "severity": "info",
+      "title": "VIDEO_TDR_APPLICATION_BLOCKED",
+      "spec": "Windows Kernel Live Dump 0x00000142",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000156",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000156"
+      },
+      "severity": "info",
+      "title": "WINSOCK_DETECTED_HUNG_CLOSESOCKET_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000156",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x0000015C",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x0000015C"
+      },
+      "severity": "info",
+      "title": "PDC_WATCHDOG_TIMEOUT_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x0000015C",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x0000015D",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x0000015D"
+      },
+      "severity": "info",
+      "title": "SOC_SUBSYSTEM_FAILURE_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x0000015D",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x0000015E",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x0000015E"
+      },
+      "severity": "info",
+      "title": "BUGCODE_NDIS_DRIVER_LIVE_DUMP",
+      "spec": "Windows Kernel Live Dump 0x0000015E",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x0000015F",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x0000015F"
+      },
+      "severity": "info",
+      "title": "CONNECTED_STANDBY_WATCHDOG_TIMEOUT_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x0000015F",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000161",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000161"
+      },
+      "severity": "info",
+      "title": "LIVE_SYSTEM_DUMP",
+      "spec": "Windows Kernel Live Dump 0x00000161",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000164",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000164"
+      },
+      "severity": "info",
+      "title": "WIN32K_CRITICAL_FAILURE",
+      "spec": "Windows Kernel Live Dump 0x00000164",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000165",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000165"
+      },
+      "severity": "info",
+      "title": "CLUSTER_CSV_STATUS_IO_TIMEOUT_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000165",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000166",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000166"
+      },
+      "severity": "info",
+      "title": "CLUSTER_RESOURCE_CALL_TIMEOUT_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000166",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000167",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000167"
+      },
+      "severity": "info",
+      "title": "CLUSTER_CSV_SNAPSHOT_DEVICE_INFO_TIMEOUT_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000167",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000168",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000168"
+      },
+      "severity": "info",
+      "title": "CLUSTER_CSV_STATE_TRANSITION_TIMEOUT_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000168",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000169",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000169"
+      },
+      "severity": "info",
+      "title": "CLUSTER_CSV_VOLUME_ARRIVAL_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000169",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x0000016A",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x0000016A"
+      },
+      "severity": "info",
+      "title": "CLUSTER_CSV_VOLUME_REMOVAL_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x0000016A",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x0000016B",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x0000016B"
+      },
+      "severity": "info",
+      "title": "CLUSTER_CSV_CLUSTER_WATCHDOG_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x0000016B",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x0000016F",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x0000016F"
+      },
+      "severity": "info",
+      "title": "CLUSTER_CSV_STATE_TRANSITION_INTERVAL_TIMEOUT_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x0000016F",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000175",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000175"
+      },
+      "severity": "info",
+      "title": "PREVIOUS_FATAL_ABNORMAL_RESET_ERROR",
+      "spec": "Windows Kernel Live Dump 0x00000175",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000179",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000179"
+      },
+      "severity": "info",
+      "title": "CLUSTER_CLUSPORT_STATUS_IO_TIMEOUT_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000179",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x0000017C",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x0000017C"
+      },
+      "severity": "info",
+      "title": "PDC_LOCK_WATCHDOG_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x0000017C",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x0000017D",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x0000017D"
+      },
+      "severity": "info",
+      "title": "PDC_UNEXPECTED_REVOCATION_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x0000017D",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000187",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000187"
+      },
+      "severity": "info",
+      "title": "VIDEO_DWMINIT_TIMEOUT_FALLBACK_BDD",
+      "spec": "Windows Kernel Live Dump 0x00000187",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000188",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000188"
+      },
+      "severity": "info",
+      "title": "CLUSTER_CSVFS_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000188",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000190",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000190"
+      },
+      "severity": "info",
+      "title": "WIN32K_CRITICAL_FAILURE_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000190",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000195",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000195"
+      },
+      "severity": "info",
+      "title": "SMB_SERVER_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000195",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000198",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x00000198"
+      },
+      "severity": "info",
+      "title": "UFX_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x00000198",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x0000019D",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x0000019D"
+      },
+      "severity": "info",
+      "title": "CLUSTER_SVHDX_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x0000019D",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001A1",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001A1"
+      },
+      "severity": "info",
+      "title": "WIN32K_CALLOUT_WATCHDOG_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001A1",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001A3",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001A3"
+      },
+      "severity": "info",
+      "title": "CALL_HAS_NOT_RETURNED_WATCHDOG_TIMEOUT_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001A3",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001A4",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001A4"
+      },
+      "severity": "info",
+      "title": "DRIPS_SW_HW_DIVERGENCE_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001A4",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001A5",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001A5"
+      },
+      "severity": "info",
+      "title": "USB_DRIPS_BLOCKER_SURPRISE_REMOVAL_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001A5",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001A6",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001A6"
+      },
+      "severity": "info",
+      "title": "BLUETOOTH_ERROR_RECOVERY_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001A6",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001A7",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001A7"
+      },
+      "severity": "info",
+      "title": "SMB_REDIRECTOR_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001A7",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001A9",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001A9"
+      },
+      "severity": "info",
+      "title": "DIRECTED_FX_TRANSITION_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001A9",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001B0",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001B0"
+      },
+      "severity": "info",
+      "title": "VIDEO_MINIPORT_FAILED_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001B0",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001C4",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001C4"
+      },
+      "severity": "info",
+      "title": "DRIVER_VERIFIER_DETECTED_VIOLATION_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001C4",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001C5",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001C5"
+      },
+      "severity": "info",
+      "title": "IO_THREADPOOL_DEADLOCK_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001C5",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001C9",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001C9"
+      },
+      "severity": "info",
+      "title": "USER_MODE_HEALTH_MONITOR_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001C9",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001D1",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001D1"
+      },
+      "severity": "info",
+      "title": "TELEMETRY_ASSERTS_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001D1",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001D4",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001D4"
+      },
+      "severity": "info",
+      "title": "UCMUCSI_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001D4",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001E1",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001E1"
+      },
+      "severity": "info",
+      "title": "DEVICE_DIAGNOSTIC_LOG_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001E1",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001F5",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001F5"
+      },
+      "severity": "info",
+      "title": "APPLICATION_HANG_KERNEL_LIVEDUMP",
+      "spec": "Windows Kernel Live Dump 0x000001F5",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000021C8",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000021C8"
+      },
+      "severity": "info",
+      "title": "MANUALLY_INITIATED_BLACKSCREEN_HOTKEY_LIVE_DUMP",
+      "spec": "Windows Kernel Live Dump 0x000021C8",
+      "causes": [],
+      "check": "核對 LiveKernelReports 及相應的 WER 紀錄。",
+      "source": "upstream-auto",
+      "needs_review": true,
       "updated_at": "2026-12-18"
     }
   ]
