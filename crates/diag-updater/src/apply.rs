@@ -40,7 +40,7 @@ fn invalid(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason)
 }
 
-fn is_link(metadata: &Metadata) -> bool {
+pub(crate) fn is_link(metadata: &Metadata) -> bool {
     #[cfg(windows)]
     {
         metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0
@@ -53,7 +53,7 @@ fn is_link(metadata: &Metadata) -> bool {
 
 // Keep directory handles open without FILE_SHARE_DELETE while modifying their
 // descendants. Do not follow a junction, including a substituted staging root.
-fn open_dir(path: &Path) -> io::Result<File> {
+pub(crate) fn open_dir(path: &Path) -> io::Result<File> {
     if is_link(&fs::symlink_metadata(path)?) {
         return Err(invalid("Update:ReparsePoint"));
     }
@@ -123,7 +123,7 @@ impl Directories {
     }
 }
 
-fn checked_install_dir(exe_dir: &Path) -> io::Result<File> {
+pub(crate) fn checked_install_dir(exe_dir: &Path) -> io::Result<File> {
     let guard = open_dir(exe_dir)?;
     let canonical = fs::canonicalize(exe_dir)?;
     let protected = canonical.components().any(|part| {
@@ -160,13 +160,13 @@ fn timestamp() -> u128 {
 
 // CREATE_NEW guarantees that an existing file (including a link) can never
 // be opened for deletion. On Windows the kernel also cleans up after a crash.
-struct TemporaryFile {
+pub(crate) struct TemporaryFile {
     file: File,
     #[cfg(not(windows))]
     path: PathBuf,
 }
 impl TemporaryFile {
-    fn create(path: PathBuf) -> io::Result<Self> {
+    pub(crate) fn create(path: PathBuf) -> io::Result<Self> {
         let mut opts = OpenOptions::new();
         opts.write(true).create_new(true);
         #[cfg(windows)]

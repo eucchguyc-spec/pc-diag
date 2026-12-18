@@ -14,7 +14,7 @@ use std::{
 };
 use ureq::{Agent, Body, http::Response};
 
-fn client() -> Agent {
+pub(crate) fn client() -> Agent {
     Agent::config_builder()
         .https_only(true)
         .max_redirects(0)
@@ -149,7 +149,9 @@ pub(crate) fn stream_asset(
     if !(1..=crate::MAX_ASSET).contains(&m.size_bytes) {
         return Err(Error::Size);
     }
-    let expected = keys::unhex::<32>(m.sha256.as_bytes()).ok_or(Error::Manifest)?;
+    if !crate::verify::valid_sha256(&m.sha256) {
+        return Err(Error::Manifest);
+    }
     let path = exe_dir.join(".update_staging/update.zip");
     let mut options = OpenOptions::new();
     options.create_new(true).read(true).write(true);
@@ -190,10 +192,7 @@ pub(crate) fn stream_asset(
         progress(UpdateState::Verifying {
             version: m.version.clone(),
         })?;
-        let actual: [u8; 32] = hasher.finalize().into();
-        if actual != expected {
-            return Err(Error::Hash);
-        }
+        crate::verify::verify_sha256(&m.sha256, hasher.finalize().into())?;
         file.sync_all()?;
         file.rewind()?;
         Ok(())

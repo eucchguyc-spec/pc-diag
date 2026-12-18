@@ -62,6 +62,28 @@ fn button(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn rule_controls_never_install_or_skip_the_program() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut state = State {
+        lang: Lang::En,
+        ..Default::default()
+    };
+    fixture(&mut state, 1);
+    click(&ctx, &mut state, "Check rules", false);
+    assert!(matches!(state.actions.pop(), Some(Action::CheckRules)));
+    click(&ctx, &mut state, "Auto-update rules", false);
+    assert!(matches!(
+        state.actions.pop(),
+        Some(Action::ToggleRules(false))
+    ));
+    state.rules.checking = true;
+    click(&ctx, &mut state, "Check rules", true);
+    assert!(state.actions.is_empty());
+    assert!(state.updates.visible);
+}
+
+#[test]
 fn header_check_is_separate_from_diagnostics_and_automatic_errors_stay_quiet() {
     let ctx = Context::default();
     theme::install(&ctx);
@@ -120,7 +142,7 @@ fn only_verified_offer_enables_install_and_skip() {
         ..Default::default()
     };
     fixture(&mut state, 0);
-    click(&ctx, &mut state, "Update v0.7.1", false);
+    click(&ctx, &mut state, "Update v0.9.1", false);
     assert!(state.updates.visible && state.actions.is_empty());
     click(&ctx, &mut state, "Download and restart", false);
     assert!(state.actions.is_empty());

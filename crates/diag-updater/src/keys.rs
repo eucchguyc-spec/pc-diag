@@ -151,16 +151,28 @@ pub fn sign_manifest(
     output: &Path,
     require_embedded: bool,
 ) -> Result<()> {
-    let key = read_signing_key(source)?;
-    if require_embedded && key.verifying_key() != public_key()? {
-        return Err(Error::InvalidKey);
-    }
+    sign_checked(path, source, output, require_embedded, |_| Ok(()))
+}
+
+/// Validate the exact bytes to be signed before reading the secret.
+pub(crate) fn sign_checked(
+    path: &Path,
+    source: KeySource<'_>,
+    output: &Path,
+    require_embedded: bool,
+    validate: impl FnOnce(&[u8]) -> Result<()>,
+) -> Result<()> {
     let mut data = Vec::new();
     File::open(path)?
         .take(crate::MANIFEST_LIMIT + 1)
         .read_to_end(&mut data)?;
     if data.is_empty() || data.len() as u64 > crate::MANIFEST_LIMIT {
         return Err(Error::Manifest);
+    }
+    validate(&data)?;
+    let key = read_signing_key(source)?;
+    if require_embedded && key.verifying_key() != public_key()? {
+        return Err(Error::InvalidKey);
     }
     let signature = key.sign(&data);
     key.verifying_key()

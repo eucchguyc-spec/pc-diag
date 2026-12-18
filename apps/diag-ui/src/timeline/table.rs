@@ -380,7 +380,7 @@ impl Timeline {
                 }
             });
             if let Some(code) = &e.code {
-                codes::inline(ui, l, code, &e.details);
+                codes::inline(ui, l, code, &e.details, e.channel.as_deref());
             }
             ui.separator();
             ui.label(RichText::new(l.t("原始欄位", "Raw fields")).strong());

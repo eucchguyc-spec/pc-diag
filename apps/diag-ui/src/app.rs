@@ -38,6 +38,9 @@ pub struct Desktop {
     picker: Option<WindowPickerSession>,
     active: Option<TaskHandle>,
     update_task: Option<TaskHandle>,
+    rule_events: crossbeam_channel::Receiver<DiagEvent>,
+    rule_save: Option<TaskHandle>,
+    start_rules: bool,
     restart_pending: bool,
     restart_signal: Arc<AtomicBool>,
     auxiliary: Vec<(Option<u64>, TaskHandle)>,
@@ -105,7 +108,11 @@ impl Desktop {
         if !cfg!(test) && allow_save && config.update.enabled && config.update.check_on_startup {
             state.send(Action::Update(Intent::Check { manual: false }));
         }
+        state.rules.enabled = config.update.rules_enabled && state.error.is_none();
+        let start_rules = state.rules.enabled && allow_save && !cfg!(test);
         let controller = DiagController::new(config, paths);
+        let rule_events = controller.rules_events();
+        state.rules.status = controller.rules_status();
         state.updates.releases = controller.releases_url();
         Self {
             device_events: None,
@@ -125,6 +132,9 @@ impl Desktop {
             picker: None,
             active: None,
             update_task: None,
+            rule_events,
+            rule_save: None,
+            start_rules,
             restart_pending: false,
             restart_signal: Arc::new(AtomicBool::new(false)),
             auxiliary: vec![],
@@ -151,6 +161,7 @@ impl Desktop {
     // this frame. A normal background update check never takes the job slot.
     fn can_install(&self) -> bool {
         self.active.is_none()
+            && self.rule_save.is_none()
             && self.state.job.is_none()
             && self.saving.is_none()
             && self.picker.is_none()
@@ -237,6 +248,20 @@ impl Desktop {
         let ctrl = &self.controller;
         let s = &mut self.state;
         let (job, task) = match action {
+            Action::CheckRules => {
+                s.rules.error = ctrl.check_rules_db_update(true).is_err();
+                return Ok(());
+            }
+            Action::ToggleRules(enabled) => {
+                if self.allow_save && self.rule_save.is_none() {
+                    s.rules.error = false;
+                    match ctrl.save_rules_auto_update(enabled) {
+                        Ok(task) => self.rule_save = Some(task),
+                        Err(_) => s.rules.error = true,
+                    }
+                }
+                return Ok(());
+            }
             Action::Update(intent) => {
                 self.request_update(intent);
                 return Ok(());
@@ -531,6 +556,11 @@ impl Desktop {
     fn event(&mut self, event: DiagEvent) {
         let s = &mut self.state;
         match event {
+            DiagEvent::KnownErrorsDbUpdated { source, .. } => {
+                if source != "cache" {
+                    s.rules.highlight = Some(Instant::now());
+                }
+            }
             DiagEvent::UpdateStatusChanged(status) => s.updates.accept(*status),
             DiagEvent::DevicesDriversUpdated(report) => {
                 s.devices.accept(report);
@@ -860,6 +890,35 @@ impl Desktop {
             self.state.devices.accept(report);
         }
     }
+    fn poll_rules(&mut self, ctx: &egui::Context) {
+        if self.start_rules {
+            self.start_rules = false;
+            self.state.rules.error = self.controller.start_rules_scheduler().is_err();
+        }
+        while let Ok(event) = self.rule_events.try_recv() {
+            self.event(event);
+        }
+        if self.rule_save.as_ref().is_some_and(TaskHandle::is_finished)
+            && let Some(task) = self.rule_save.take()
+        {
+            self.state.rules.error = task.join().is_err();
+        }
+        let rules = &mut self.state.rules;
+        rules.saving = self.rule_save.is_some();
+        rules.status = self.controller.rules_status();
+        rules.checking = self.controller.rules_checking();
+        if rules.enabled && !self.closing {
+            if rules.status.source != "builtin" {
+                crate::rules::bind(ctx, &self.controller, rules.status.db_version);
+            }
+            ctx.request_repaint_after(Duration::from_millis(if rules.checking {
+                180
+            } else {
+                1000
+            }));
+        }
+    }
+
     fn poll(&mut self) {
         self.poll_update();
         if self
@@ -1021,6 +1080,7 @@ impl Desktop {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         } else if !self.closing && (requested || self.restart_pending) {
             self.closing = true;
+            self.controller.stop_rules_scheduler();
             if let Some(task) = &self.update_task {
                 task.cancel();
             }
@@ -1082,6 +1142,8 @@ impl Desktop {
             }
         }
         let pending = self.state.sensors.pending.is_some()
+            || self.rule_save.is_some()
+            || (self.closing && !self.controller.rules_scheduler_finished())
             || self.update_task.is_some()
             || self.device_stop.is_some()
             || self.recheck.is_some()
@@ -1135,6 +1197,7 @@ impl Desktop {
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_rules(ctx);
         self.poll_devices(ctx);
         self.poll();
         #[cfg(debug_assertions)]

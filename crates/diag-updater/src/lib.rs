@@ -3,7 +3,9 @@ pub mod apply;
 pub mod download;
 pub mod keys;
 pub mod manifest;
+pub mod rules_updater;
 pub mod service;
+mod verify;
 pub use apply::{cleanup_old_artifacts, spawn_updated_exe};
 pub use service::{AttachedServiceOverwriteDecision, evaluate_attached_service_path};
 
@@ -64,6 +66,8 @@ pub enum Error {
     Version,
     #[error("UpdateManifestInvalid")]
     Manifest,
+    #[error("RulesInvalid: {0}")]
+    Rules(&'static str),
     #[error("UpdateUrlNotAllowed")]
     Url,
     #[error("UpdateRequiresManualInstall")]

@@ -27,6 +27,8 @@ mod session;
 pub use ram::*;
 mod update;
 pub use update::*;
+mod known_errors;
+pub use known_errors::*;
 mod storage;
 pub use session::*;
 pub use storage::*;

@@ -76,6 +76,29 @@ fn ephemeral() -> SigningKey {
 }
 
 #[test]
+fn signed_data_only_markers_cannot_authorize_an_application_update() {
+    let key = ephemeral();
+    let (cfg, raw, _, _) = fixture(&key, false);
+    for marker in [
+        serde_json::json!({"kind":"known-errors-db"}),
+        serde_json::json!({"db_version":2026121801_u64}),
+    ] {
+        let mut mixed: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        mixed
+            .as_object_mut()
+            .unwrap()
+            .extend(marker.as_object().unwrap().clone());
+        let bytes = serde_json::to_vec(&mixed).unwrap();
+        let sig = key.sign(&bytes).to_bytes();
+        assert!(matches!(
+            manifest::authenticate(&bytes, &sig, &key.verifying_key(), &cfg),
+            Err(Error::Manifest)
+        ));
+        assert!(rules_updater::validate_rules_manifest(&bytes).is_err());
+    }
+}
+
+#[test]
 fn no_writes_before_authentication_and_no_install_on_service_error() {
     let folder = tempfile::tempdir_in(std::env::current_exe().unwrap().parent().unwrap()).unwrap();
     let root = folder.path();

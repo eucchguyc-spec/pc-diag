@@ -215,7 +215,16 @@ struct LookupRow {
     decoded_params: Vec<CodeDefinition>,
 }
 
-pub(super) fn lookup(opts: LookupArgs, out: &mut dyn Write) -> Result<(), Error> {
+pub(super) fn lookup(opts: LookupArgs, base: &Path, out: &mut dyn Write) -> Result<(), Error> {
+    let index = crate::rules::index(base);
+    lookup_in(opts, &index, out)
+}
+
+fn lookup_in(
+    opts: LookupArgs,
+    index: &diag_model::KnownErrorsIndex,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
     let mut result = Vec::new();
     let params = [opts.p1, opts.p2, opts.p3, opts.p4];
     let values: BTreeMap<_, _> = params
@@ -259,11 +268,29 @@ pub(super) fn lookup(opts: LookupArgs, out: &mut dyn Write) -> Result<(), Error>
             decoded_params,
         });
     }
+    // Keep the localized catalog and all decoded parameters for known codes.
+    // Supplement them only for changed or newly acquired rules.
+    let query = diag_core::rule_query(&opts.code, None, &context);
+    let supplement = index.find(&query).filter(|r| {
+        result.is_empty() || diag_model::builtin_known_errors_index().find(&query) != Some(*r)
+    });
     if opts.format == View::Json {
-        serde_json::to_writer_pretty(&mut *out, &result)?;
+        let mut rows = serde_json::to_value(&result)?;
+        if let Some(rule) = supplement {
+            if let Some(row) = rows.get_mut(0) {
+                row["known_rule"] = serde_json::to_value(rule)?;
+            } else {
+                rows = serde_json::json!([{
+                    "code":opts.code, "symbol":rule.title,"spec":rule.spec,
+                    "causes":rule.causes, "check_locations":[rule.check],
+                    "parameters":values,"decoded_params":[],"known_rule":rule
+                }]);
+            }
+        }
+        serde_json::to_writer_pretty(&mut *out, &rows)?;
         writeln!(out)?;
     } else {
-        if result.is_empty() {
+        if result.is_empty() && supplement.is_none() {
             writeln!(out, "UnknownCode={}", cell(&opts.code, false))?;
         }
         for row in result {
@@ -276,6 +303,24 @@ pub(super) fn lookup(opts: LookupArgs, out: &mut dyn Write) -> Result<(), Error>
                 write_definition(out, &decoded)?;
             }
             writeln!(out)?;
+        }
+        if let Some(rule) = supplement {
+            writeln!(
+                out,
+                "Rule v{}  {}  {}  {}",
+                index.db_version(),
+                cell(&opts.code, false),
+                rule.title,
+                rule.severity
+            )?;
+            writeln!(out, "{:<14} {}", "Spec", rule.spec)?;
+            if !rule.causes.is_empty() {
+                writeln!(out, "{:<14} {}", "Causes", rule.causes.join(" · "))?;
+            }
+            writeln!(out, "{:<14} {}", "Check", rule.check)?;
+            if rule.needs_review {
+                writeln!(out, "Source        {} (unreviewed)", rule.source)?;
+            }
         }
     }
     Ok(())

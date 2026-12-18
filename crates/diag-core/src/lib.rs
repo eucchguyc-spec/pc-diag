@@ -41,6 +41,10 @@ mod config;
 mod display_clock;
 pub use display_clock::DisplayClock;
 mod controller;
+mod rule_query;
+pub mod rules_scheduler;
+pub use diag_model::KnownErrorsIndex;
+pub use rule_query::{apply_device_rules, device_rule, rule_query};
 #[cfg(windows)]
 mod devices;
 #[cfg(windows)]

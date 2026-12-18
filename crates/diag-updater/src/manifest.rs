@@ -1,60 +1,14 @@
 //! Release identities and the signature boundary. Never parse or reserialize
 //! untrusted JSON before verifying the bytes that actually arrived.
-use crate::{Error, Result, keys};
-use base64::{
-    Engine as _,
-    engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
-};
+#[cfg(test)]
+use crate::verify::decode_signature;
+pub use crate::verify::verify_manifest_signature;
+use crate::{Error, Result};
+#[cfg(test)]
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use diag_model::{UpdateConfig, UpdateManifest};
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::VerifyingKey;
 use semver::Version;
-
-fn decode_signature(input: &[u8]) -> Result<Signature> {
-    // Whitespace bytes are legal parts of a binary signature.
-    if input.len() == 64 {
-        return Signature::from_slice(input).map_err(|_| Error::Signature);
-    }
-    let trimmed = input.trim_ascii();
-    if let Some(sig) = keys::unhex::<64>(trimmed) {
-        return Ok(Signature::from_bytes(&sig));
-    }
-    if let Ok(bytes) = STANDARD
-        .decode(trimmed)
-        .or_else(|_| STANDARD_NO_PAD.decode(trimmed))
-    {
-        return Signature::from_slice(&bytes).map_err(|_| Error::Signature);
-    }
-    Signature::from_slice(trimmed).map_err(|_| Error::Signature)
-}
-
-pub fn verify_manifest_signature(raw: &[u8], signed: &[u8], public: &VerifyingKey) -> Result<()> {
-    if raw.is_empty()
-        || raw.len() as u64 > crate::MANIFEST_LIMIT
-        || signed.len() > 512
-        || public.is_weak()
-    {
-        return Err(Error::Signature);
-    }
-    if let Ok(sig) = decode_signature(signed)
-        && public.verify_strict(raw, &sig).is_ok()
-    {
-        return Ok(());
-    }
-    // A binary signature can itself begin or end in a whitespace byte.
-    // Recover exact 64-byte candidates from wrappers without stripping that byte.
-    if signed.len() > 64 && signed.trim_ascii().len() < 64 {
-        for (i, part) in signed.windows(64).enumerate() {
-            if signed[..i].trim_ascii().is_empty()
-                && signed[i + 64..].trim_ascii().is_empty()
-                && let Ok(sig) = Signature::from_slice(part)
-                && public.verify_strict(raw, &sig).is_ok()
-            {
-                return Ok(());
-            }
-        }
-    }
-    Err(Error::Signature)
-}
 
 pub fn releases_url(cfg: &UpdateConfig) -> Result<String> {
     let owner = &cfg.repo_owner;
@@ -118,6 +72,12 @@ pub(crate) fn authenticate(
     cfg: &UpdateConfig,
 ) -> Result<Verified> {
     verify_manifest_signature(raw, signature, key)?;
+    // Both update channels currently share a public key. A mixed document
+    // must not authorize an application install via ignored data-only fields.
+    let doc: serde_json::Value = serde_json::from_slice(raw).map_err(|_| Error::Manifest)?;
+    if !doc.is_object() || doc.get("kind").is_some() || doc.get("db_version").is_some() {
+        return Err(Error::Manifest);
+    }
     use serde::Deserialize;
     let mut json = serde_json::Deserializer::from_slice(raw);
     let m = UpdateManifest::deserialize(&mut json).map_err(|_| Error::Manifest)?;
@@ -128,11 +88,7 @@ pub(crate) fn authenticate(
         || !parsed.pre.is_empty()
         || m.published_at_utc.timestamp() <= 0
         || !(1..=crate::MAX_ASSET).contains(&m.size_bytes)
-        || m.sha256.len() != 64
-        || !m
-            .sha256
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+        || !crate::verify::valid_sha256(&m.sha256)
         || m.asset_name != format!("pc-diag-v{}-windows-x64.zip", m.version)
     {
         return Err(Error::Manifest);

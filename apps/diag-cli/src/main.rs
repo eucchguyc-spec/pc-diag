@@ -16,6 +16,7 @@ mod output;
 mod paths;
 #[cfg(windows)]
 mod ram;
+mod rules;
 #[cfg(windows)]
 mod sensors;
 #[cfg(windows)]
@@ -54,6 +55,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Check, install or maintain the independent known-errors database.
+    Rules {
+        #[command(subcommand)]
+        action: rules::Action,
+    },
     /// Test a private Windows memory allocation with deterministic patterns.
     #[cfg(windows)]
     RamTest(ram::Args),
@@ -192,6 +198,8 @@ fn config_error(err: &io::Error) -> Error {
 
 #[derive(Debug, Error)]
 enum Error {
+    #[error("Rules={0}")]
+    Rules(String),
     #[error("RAM={0}")]
     Ram(String),
     #[error("Update={0}")]
@@ -278,6 +286,7 @@ fn read_snapshot(path: &Path) -> Result<SystemSnapshot, Error> {
 
 fn run(command: Command, base: &Path, stdout: &mut dyn Write) -> Result<(), Error> {
     match command {
+        Command::Rules { action } => rules::run(action, base, stdout)?,
         #[cfg(windows)]
         Command::RamTest(args) => ram::test(args, base, stdout)?,
         #[cfg(windows)]
@@ -285,14 +294,14 @@ fn run(command: Command, base: &Path, stdout: &mut dyn Write) -> Result<(), Erro
         #[cfg(windows)]
         Command::Update { action } => update::run(action, base, stdout)?,
         #[cfg(windows)]
-        Command::Devices(opts) => devices::run(opts, stdout)?,
+        Command::Devices(opts) => devices::run(opts, base, stdout)?,
         #[cfg(windows)]
         Command::CpuDiag(opts) => cpu_diag::run(opts, base, stdout)?,
         #[cfg(windows)]
         Command::Sensors(opts) => sensors::run(opts, base, stdout)?,
         #[cfg(windows)]
         Command::OpenEvent(opts) => open_event::run(opts, stdout)?,
-        Command::Lookup(opts) => activity::lookup(opts, stdout)?,
+        Command::Lookup(opts) => activity::lookup(opts, base, stdout)?,
         #[cfg(windows)]
         Command::Timeline(opts) => activity::timeline(opts, base, stdout)?,
         #[cfg(windows)]
@@ -348,18 +357,25 @@ fn run(command: Command, base: &Path, stdout: &mut dyn Write) -> Result<(), Erro
 fn main() -> ExitCode {
     #[cfg(windows)]
     diag_core::worker_entry();
-    if let Ok(exe) = env::current_exe()
-        && let Some(base) = exe.parent()
-    {
-        diag_updater::startup(base);
-    }
     if env::args_os()
         .skip(1)
         .eq([std::ffi::OsString::from("--post-update-cleanup")])
     {
+        if let Ok(exe) = env::current_exe()
+            && let Some(base) = exe.parent()
+        {
+            diag_updater::startup(base);
+        }
         return ExitCode::SUCCESS;
     }
     let cli = Cli::parse();
+    // A rules-only invocation must not touch executable update artifacts.
+    if !matches!(cli.command, Command::Rules { .. })
+        && let Ok(exe) = env::current_exe()
+        && let Some(base) = exe.parent()
+    {
+        diag_updater::startup(base);
+    }
     #[cfg(windows)]
     if cli.elevate && !cli.no_elevate && !diag_core::security::is_elevated() {
         use std::io::IsTerminal;

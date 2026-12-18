@@ -70,7 +70,13 @@ pub fn event_explain(
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_ui(|ui| {
             ui.set_max_width(330.);
-            if let Some(d) = code_catalog::lookup_localized(code, l == Lang::En).first() {
+            let index = crate::rules::index(ui);
+            let empty = Fields::new();
+            let q = diag_core::rule_query(code, channel, fields.unwrap_or(&empty));
+            if let Some(rule) = index.find(&q).filter(|r| use_rule(r, l)) {
+                ui.label(RichText::new(&rule.title).monospace().color(BLUE));
+                ui.label(&rule.spec);
+            } else if let Some(d) = code_catalog::lookup_localized(code, l == Lang::En).first() {
                 ui.label(
                     RichText::new(format!("{}   ·   {}", d.code, d.symbol))
                         .monospace()
@@ -112,11 +118,21 @@ fn definition(ui: &mut Ui, l: Lang, d: &CodeDefinition) {
     }
 }
 
-pub fn inline(ui: &mut Ui, l: Lang, code: &str, fields: &Fields) {
+// Retain the bilingual definitions for unchanged curated entries when
+// displaying English. Rules never supply links or native jump targets.
+pub fn use_rule(rule: &diag_model::KnownErrorRule, l: Lang) -> bool {
+    l == Lang::Zh || diag_model::builtin_known_errors_index().by_id(&rule.id) != Some(rule)
+}
+
+pub fn inline(ui: &mut Ui, l: Lang, code: &str, fields: &Fields, channel: Option<&str>) {
     let en = l == Lang::En;
     let base = code_catalog::lookup_localized(code, en);
     let decoded = code_catalog::decode_dynamic(code, fields, en);
-    if base.is_empty() && decoded.is_empty() {
+    let index = crate::rules::index(ui);
+    let rule = index
+        .find(&diag_core::rule_query(code, channel, fields))
+        .filter(|r| base.is_empty() || use_rule(r, l));
+    if base.is_empty() && decoded.is_empty() && rule.is_none() {
         theme::label(ui, l.t("字典無此代碼", "No matching entry"));
         return;
     }
@@ -133,6 +149,45 @@ pub fn inline(ui: &mut Ui, l: Lang, code: &str, fields: &Fields) {
             definition(ui, l, d);
         }
         ui.separator();
+    }
+    if let Some(r) = rule {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(code).monospace().color(BLUE).strong());
+            ui.label(RichText::new(&r.title).monospace().strong());
+            if r.needs_review {
+                theme::label(ui, l.t("上游代碼 · 待覆核", "Upstream · pending review"));
+            }
+        });
+        if let [d] = base.as_slice() {
+            theme::label(ui, d.subsystem);
+            if let Some(params) = d.param_spec {
+                section(ui, l.t("參數", "Parameters"), params);
+            }
+        }
+        section(ui, l.t("觸發條件", "Spec"), &r.spec);
+        if !r.causes.is_empty() {
+            section(
+                ui,
+                l.t("常見成因", "Causes"),
+                &r.causes
+                    .iter()
+                    .map(|s| format!("•  {s}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+        }
+        if !r.check.is_empty() {
+            section(ui, l.t("檢查位置", "Check"), &r.check);
+        }
+        if let [d] = base.as_slice()
+            && d.category == CodeCategory::DeviceProblem
+        {
+            ui.collapsing(
+                l.t("裝置管理員參考", "Device Manager reference"),
+                |ui| definition(ui, l, d),
+            );
+        }
+        return;
     }
     for (i, d) in base.iter().enumerate() {
         if i > 0 {
@@ -251,7 +306,14 @@ impl Lookup {
                 }
                 // While typing a partial code, offer only explicit prefixes.
                 // Incident links keep their exact identity, even if unknown.
-                let suggestions = if matches.is_empty()
+                let index = crate::rules::index(ui);
+                let channel = self.record.as_ref().map(|(name, _)| name.as_str());
+                let exact = !query.is_empty()
+                    && index
+                        .find(&diag_core::rule_query(query, channel, &self.fields))
+                        .is_some();
+                let suggestions = if !exact
+                    && matches.is_empty()
                     && !query.is_empty()
                     && self.fields.is_empty()
                     && self.record.is_none()
@@ -268,7 +330,43 @@ impl Lookup {
                 } else {
                     Vec::new()
                 };
-                if query.is_empty() || matches.len() > 1 || !suggestions.is_empty() {
+                // Upstream symbols are searchable without adding 'static strings to the
+                // legacy catalog. Always keep the domain on the selected debugger code.
+                let added: Vec<_> = if !exact
+                    && self.fields.is_empty()
+                    && self.record.is_none()
+                    && matches.is_empty()
+                {
+                    index
+                        .entries()
+                        .iter()
+                        .filter_map(|r| {
+                            if r.source != "upstream-auto" {
+                                return None;
+                            }
+                            let c = &r.match_criteria;
+                            let (kind, hex) = if let Some(stop) = &c.bugcheck_code {
+                                ("BugCheck", stop)
+                            } else {
+                                ("LKE", c.live_dump_code.as_ref()?)
+                            };
+                            if ![r.title.as_str(), hex.as_str(), kind].iter().any(|s| {
+                                s.get(..query.len())
+                                    .is_some_and(|part| part.eq_ignore_ascii_case(query))
+                            }) {
+                                return None;
+                            }
+                            Some((kind, hex, r))
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                if query.is_empty()
+                    || (matches.len() > 1 && !exact)
+                    || !suggestions.is_empty()
+                    || !added.is_empty()
+                {
                     let rows = if query.is_empty() {
                         &self.list
                     } else if !suggestions.is_empty() {
@@ -276,29 +374,36 @@ impl Lookup {
                     } else {
                         &matches
                     };
-                    scroll.show_rows(ui, 26., rows.len(), |ui, range| {
-                        for d in &rows[range] {
+                    scroll.show_rows(ui, 26., rows.len() + added.len(), |ui, range| {
+                        for pos in range {
+                            let label;
+                            let (code, symbol, spec) = if let Some(d) = rows.get(pos) {
+                                (d.code, d.symbol, d.spec)
+                            } else {
+                                let (kind, hex, r) = added[pos - rows.len()];
+                                label = format!("{kind} {hex}");
+                                (label.as_str(), r.title.as_str(), r.spec.as_str())
+                            };
                             ui.horizontal(|ui| {
                                 if ui
                                     .add_sized(
                                         [195., 26.],
                                         egui::Button::new(
-                                            RichText::new(d.code).monospace().color(BLUE),
+                                            RichText::new(code).monospace().color(BLUE),
                                         )
                                         .truncate(),
                                     )
-                                    .on_hover_text(d.spec)
+                                    .on_hover_text(spec)
                                     .clicked()
                                 {
-                                    self.query = d.code.into();
+                                    self.query = code.into();
                                     self.fields.clear();
                                     self.record = None;
                                 }
                                 ui.add(
-                                    egui::Label::new(RichText::new(d.symbol).monospace())
-                                        .truncate(),
+                                    egui::Label::new(RichText::new(symbol).monospace()).truncate(),
                                 )
-                                .on_hover_text(d.spec);
+                                .on_hover_text(spec);
                             });
                         }
                     });
@@ -306,7 +411,7 @@ impl Lookup {
                     scroll.show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.spacing_mut().item_spacing.y = 4.;
-                        inline(ui, l, query, &self.fields);
+                        inline(ui, l, query, &self.fields, channel);
                     });
                 }
             });

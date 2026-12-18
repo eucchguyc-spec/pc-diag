@@ -48,6 +48,8 @@ pub enum Job {
     Export,
 }
 pub enum Action {
+    CheckRules,
+    ToggleRules(bool),
     Update(crate::updates::Intent),
     WatchDevices(bool),
     RefreshDevices,
@@ -93,6 +95,7 @@ pub enum PickerPreview {
 
 #[derive(Default)]
 pub struct State {
+    pub rules: crate::rules::Panel,
     pub updates: crate::updates::Panel,
     pub navigation: crate::shell::Navigation,
     pub stopping: bool,

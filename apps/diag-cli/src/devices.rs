@@ -215,8 +215,12 @@ fn table(out: &mut dyn Write, report: &DevicesDriversReport, args: &Args) -> io:
     Ok(())
 }
 
-pub(super) fn run(args: Args, out: &mut dyn Write) -> Result<(), Error> {
+pub(super) fn run(args: Args, base: &std::path::Path, out: &mut dyn Write) -> Result<(), Error> {
     let mut report = diag_core::collect_devices_drivers()?;
+    let index = crate::rules::index(base);
+    for device in &mut report.devices {
+        diag_core::apply_device_rules(&index, device);
+    }
     args.filter(&mut report);
     match args.format {
         Format::Table => table(out, &report, &args)?,

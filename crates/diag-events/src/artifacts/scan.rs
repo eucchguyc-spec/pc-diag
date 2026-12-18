@@ -1,4 +1,4 @@
-use super::{bugcheck_name, parse};
+use super::{bugcheck_name, live_dump_name, parse};
 use crate::Evidence;
 use chrono::{DateTime, Utc};
 use diag_model::MinidumpSummary;
@@ -186,7 +186,9 @@ impl Scan<'_> {
             timestamp_utc,
             file_size_bytes: meta.len(),
             bugcheck_code,
-            bugcheck_name: bugcheck_code.and_then(bugcheck_name).map(str::to_owned),
+            bugcheck_name: bugcheck_code
+                .and_then(if live { live_dump_name } else { bugcheck_name })
+                .map(str::to_owned),
             params: header.params,
             parse_error,
         };

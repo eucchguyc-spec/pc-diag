@@ -63,6 +63,16 @@ pub struct UpdateConfig {
     pub repo_owner: String,
     pub repo_name: String,
     pub skipped_version: String,
+    pub rules_enabled: bool,
+    pub rules_auto_update: bool,
+    #[serde(deserialize_with = "rules_interval")]
+    pub rules_check_interval_mins: u64,
+    pub rules_startup_delay_secs: u64,
+    pub rules_manifest_url: String,
+}
+
+fn rules_interval<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    u64::deserialize(d).map(|mins| mins.max(30))
 }
 
 impl Default for UpdateConfig {
@@ -78,6 +88,12 @@ impl Default for UpdateConfig {
                 .unwrap_or("pc-diag")
                 .to_owned(),
             skipped_version: String::new(),
+            rules_enabled: true,
+            rules_auto_update: true,
+            rules_check_interval_mins: 360,
+            rules_startup_delay_secs: 4,
+            rules_manifest_url:
+                "https://eucchguyc-spec.github.io/pc-diag/rules/known-errors-manifest.json".into(),
         }
     }
 }

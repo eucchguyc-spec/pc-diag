@@ -1,0 +1,1636 @@
+{
+  "schema_version": 1,
+  "db_version": 2026121801,
+  "entries": [
+    {
+      "id": "win-pnp-code-43-usb",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 43,
+        "vid_pid_prefix": "USB\\"
+      },
+      "severity": "warning",
+      "title": "CM_PROB_FAILED_POST_START",
+      "spec": "USB device descriptor request failed or hardware reported failure",
+      "causes": [
+        "USB 線材或前置面板接觸不良、供電不足",
+        "裝置主控晶片異常",
+        "主板 xHCI 控制器或連接埠異常"
+      ],
+      "check": "移除 Hub，改用主板後方原生 USB 埠及已知正常的線材單獨測試。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "win-pnp-code-43",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 43
+      },
+      "severity": "warning",
+      "title": "CM_PROB_FAILED_POST_START",
+      "spec": "Windows stopped the device after a reported failure",
+      "causes": [
+        "驅動程式回報裝置故障",
+        "裝置供電或連接不穩"
+      ],
+      "check": "查看裝置內容的事件及驅動程式版本，核對硬件連接及供電。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "win-pnp-code-28",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 28
+      },
+      "severity": "warning",
+      "title": "CM_PROB_FAILED_INSTALL",
+      "spec": "No compatible driver installed for device",
+      "causes": [
+        "缺少主板晶片組、Serial IO、MEI 或周邊裝置驅動程式"
+      ],
+      "check": "在裝置內容的詳細資料核對 VID/PID 或 VEN/DEV，安裝相符的原廠驅動程式。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "win-pnp-code-10",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 10
+      },
+      "severity": "warning",
+      "title": "CM_PROB_FAILED_START",
+      "spec": "Device failed to start (I/O timeout or driver init error)",
+      "causes": [
+        "驅動版本不相容",
+        "ACPI 或電源狀態未重設",
+        "裝置故障"
+      ],
+      "check": "檢查裝置啟動事件及最近的驅動更新。桌面電腦正常關機後可拔除電源線 30 秒再開機，或回復已知正常版本。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "win-pnp-code-31",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 31
+      },
+      "severity": "warning",
+      "title": "CM_PROB_FAILED_ADD",
+      "spec": "Windows could not load the drivers required for this device",
+      "causes": [
+        "必要驅動或相依服務載入失敗",
+        "更新後版本不匹配"
+      ],
+      "check": "核對裝置內容的相依服務、INF 及同一時段的 Kernel-PnP 事件。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "win-pnp-code-39",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 39
+      },
+      "severity": "warning",
+      "title": "CM_PROB_DRIVER_FAILED_LOAD",
+      "spec": "Device driver could not be loaded",
+      "causes": [
+        "驅動檔缺失或損毀",
+        "UpperFilters / LowerFilters 指向失效的篩選器驅動"
+      ],
+      "check": "核對驅動程式詳細資料及篩選器服務，從原廠套件修復驅動程式。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "win-pnp-code-52",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 52
+      },
+      "severity": "warning",
+      "title": "CM_PROB_UNSIGNED_DRIVER",
+      "spec": "Windows could not verify the driver signature",
+      "causes": [
+        "數位簽章驗證失敗",
+        "驅動套件不完整或已變更"
+      ],
+      "check": "核對 CodeIntegrity / Operational 記錄、簽發者及原廠簽署版本。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "win-pnp-code-22",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 22
+      },
+      "severity": "info",
+      "title": "CM_PROB_DISABLED",
+      "spec": "Device disabled",
+      "causes": [
+        "裝置已在 Windows 停用"
+      ],
+      "check": "核對裝置管理員的啟用狀態及停用原因。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "win-pnp-code-14",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 14
+      },
+      "severity": "info",
+      "title": "CM_PROB_NEED_RESTART",
+      "spec": "Device restart required",
+      "causes": [
+        "驅動程式更新仍待重新啟動"
+      ],
+      "check": "儲存工作並重新啟動 Windows，之後重新檢查裝置狀態。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "win-pnp-code-32",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 32
+      },
+      "severity": "warning",
+      "title": "CM_PROB_DISABLED_SERVICE",
+      "spec": "Driver service disabled",
+      "causes": [
+        "裝置驅動服務已停用",
+        "其他服務接管裝置"
+      ],
+      "check": "核對驅動程式服務、啟動方式及裝置安裝記錄。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "win-pnp-code-0",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 0
+      },
+      "severity": "info",
+      "title": "CM_PROB_UNKNOWN",
+      "spec": "Device not started or pending removal",
+      "causes": [
+        "裝置狀態轉換",
+        "啟動尚未完成"
+      ],
+      "check": "待裝置狀態穩定後重新掃描，核對裝置內容及 Kernel-PnP 記錄。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "kp41",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 41,
+        "keyword_contains": "Kernel-Power"
+      },
+      "severity": "critical",
+      "title": "Kernel-Power 41",
+      "spec": "上次關機程序未完成，本次啟動記錄異常終止",
+      "causes": [
+        "供電中斷或硬體重設",
+        "系統停止回應後強制關機",
+        "核心停止錯誤"
+      ],
+      "check": "系統記錄 > Kernel-Power 41 及 EventLog 6008 · Minidump 的停止碼 · 電源供應器與主機板供電接頭",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "eventlog-6008",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 6008,
+        "keyword_contains": "EventLog"
+      },
+      "severity": "warning",
+      "title": "EventLog 6008",
+      "spec": "事件記錄服務偵測到上次關機異常",
+      "causes": [
+        "供電中斷或硬體重設",
+        "系統停止回應後強制關機",
+        "核心停止錯誤"
+      ],
+      "check": "系統記錄 > Kernel-Power 41 及 EventLog 6008 · Minidump 的停止碼 · 電源供應器與主機板供電接頭",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "windowsupdateclient-20",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 20,
+        "keyword_contains": "WindowsUpdateClient"
+      },
+      "severity": "warning",
+      "title": "WindowsUpdateClient 20",
+      "spec": "更新安裝失敗，錯誤碼記於 errorCode",
+      "causes": [
+        "更新套件相依性未滿足",
+        "元件存放區損毀",
+        "系統卷空間不足"
+      ],
+      "check": "Windows Update > 更新歷程 · Windows > Logs > CBS > CBS.log · Setup > Servicing",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "kernel-pnp-219",
+      "domain": "device",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 219,
+        "keyword_contains": "Kernel-PnP"
+      },
+      "severity": "warning",
+      "title": "Kernel-PnP 219",
+      "spec": "一次驅動載入失敗。開機時 WUDFRd 若伴隨同執行緒的 10118，可能與啟動時序有關。須核對裝置現況",
+      "causes": [
+        "UMDF 反射程式早於服務控制管理員啟動",
+        "裝置驅動或相依服務未能初始化"
+      ],
+      "check": "系統日誌 > Kernel-General 12、UMDF 10118、Kernel-PnP 219 · 裝置管理員 > 相同執行個體的目前狀態及問題碼",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "kernel-pnp-411",
+      "domain": "device",
+      "match_criteria": {
+        "event_channel": "Microsoft-Windows-Kernel-PnP/Configuration",
+        "event_id": 411,
+        "keyword_contains": "Kernel-PnP"
+      },
+      "severity": "warning",
+      "title": "Kernel-PnP 411",
+      "spec": "裝置啟動時發生問題",
+      "causes": [
+        "驅動套件不相符",
+        "裝置列舉或啟動失敗"
+      ],
+      "check": "裝置管理員 > 詳細資料 > 裝置執行個體路徑 · Windows > INF > setupapi.dev.log",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "display-4101",
+      "domain": "gpu",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 4101,
+        "keyword_contains": "Display"
+      },
+      "severity": "warning",
+      "title": "Display 4101",
+      "spec": "顯示驅動停止回應後已恢復",
+      "causes": [
+        "顯示驅動例外",
+        "GPU 回應逾時",
+        "GPU 供電不穩"
+      ],
+      "check": "系統記錄 > Display 4101 與顯卡廠商事件 · LiveKernelReports > WATCHDOG · GPU 功率及溫度",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "nvlddmkm-0",
+      "domain": "gpu",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 0,
+        "keyword_contains": "nvlddmkm"
+      },
+      "severity": "warning",
+      "title": "nvlddmkm 0",
+      "spec": "NVIDIA 顯示驅動事件，子碼見原始記錄",
+      "causes": [
+        "顯示驅動例外",
+        "GPU 回應逾時",
+        "GPU 供電不穩"
+      ],
+      "check": "系統記錄 > Display 4101 與顯卡廠商事件 · LiveKernelReports > WATCHDOG · GPU 功率及溫度",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "nvlddmkm-13",
+      "domain": "gpu",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 13,
+        "keyword_contains": "nvlddmkm"
+      },
+      "severity": "warning",
+      "title": "nvlddmkm 13",
+      "spec": "NVIDIA 驅動記錄事件 13，圖形例外細節見事件資料",
+      "causes": [
+        "顯示驅動例外",
+        "GPU 回應逾時",
+        "GPU 供電不穩"
+      ],
+      "check": "系統記錄 > Display 4101 與顯卡廠商事件 · LiveKernelReports > WATCHDOG · GPU 功率及溫度",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "nvlddmkm-14",
+      "domain": "gpu",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 14,
+        "keyword_contains": "nvlddmkm"
+      },
+      "severity": "warning",
+      "title": "nvlddmkm 14",
+      "spec": "NVIDIA 驅動記錄事件 14，裝置及子碼見原始資料",
+      "causes": [
+        "顯示驅動例外",
+        "GPU 回應逾時",
+        "GPU 供電不穩"
+      ],
+      "check": "系統記錄 > Display 4101 與顯卡廠商事件 · LiveKernelReports > WATCHDOG · GPU 功率及溫度",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "nvlddmkm-153",
+      "domain": "gpu",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 153,
+        "keyword_contains": "nvlddmkm"
+      },
+      "severity": "warning",
+      "title": "nvlddmkm 153",
+      "spec": "NVIDIA 顯示驅動記錄事件 153",
+      "causes": [
+        "顯示驅動例外",
+        "GPU 回應逾時",
+        "GPU 供電不穩"
+      ],
+      "check": "系統記錄 > Display 4101 與顯卡廠商事件 · LiveKernelReports > WATCHDOG · GPU 功率及溫度",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "amdwddmg",
+      "domain": "gpu",
+      "match_criteria": {
+        "event_channel": "System",
+        "keyword_contains": "amdwddmg"
+      },
+      "severity": "warning",
+      "title": "amdwddmg",
+      "spec": "AMD 顯示驅動事件，狀態見事件資料",
+      "causes": [
+        "顯示驅動例外",
+        "GPU 回應逾時",
+        "GPU 供電不穩"
+      ],
+      "check": "系統記錄 > Display 4101 與顯卡廠商事件 · LiveKernelReports > WATCHDOG · GPU 功率及溫度",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "whea-17",
+      "domain": "platform",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 17,
+        "keyword_contains": "WHEA"
+      },
+      "severity": "warning",
+      "title": "WHEA-Logger 17",
+      "spec": "已更正的 PCI Express 硬件錯誤",
+      "causes": [
+        "PCIe 訊號品質下降",
+        "端點或上游連線不穩"
+      ],
+      "check": "WHEA 記錄的 Bus / Device / Function · PCIe 插槽及延長線 · 端點協商速率",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "whea-18",
+      "domain": "cpu",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 18,
+        "keyword_contains": "WHEA"
+      },
+      "severity": "critical",
+      "title": "WHEA-Logger 18",
+      "spec": "處理器元件回報致命硬件錯誤",
+      "causes": [
+        "處理器快取或互連錯誤",
+        "記憶體控制器不穩"
+      ],
+      "check": "WHEA 記錄的 APIC ID 及 MCA Bank · BIOS 的 CPU 與記憶體時序",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "whea-19-corrected",
+      "domain": "cpu",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 19,
+        "keyword_contains": "WHEA"
+      },
+      "severity": "warning",
+      "title": "WHEA-Logger 19",
+      "spec": "處理器元件回報已更正硬件錯誤",
+      "causes": [
+        "處理器快取或互連錯誤",
+        "記憶體控制器不穩"
+      ],
+      "check": "WHEA 記錄的 APIC ID 及 MCA Bank · BIOS 的 CPU 與記憶體時序",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "stornvme-129",
+      "domain": "storage",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 129,
+        "keyword_contains": "stornvme"
+      },
+      "severity": "warning",
+      "title": "stornvme 129",
+      "spec": "儲存堆疊向裝置發出重設",
+      "causes": [
+        "儲存裝置回應逾時",
+        "控制器或連線重設"
+      ],
+      "check": "系統記錄 > 129 / 153 的裝置路徑 · 控制器驅動及韌體 · PCIe 或 SATA 連線",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "storahci-129",
+      "domain": "storage",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 129,
+        "keyword_contains": "storahci"
+      },
+      "severity": "warning",
+      "title": "storahci 129",
+      "spec": "AHCI 儲存裝置收到重設要求",
+      "causes": [
+        "儲存裝置回應逾時",
+        "控制器或連線重設"
+      ],
+      "check": "系統記錄 > 129 / 153 的裝置路徑 · 控制器驅動及韌體 · PCIe 或 SATA 連線",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "disk-7",
+      "domain": "storage",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 7,
+        "keyword_contains": "disk"
+      },
+      "severity": "warning",
+      "title": "disk 7",
+      "spec": "磁碟驅動回報損壞區塊",
+      "causes": [
+        "媒體讀取失敗",
+        "磁區重映射異常"
+      ],
+      "check": "事件中的實體磁碟編號及 LBA · SMART 05 / C5 / C6 或 NVMe 媒體錯誤",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "disk-11",
+      "domain": "storage",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 11,
+        "keyword_contains": "disk"
+      },
+      "severity": "warning",
+      "title": "disk 11",
+      "spec": "磁碟驅動偵測到控制器錯誤",
+      "causes": [
+        "儲存裝置回應逾時",
+        "控制器或連線重設"
+      ],
+      "check": "系統記錄 > 129 / 153 的裝置路徑 · 控制器驅動及韌體 · PCIe 或 SATA 連線",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "disk-51",
+      "domain": "storage",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 51,
+        "keyword_contains": "disk"
+      },
+      "severity": "warning",
+      "title": "disk 51",
+      "spec": "分頁 I/O 操作發生裝置錯誤",
+      "causes": [
+        "儲存裝置回應逾時",
+        "控制器或連線重設"
+      ],
+      "check": "系統記錄 > 129 / 153 的裝置路徑 · 控制器驅動及韌體 · PCIe 或 SATA 連線",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "disk-153",
+      "domain": "storage",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 153,
+        "keyword_contains": "disk"
+      },
+      "severity": "warning",
+      "title": "disk 153",
+      "spec": "指定邏輯區塊的 I/O 要求已重試",
+      "causes": [
+        "儲存裝置回應逾時",
+        "控制器或連線重設"
+      ],
+      "check": "系統記錄 > 129 / 153 的裝置路徑 · 控制器驅動及韌體 · PCIe 或 SATA 連線",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "ntfs-55",
+      "domain": "storage",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 55,
+        "keyword_contains": "NTFS"
+      },
+      "severity": "warning",
+      "title": "NTFS 55",
+      "spec": "檔案系統結構損毀或無法使用",
+      "causes": [
+        "磁碟區中繼資料損毀",
+        "底層儲存 I/O 失敗"
+      ],
+      "check": "NTFS 記錄的磁碟區識別 · 相鄰 disk / stornvme 記錄",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "ntfs-137",
+      "domain": "storage",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 137,
+        "keyword_contains": "NTFS"
+      },
+      "severity": "warning",
+      "title": "NTFS 137",
+      "spec": "交易資源管理員啟動失敗",
+      "causes": [
+        "磁碟區中繼資料損毀",
+        "底層儲存 I/O 失敗"
+      ],
+      "check": "NTFS 記錄的磁碟區識別 · 相鄰 disk / stornvme 記錄",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "apperror-1000",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "Application",
+        "event_id": 1000,
+        "keyword_contains": "Application Error"
+      },
+      "severity": "warning",
+      "title": "Application Error 1000",
+      "spec": "程式因例外終止，記錄含故障模組",
+      "causes": [
+        "程式未處理例外",
+        "相依模組版本不相容"
+      ],
+      "check": "應用程式記錄 > 例外碼及故障模組 · WER > ReportArchive > Report.wer",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "apphang-1002",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "Application",
+        "event_id": 1002,
+        "keyword_contains": "Application Hang"
+      },
+      "severity": "warning",
+      "title": "Application Hang 1002",
+      "spec": "應用程式無回應",
+      "causes": [
+        "主執行緒等待 I/O",
+        "程序內鎖定競爭"
+      ],
+      "check": "工作管理員 > 詳細資料 > 分析等候鏈結 · WER 的 AppHang 報告",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000001",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000001"
+      },
+      "severity": "critical",
+      "title": "APC_INDEX_MISMATCH",
+      "spec": "APC 停用計數在返回使用者模式時不一致",
+      "causes": [
+        "核心驅動例外",
+        "回呼狀態損毀"
+      ],
+      "check": "Minidump 的例外記錄及堆疊 · 近期安裝的驅動版本",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000000A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000000A"
+      },
+      "severity": "critical",
+      "title": "IRQL_NOT_LESS_OR_EQUAL",
+      "spec": "高 IRQL 存取無效或分頁位址",
+      "causes": [
+        "驅動程式在高 IRQL 存取分頁記憶體",
+        "無效指標"
+      ],
+      "check": "Minidump 的 IRQL 與故障指令 · 呼叫堆疊的驅動模組",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000019",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000019"
+      },
+      "severity": "critical",
+      "title": "BAD_POOL_HEADER",
+      "spec": "核心集區標頭損毀",
+      "causes": [
+        "重複釋放記憶體",
+        "驅動緩衝區越界"
+      ],
+      "check": "Minidump 的 Pool Tag · 故障位址及配置堆疊",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000001A",
+      "domain": "ram",
+      "match_criteria": {
+        "bugcheck_code": "0x0000001A"
+      },
+      "severity": "critical",
+      "title": "MEMORY_MANAGEMENT",
+      "spec": "記憶體管理員偵測到嚴重錯誤",
+      "causes": [
+        "DIMM 時序不穩",
+        "核心驅動越界寫入"
+      ],
+      "check": "Minidump 的記憶體管理子碼 · BIOS 記憶體頻率與時序 · DIMM 插槽配對",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000001E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000001E"
+      },
+      "severity": "critical",
+      "title": "KMODE_EXCEPTION_NOT_HANDLED",
+      "spec": "核心模式發生未處理例外",
+      "causes": [
+        "核心驅動例外",
+        "回呼狀態損毀"
+      ],
+      "check": "Minidump 的例外記錄及堆疊 · 近期安裝的驅動版本",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000023",
+      "domain": "storage",
+      "match_criteria": {
+        "bugcheck_code": "0x00000023"
+      },
+      "severity": "critical",
+      "title": "FAT_FILE_SYSTEM",
+      "spec": "FAT 檔案系統驅動發生錯誤",
+      "causes": [
+        "檔案系統中繼資料損毀",
+        "儲存篩選驅動異常"
+      ],
+      "check": "事件檢視器 > 系統 > NTFS / disk · 磁碟 SMART 及檔案系統篩選器",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000024",
+      "domain": "storage",
+      "match_criteria": {
+        "bugcheck_code": "0x00000024"
+      },
+      "severity": "critical",
+      "title": "NTFS_FILE_SYSTEM",
+      "spec": "NTFS 檔案系統驅動發生錯誤",
+      "causes": [
+        "檔案系統中繼資料損毀",
+        "儲存篩選驅動異常"
+      ],
+      "check": "事件檢視器 > 系統 > NTFS / disk · 磁碟 SMART 及檔案系統篩選器",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000002E",
+      "domain": "ram",
+      "match_criteria": {
+        "bugcheck_code": "0x0000002E"
+      },
+      "severity": "critical",
+      "title": "DATA_BUS_ERROR",
+      "spec": "資料匯流排回報記憶體奇偶檢查錯誤",
+      "causes": [
+        "DIMM 時序不穩",
+        "核心驅動越界寫入"
+      ],
+      "check": "Minidump 的記憶體管理子碼 · BIOS 記憶體頻率與時序 · DIMM 插槽配對",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000034",
+      "domain": "storage",
+      "match_criteria": {
+        "bugcheck_code": "0x00000034"
+      },
+      "severity": "critical",
+      "title": "CACHE_MANAGER",
+      "spec": "系統快取管理員發生錯誤",
+      "causes": [
+        "檔案系統中繼資料損毀",
+        "儲存篩選驅動異常"
+      ],
+      "check": "事件檢視器 > 系統 > NTFS / disk · 磁碟 SMART 及檔案系統篩選器",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000035",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000035"
+      },
+      "severity": "critical",
+      "title": "NO_MORE_IRP_STACK_LOCATIONS",
+      "spec": "IRP 缺少下一層驅動所需的堆疊位置",
+      "causes": [
+        "驅動篩選鏈錯誤",
+        "裝置堆疊狀態失配"
+      ],
+      "check": "Minidump 的 IRP 及裝置堆疊 · 裝置管理員 > 驅動程式詳細資料",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000003B",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000003B"
+      },
+      "severity": "critical",
+      "title": "SYSTEM_SERVICE_EXCEPTION",
+      "spec": "系統服務轉入核心模式期間發生例外",
+      "causes": [
+        "核心驅動例外",
+        "回呼狀態損毀"
+      ],
+      "check": "Minidump 的例外記錄及堆疊 · 近期安裝的驅動版本",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000044",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000044"
+      },
+      "severity": "critical",
+      "title": "MULTIPLE_IRP_COMPLETE_REQUESTS",
+      "spec": "同一 IRP 收到多次完成要求",
+      "causes": [
+        "驅動篩選鏈錯誤",
+        "裝置堆疊狀態失配"
+      ],
+      "check": "Minidump 的 IRP 及裝置堆疊 · 裝置管理員 > 驅動程式詳細資料",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000004A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000004A"
+      },
+      "severity": "critical",
+      "title": "IRQL_GT_ZERO_AT_SYSTEM_SERVICE",
+      "spec": "系統服務以高於被動層級的 IRQL 返回",
+      "causes": [
+        "驅動程式在高 IRQL 存取分頁記憶體",
+        "無效指標"
+      ],
+      "check": "Minidump 的 IRQL 與故障指令 · 呼叫堆疊的驅動模組",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000004E",
+      "domain": "ram",
+      "match_criteria": {
+        "bugcheck_code": "0x0000004E"
+      },
+      "severity": "critical",
+      "title": "PFN_LIST_CORRUPT",
+      "spec": "實體頁框編號清單損毀",
+      "causes": [
+        "DIMM 時序不穩",
+        "核心驅動越界寫入"
+      ],
+      "check": "Minidump 的記憶體管理子碼 · BIOS 記憶體頻率與時序 · DIMM 插槽配對",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000050",
+      "domain": "ram",
+      "match_criteria": {
+        "bugcheck_code": "0x00000050"
+      },
+      "severity": "critical",
+      "title": "PAGE_FAULT_IN_NONPAGED_AREA",
+      "spec": "核心參照無效的非分頁記憶體",
+      "causes": [
+        "DIMM 時序不穩",
+        "核心驅動越界寫入"
+      ],
+      "check": "Minidump 的記憶體管理子碼 · BIOS 記憶體頻率與時序 · DIMM 插槽配對",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000051",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000051"
+      },
+      "severity": "critical",
+      "title": "REGISTRY_ERROR",
+      "spec": "登錄管理員發生嚴重錯誤",
+      "causes": [
+        "登錄區損毀",
+        "系統磁碟 I/O 異常"
+      ],
+      "check": "Minidump 的狀態碼 · 系統記錄 > disk / NTFS · 開機設定資料",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000074",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000074"
+      },
+      "severity": "critical",
+      "title": "BAD_SYSTEM_CONFIG_INFO",
+      "spec": "系統設定資料無效",
+      "causes": [
+        "登錄區損毀",
+        "系統磁碟 I/O 異常"
+      ],
+      "check": "Minidump 的狀態碼 · 系統記錄 > disk / NTFS · 開機設定資料",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000077",
+      "domain": "storage",
+      "match_criteria": {
+        "bugcheck_code": "0x00000077"
+      },
+      "severity": "critical",
+      "title": "KERNEL_STACK_INPAGE_ERROR",
+      "spec": "核心堆疊頁面無法從分頁檔讀回",
+      "causes": [
+        "分頁檔所在磁碟讀取失敗",
+        "儲存鏈路重設"
+      ],
+      "check": "Minidump 的 I/O 狀態 · 分頁檔所在磁碟 SMART · 系統記錄 > disk / stornvme",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000007A",
+      "domain": "storage",
+      "match_criteria": {
+        "bugcheck_code": "0x0000007A"
+      },
+      "severity": "critical",
+      "title": "KERNEL_DATA_INPAGE_ERROR",
+      "spec": "核心資料頁面讀入失敗",
+      "causes": [
+        "分頁檔所在磁碟讀取失敗",
+        "儲存鏈路重設"
+      ],
+      "check": "Minidump 的 I/O 狀態 · 分頁檔所在磁碟 SMART · 系統記錄 > disk / stornvme",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000007B",
+      "domain": "storage",
+      "match_criteria": {
+        "bugcheck_code": "0x0000007B"
+      },
+      "severity": "critical",
+      "title": "INACCESSIBLE_BOOT_DEVICE",
+      "spec": "開機程序無法存取系統卷",
+      "causes": [
+        "開機儲存控制器模式改變",
+        "系統磁碟離線",
+        "開機驅動缺失"
+      ],
+      "check": "UEFI 儲存控制器及開機順序 · Windows 系統卷與控制器驅動",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000007E",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000007E"
+      },
+      "severity": "critical",
+      "title": "SYSTEM_THREAD_EXCEPTION_NOT_HANDLED",
+      "spec": "系統執行緒觸發未處理例外",
+      "causes": [
+        "核心驅動例外",
+        "回呼狀態損毀"
+      ],
+      "check": "Minidump 的例外記錄及堆疊 · 近期安裝的驅動版本",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000007F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000007F"
+      },
+      "severity": "critical",
+      "title": "UNEXPECTED_KERNEL_MODE_TRAP",
+      "spec": "核心遇到未預期或無法處理的處理器陷阱",
+      "causes": [
+        "核心驅動例外",
+        "回呼狀態損毀"
+      ],
+      "check": "Minidump 的例外記錄及堆疊 · 近期安裝的驅動版本",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000080",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000080"
+      },
+      "severity": "critical",
+      "title": "NMI_HARDWARE_FAILURE",
+      "spec": "系統收到不可遮罩中斷",
+      "causes": [
+        "處理器或記憶體硬件錯誤",
+        "PCIe 裝置或鏈路錯誤"
+      ],
+      "check": "Minidump 的 WHEA_ERROR_RECORD · 系統記錄 > WHEA-Logger 的錯誤來源",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000009C",
+      "domain": "cpu",
+      "match_criteria": {
+        "bugcheck_code": "0x0000009C"
+      },
+      "severity": "critical",
+      "title": "MACHINE_CHECK_EXCEPTION",
+      "spec": "處理器回報致命機器檢查例外",
+      "causes": [
+        "處理器時脈或電壓不穩",
+        "處理器散熱不足"
+      ],
+      "check": "系統記錄 > WHEA-Logger · BIOS > CPU 頻率與電壓 · CPU 散熱器",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000009F",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000009F"
+      },
+      "severity": "critical",
+      "title": "DRIVER_POWER_STATE_FAILURE",
+      "spec": "驅動未能完成電源狀態轉換",
+      "causes": [
+        "電源 IRP 遲滯",
+        "裝置韌體喚醒失敗"
+      ],
+      "check": "Minidump 的電源 IRP · 裝置管理員 > 電源管理 · 系統記錄 > Kernel-Power",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000BE",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000BE"
+      },
+      "severity": "critical",
+      "title": "ATTEMPTED_WRITE_TO_READONLY_MEMORY",
+      "spec": "驅動嘗試寫入唯讀記憶體",
+      "causes": [
+        "驅動程式在高 IRQL 存取分頁記憶體",
+        "無效指標"
+      ],
+      "check": "Minidump 的 IRQL 與故障指令 · 呼叫堆疊的驅動模組",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000C2",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000C2"
+      },
+      "severity": "critical",
+      "title": "BAD_POOL_CALLER",
+      "spec": "核心集區配置或釋放要求無效",
+      "causes": [
+        "重複釋放記憶體",
+        "驅動緩衝區越界"
+      ],
+      "check": "Minidump 的 Pool Tag · 故障位址及配置堆疊",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000C5",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000C5"
+      },
+      "severity": "critical",
+      "title": "DRIVER_CORRUPTED_EXPOOL",
+      "spec": "驅動在高 IRQL 下參照無效的集區位址",
+      "causes": [
+        "重複釋放記憶體",
+        "驅動緩衝區越界"
+      ],
+      "check": "Minidump 的 Pool Tag · 故障位址及配置堆疊",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000D1",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000D1"
+      },
+      "severity": "critical",
+      "title": "DRIVER_IRQL_NOT_LESS_OR_EQUAL",
+      "spec": "驅動在高 IRQL 下存取無效或分頁位址",
+      "causes": [
+        "驅動程式在高 IRQL 存取分頁記憶體",
+        "無效指標"
+      ],
+      "check": "Minidump 的 IRQL 與故障指令 · 呼叫堆疊的驅動模組",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000D8",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000D8"
+      },
+      "severity": "critical",
+      "title": "DRIVER_USED_EXCESSIVE_PTES",
+      "spec": "驅動消耗過多系統頁表項目",
+      "causes": [
+        "系統提交量耗盡",
+        "核心集區資源不足"
+      ],
+      "check": "工作管理員 > 記憶體 > 已認可 · 效能監視器 > Memory > Pool Bytes",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000EA",
+      "domain": "gpu",
+      "match_criteria": {
+        "bugcheck_code": "0x000000EA"
+      },
+      "severity": "critical",
+      "title": "THREAD_STUCK_IN_DEVICE_DRIVER",
+      "spec": "驅動執行緒持續等待硬件回應",
+      "causes": [
+        "顯示驅動逾時",
+        "GPU 負載下供電或溫度異常",
+        "顯存不穩"
+      ],
+      "check": "系統記錄 > Display 4101 · LiveKernelReports > WATCHDOG · GPU 溫度、功率及 PCIe 鏈路",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000EF",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000EF"
+      },
+      "severity": "critical",
+      "title": "CRITICAL_PROCESS_DIED",
+      "spec": "關鍵系統程序或執行緒終止",
+      "causes": [
+        "關鍵系統映像損毀",
+        "系統磁碟讀取失敗"
+      ],
+      "check": "Minidump 的程序名及結束碼 · 應用程式記錄 > Application Error · 系統磁碟 SMART",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000000F4",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x000000F4"
+      },
+      "severity": "critical",
+      "title": "CRITICAL_OBJECT_TERMINATION",
+      "spec": "維持系統運作的物件意外終止",
+      "causes": [
+        "關鍵系統映像損毀",
+        "系統磁碟讀取失敗"
+      ],
+      "check": "Minidump 的程序名及結束碼 · 應用程式記錄 > Application Error · 系統磁碟 SMART",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000101",
+      "domain": "cpu",
+      "match_criteria": {
+        "bugcheck_code": "0x00000101"
+      },
+      "severity": "critical",
+      "title": "CLOCK_WATCHDOG_TIMEOUT",
+      "spec": "指定處理器未在限期內收到時鐘中斷",
+      "causes": [
+        "處理器時脈或電壓不穩",
+        "處理器散熱不足"
+      ],
+      "check": "系統記錄 > WHEA-Logger · BIOS > CPU 頻率與電壓 · CPU 散熱器",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000010E",
+      "domain": "gpu",
+      "match_criteria": {
+        "bugcheck_code": "0x0000010E"
+      },
+      "severity": "critical",
+      "title": "VIDEO_MEMORY_MANAGEMENT_INTERNAL",
+      "spec": "顯示記憶體管理員偵測到內部錯誤",
+      "causes": [
+        "顯存頁面配置異常",
+        "顯示驅動資源釋放異常"
+      ],
+      "check": "Minidump 的 VidMm 子碼 · DXGI 顯存用量及預算 · 顯示驅動版本",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000113",
+      "domain": "gpu",
+      "match_criteria": {
+        "bugcheck_code": "0x00000113"
+      },
+      "severity": "critical",
+      "title": "VIDEO_DXGKRNL_FATAL_ERROR",
+      "spec": "DirectX 圖形核心發生致命錯誤",
+      "causes": [
+        "顯示驅動逾時",
+        "GPU 負載下供電或溫度異常",
+        "顯存不穩"
+      ],
+      "check": "系統記錄 > Display 4101 · LiveKernelReports > WATCHDOG · GPU 溫度、功率及 PCIe 鏈路",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000116",
+      "domain": "gpu",
+      "match_criteria": {
+        "bugcheck_code": "0x00000116"
+      },
+      "severity": "critical",
+      "title": "VIDEO_TDR_FAILURE",
+      "spec": "顯示逾時後的驅動重設及復原失敗",
+      "causes": [
+        "顯示驅動逾時",
+        "GPU 負載下供電或溫度異常",
+        "顯存不穩"
+      ],
+      "check": "系統記錄 > Display 4101 · LiveKernelReports > WATCHDOG · GPU 溫度、功率及 PCIe 鏈路",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000119",
+      "domain": "gpu",
+      "match_criteria": {
+        "bugcheck_code": "0x00000119"
+      },
+      "severity": "critical",
+      "title": "VIDEO_SCHEDULER_INTERNAL_ERROR",
+      "spec": "顯示排程器偵測到致命違規",
+      "causes": [
+        "顯示驅動逾時",
+        "GPU 負載下供電或溫度異常",
+        "顯存不穩"
+      ],
+      "check": "系統記錄 > Display 4101 · LiveKernelReports > WATCHDOG · GPU 溫度、功率及 PCIe 鏈路",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000124",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000124"
+      },
+      "severity": "critical",
+      "title": "WHEA_UNCORRECTABLE_ERROR",
+      "spec": "Windows 硬件錯誤架構收到致命錯誤記錄",
+      "causes": [
+        "處理器或記憶體硬件錯誤",
+        "PCIe 裝置或鏈路錯誤"
+      ],
+      "check": "Minidump 的 WHEA_ERROR_RECORD · 系統記錄 > WHEA-Logger 的錯誤來源",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000133",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000133"
+      },
+      "severity": "critical",
+      "title": "DPC_WATCHDOG_VIOLATION",
+      "spec": "單次 DPC 或高 IRQL 累積執行時間超限",
+      "causes": [
+        "核心資源持有過久",
+        "驅動等待鏈阻塞"
+      ],
+      "check": "核心傾印的鎖定擁有者 · 等候執行緒堆疊",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000139",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x00000139"
+      },
+      "severity": "critical",
+      "title": "KERNEL_SECURITY_CHECK_FAILURE",
+      "spec": "核心偵測到受保護資料結構損毀",
+      "causes": [
+        "重複釋放記憶體",
+        "驅動緩衝區越界"
+      ],
+      "check": "Minidump 的 Pool Tag · 故障位址及配置堆疊",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000013A",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000013A"
+      },
+      "severity": "critical",
+      "title": "KERNEL_MODE_HEAP_CORRUPTION",
+      "spec": "核心堆積管理員偵測到結構損毀",
+      "causes": [
+        "重複釋放記憶體",
+        "驅動緩衝區越界"
+      ],
+      "check": "Minidump 的 Pool Tag · 故障位址及配置堆疊",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x00000154",
+      "domain": "storage",
+      "match_criteria": {
+        "bugcheck_code": "0x00000154"
+      },
+      "severity": "critical",
+      "title": "UNEXPECTED_STORE_EXCEPTION",
+      "spec": "核心記憶體存放區收到未預期例外",
+      "causes": [
+        "分頁檔所在磁碟讀取失敗",
+        "儲存鏈路重設"
+      ],
+      "check": "Minidump 的 I/O 狀態 · 分頁檔所在磁碟 SMART · 系統記錄 > disk / stornvme",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x0000019C",
+      "domain": "event",
+      "match_criteria": {
+        "bugcheck_code": "0x0000019C"
+      },
+      "severity": "critical",
+      "title": "WIN32K_POWER_WATCHDOG_TIMEOUT",
+      "spec": "顯示電源狀態轉換逾時",
+      "causes": [
+        "電源 IRP 遲滯",
+        "裝置韌體喚醒失敗"
+      ],
+      "check": "Minidump 的電源 IRP · 裝置管理員 > 電源管理 · 系統記錄 > Kernel-Power",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "bugcheck-0x000001D8",
+      "domain": "device",
+      "match_criteria": {
+        "bugcheck_code": "0x000001D8"
+      },
+      "severity": "critical",
+      "title": "UCMUCSI_FAILURE",
+      "spec": "UCSI 類別擴充元件回報致命錯誤",
+      "causes": [
+        "USB 控制器或韌體回應異常",
+        "連接埠或外接裝置故障"
+      ],
+      "check": "裝置管理員 > USB 控制器 · Kernel-PnP 裝置執行個體 · USB 連接埠及線材",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000141",
+      "domain": "gpu",
+      "match_criteria": {
+        "live_dump_code": "0x00000141"
+      },
+      "severity": "warning",
+      "title": "VIDEO_ENGINE_TIMEOUT_DETECTED",
+      "spec": "個別 GPU 引擎在限期內未完成工作，系統擷取即時傾印",
+      "causes": [
+        "顯示驅動逾時",
+        "GPU 負載下供電或溫度異常",
+        "顯存不穩"
+      ],
+      "check": "系統記錄 > Display 4101 · LiveKernelReports > WATCHDOG · GPU 溫度、功率及 PCIe 鏈路",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000117",
+      "domain": "gpu",
+      "match_criteria": {
+        "live_dump_code": "0x00000117"
+      },
+      "severity": "warning",
+      "title": "VIDEO_TDR_TIMEOUT_DETECTED",
+      "spec": "顯示驅動逾時觸發 TDR 即時傾印",
+      "causes": [
+        "顯示驅動逾時",
+        "GPU 負載下供電或溫度異常",
+        "顯存不穩"
+      ],
+      "check": "系統記錄 > Display 4101 · LiveKernelReports > WATCHDOG · GPU 溫度、功率及 PCIe 鏈路",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000193",
+      "domain": "gpu",
+      "match_criteria": {
+        "live_dump_code": "0x00000193"
+      },
+      "severity": "warning",
+      "title": "VIDEO_DXGKRNL_LIVEDUMP",
+      "spec": "DirectX 圖形核心要求即時傾印",
+      "causes": [
+        "顯示驅動逾時",
+        "GPU 負載下供電或溫度異常",
+        "顯存不穩"
+      ],
+      "check": "系統記錄 > Display 4101 · LiveKernelReports > WATCHDOG · GPU 溫度、功率及 PCIe 鏈路",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x00000144",
+      "domain": "device",
+      "match_criteria": {
+        "live_dump_code": "0x00000144"
+      },
+      "severity": "warning",
+      "title": "BUGCODE_USB3_DRIVER",
+      "spec": "USB 3 驅動堆疊產生診斷傾印",
+      "causes": [
+        "USB 控制器或韌體回應異常",
+        "連接埠或外接裝置故障"
+      ],
+      "check": "裝置管理員 > USB 控制器 · Kernel-PnP 裝置執行個體 · USB 連接埠及線材",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001A8",
+      "domain": "gpu",
+      "match_criteria": {
+        "live_dump_code": "0x000001A8"
+      },
+      "severity": "warning",
+      "title": "VIDEO_DXGKRNL_BLACK_SCREEN_LIVEDUMP",
+      "spec": "圖形核心因黑畫面診斷要求建立傾印",
+      "causes": [
+        "螢幕連線狀態改變",
+        "顯示驅動停滯"
+      ],
+      "check": "LiveKernelReports 的顯示傾印 · 顯示器連接埠及線材 · 事件檢視器 > Display",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001B8",
+      "domain": "gpu",
+      "match_criteria": {
+        "live_dump_code": "0x000001B8"
+      },
+      "severity": "warning",
+      "title": "VIDEO_MINIPORT_BLACK_SCREEN_LIVEDUMP",
+      "spec": "顯示迷你連接埠驅動建立黑畫面傾印",
+      "causes": [
+        "螢幕連線狀態改變",
+        "顯示驅動停滯"
+      ],
+      "check": "LiveKernelReports 的顯示傾印 · 顯示器連接埠及線材 · 事件檢視器 > Display",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    },
+    {
+      "id": "livedump-0x000001CC",
+      "domain": "event",
+      "match_criteria": {
+        "live_dump_code": "0x000001CC"
+      },
+      "severity": "warning",
+      "title": "EXRESOURCE_TIMEOUT_LIVEDUMP",
+      "spec": "核心執行資源等候逾時，觸發即時傾印",
+      "causes": [
+        "核心資源持有過久",
+        "驅動等待鏈阻塞"
+      ],
+      "check": "核心傾印的鎖定擁有者 · 等候執行緒堆疊",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-18"
+    }
+  ]
+}

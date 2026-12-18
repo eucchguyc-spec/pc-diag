@@ -411,6 +411,7 @@ pub(crate) fn modal(ctx: &Context, s: &mut State, install_allowed: bool, can_sav
     let locked = p.writing() || matches!(p.status, UpdateState::ReadyToRestart { .. });
     let mut close = false;
     let mut selected = None;
+    let mut rules_action = None;
     let id = egui::Id::new("update-details");
     let dialog = egui::Modal::new(id)
         .area(egui::Modal::default_area(id).fade_in(false))
@@ -432,8 +433,11 @@ pub(crate) fn modal(ctx: &Context, s: &mut State, install_allowed: bool, can_sav
                     });
                 }
             });
+            if !locked {
+                rules_action = crate::rules::controls(ui, l, &s.rules, can_save);
+            }
             if let Some(m) = p.manifest() {
-                release_notes(ui, l, m, size.y);
+                release_notes(ui, l, m, size.y - if locked { 0. } else { 62. });
             }
             status(ui, l, p, install_allowed);
             if !locked {
@@ -488,6 +492,8 @@ pub(crate) fn modal(ctx: &Context, s: &mut State, install_allowed: bool, can_sav
         s.updates.visible = false;
     } else if let Some(intent) = selected {
         s.send(Action::Update(intent));
+    } else if let Some(action) = rules_action {
+        s.send(action);
     }
 }
 
@@ -496,7 +502,7 @@ pub(crate) fn fixture(s: &mut State, index: usize) {
     let lang = s.lang;
     let m=UpdateManifest{
         schema_version:1,
-        version:"0.7.1".into(),
+        version:"0.9.1".into(),
         channel:"stable".into(),
         published_at_utc:"2026-12-18T02:30:00Z".parse().unwrap_or_default(),
         size_bytes:12_800_000,
@@ -534,6 +540,9 @@ pub(crate) fn fixture(s: &mut State, index: usize) {
             reason: "ReadOnlyLocation".into(),
         }),
         5 => p.fail("PawnIO:AbortSharedInUse".into()),
+        6 => p.accept(UpdateState::UpToDate {
+            checked_at_utc: "2026-12-18T14:45:00Z".parse().unwrap_or_default(),
+        }),
         _ => {}
     }
 }

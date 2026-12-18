@@ -53,6 +53,11 @@ check_on_startup = true
 repo_owner = "eucchguyc-spec"
 repo_name = "pc-diag"
 skipped_version = ""
+rules_enabled = true
+rules_auto_update = true
+rules_check_interval_mins = 360
+rules_startup_delay_secs = 4
+rules_manifest_url = "https://eucchguyc-spec.github.io/pc-diag/rules/known-errors-manifest.json"
 
 [ui]
 local_time = true

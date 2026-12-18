@@ -19,6 +19,11 @@ pub enum DiagEvent {
     RamReport(Arc<diag_model::RamTestReport>),
     ImportedMemtest86(Arc<diag_model::ImportedMemtest86Report>),
     UpdateStatusChanged(Box<diag_model::UpdateState>),
+    KnownErrorsDbUpdated {
+        db_version: u64,
+        entry_count: usize,
+        source: String,
+    },
     DevicesDriversUpdated(Arc<diag_model::DevicesDriversReport>),
     CpuTopology(Box<(diag_model::CpuTopologyMap, diag_model::MicrocodeAssessment)>),
     CpuProgress(Box<diag_model::CpuDegradationProgress>),
@@ -127,6 +132,7 @@ impl Drop for TaskHandle {
 
 #[derive(Clone, Debug)]
 pub struct DiagController {
+    pub(crate) rules: Arc<std::sync::OnceLock<crate::rules_scheduler::RulesScheduler>>,
     #[cfg(windows)]
     pub(crate) ram: Arc<crate::ram::RamState>,
     pub(crate) config: AppConfig,
@@ -144,6 +150,7 @@ pub struct DiagController {
 impl DiagController {
     pub fn new(config: AppConfig, paths: PortablePaths) -> Self {
         Self {
+            rules: Arc::default(),
             #[cfg(windows)]
             ram: Arc::default(),
             config,

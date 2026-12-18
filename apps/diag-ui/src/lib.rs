@@ -10,6 +10,7 @@ mod jump;
 mod monitor;
 mod ram;
 mod readiness;
+mod rules;
 mod sensors;
 mod shell;
 mod state;

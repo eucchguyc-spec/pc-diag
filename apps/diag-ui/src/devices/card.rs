@@ -251,7 +251,18 @@ pub(super) fn show(ui: &mut Ui, p: &mut Panel, r: &Report, l: Lang) {
     if p.collapsed || height < 40. {
         return;
     }
-    let spec = hints(d, l);
+    let db = crate::rules::index(ui);
+    let spec = if let Some(rule) =
+        diag_core::device_rule(&db, d).filter(|r| crate::codes::use_rule(r, l))
+    {
+        (
+            rule.spec.clone(),
+            rule.causes.join("  ·  "),
+            rule.check.clone(),
+        )
+    } else {
+        hints(d, l)
+    };
     let id = format!(
         "{}    ·    {}    ·    {}",
         d.instance_id,

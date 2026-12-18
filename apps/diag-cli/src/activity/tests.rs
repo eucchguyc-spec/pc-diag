@@ -109,12 +109,38 @@ fn lookup_json_preserves_spec_causes_locations_and_decoded_parameters() {
         panic!()
     };
     let mut out = Vec::new();
-    lookup(opts, &mut out).unwrap();
+    lookup_in(opts, diag_model::builtin_known_errors_index(), &mut out).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&out).unwrap();
     for key in ["check_locations", "causes", "decoded_params"] {
         assert!(!doc[0][key].as_array().unwrap().is_empty());
     }
     assert_eq!(doc[0]["parameters"]["p1"], "0x4");
+}
+#[test]
+fn lookup_returns_a_new_rule_without_static_catalog_entry() {
+    let cli =
+        Cli::try_parse_from(["diag-cli", "lookup", "livedump 0xBCFE", "--format", "json"]).unwrap();
+    let Command::Lookup(opts) = cli.command else {
+        panic!()
+    };
+    let index = diag_model::KnownErrorsIndex::new(diag_model::KnownErrorsDb {
+        db_version: 2026121802,
+        entries: vec![diag_model::KnownErrorRule {
+            title: "TEST_SYMBOL".into(),
+            match_criteria: diag_model::KnownErrorMatchCriteria {
+                live_dump_code: Some("0x0000BCFE".into()),
+                ..Default::default()
+            },
+            needs_review: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let mut out = Vec::new();
+    lookup_in(opts, &index, &mut out).unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(doc[0]["symbol"], "TEST_SYMBOL");
+    assert_eq!(doc[0]["known_rule"]["needs_review"], true);
 }
 #[test]
 fn readiness_cli_renders_references_and_roundtrips_measured_fields() {

@@ -44,6 +44,7 @@ struct EventOverrides {
 
 impl From<ConfigFile> for AppConfig {
     fn from(mut raw: ConfigFile) -> Self {
+        raw.update.rules_check_interval_mins = raw.update.rules_check_interval_mins.max(30);
         // An earlier offline build may have saved an empty, unbound owner.
         // Inherit the identity compiled into a later official release.
         if raw.update.repo_owner.is_empty() {

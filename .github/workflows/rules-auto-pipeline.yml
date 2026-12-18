@@ -1,0 +1,192 @@
+name: Signed known-errors database
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+      timezone: "Asia/Hong_Kong"
+  workflow_dispatch:
+    inputs:
+      max_new:
+        description: 單次允許自動新增的規則數上限（熔斷閾值）
+        required: false
+        default: "50"
+        type: string
+  push:
+    branches: [main]
+    paths: [rules/known-errors.json]
+
+permissions: {}
+concurrency:
+  group: rules-auto-pipeline
+  cancel-in-progress: false
+
+jobs:
+  sync_validate_and_sign:
+    if: github.repository == 'eucchguyc-spec/pc-diag' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      RULES: rules/known-errors.json
+      TOOL: target/debug/rules-cli
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    outputs:
+      publish: ${{ steps.ready.outputs.publish }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build the platform-independent maintenance commands
+        run: |
+          set -euo pipefail
+          cargo build --locked -p rules-cli
+          cargo test --locked -p rules-cli
+
+      - name: Check version history and validate the entire input
+        id: before
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          test -f "$RULES" && test ! -L "$RULES" || exit 1
+          # For a multi-commit push also compare with the pre-push tree.
+          previous=$(git log --first-parent -2 --format=%H -- "$RULES" | sed -n '2p')
+          minimum=0
+          for sha in "$previous" "$BEFORE"; do
+            if [[ -z $sha || $sha == 0000000000000000000000000000000000000000 ]]; then
+              continue
+            fi
+            git cat-file -e "$sha^{commit}"
+            if git cat-file -e "$sha:$RULES" 2>/dev/null; then
+              prior=$(git show "$sha:$RULES" | jq -er '.db_version | select(type=="number")')
+              [[ $prior =~ ^[0-9]{10}$ ]]
+              if ((prior > minimum)); then minimum=$prior; fi
+            elif [[ $sha == "$previous" ]]; then
+              echo "Missing previous database" >&2
+              exit 1
+            fi
+          done
+          "$TOOL" rules validate "$RULES" --prev-version "$minimum"
+          echo "version=$(jq -er .db_version "$RULES")" >> "$GITHUB_OUTPUT"
+
+      # No credentials are persisted by checkout and no token or key is set here.
+      - name: Import new Microsoft symbols
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        id: sync
+        env:
+          MAX_NEW: ${{ inputs.max_new || '50' }}
+        run: |
+          set -euo pipefail
+          [[ $MAX_NEW =~ ^[0-9]{1,5}$ ]]
+          "$TOOL" rules sync-upstream --rules "$RULES" --max-new "$MAX_NEW" --github-output "$GITHUB_OUTPUT"
+
+      - name: Recheck append-only change before granting Git credentials
+        if: steps.sync.outputs.result == 'updated'
+        env:
+          PREV: ${{ steps.before.outputs.version }}
+          COUNT: ${{ steps.sync.outputs.new_count }}
+          MAX_NEW: ${{ inputs.max_new || '50' }}
+        run: |
+          set -euo pipefail
+          "$TOOL" rules validate "$RULES" --prev-version "$PREV"
+          [[ $COUNT =~ ^[1-9][0-9]*$ ]]
+          ((COUNT <= 10#$MAX_NEW))
+          git show "HEAD:$RULES" | jq -es --argjson count "$COUNT" '
+            .[0].entries as $old | ($old|length) as $n | .[1].entries as $new |
+            ($new|length) == $n + $count and $new[:$n] == $old and
+            all($new[$n:][]; .source=="upstream-auto" and .needs_review==true and .severity=="info")
+          ' - "$RULES"
+
+      - name: Commit just the validated rules and rebase before push
+        if: steps.sync.outputs.result == 'updated'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.sync.outputs.db_version }}
+        run: |
+          set -euo pipefail
+          [[ $VERSION =~ ^[0-9]{10}$ ]]
+          test "$(jq -er .db_version "$RULES")" = "$VERSION"
+          base=$(git rev-parse HEAD)
+          blob=$(git hash-object "$RULES")
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$RULES"
+          git commit -m "chore(rules): auto-sync upstream codes (v$VERSION)" -- "$RULES"
+          for attempt in 1 2; do
+            if git pull --rebase origin main; then
+              # Never sign stale output or silently resolve a concurrent edit.
+              git diff --quiet "$base" HEAD^ -- rules .github/workflows tools crates Cargo.toml Cargo.lock
+              test "$(git rev-parse "HEAD:$RULES")" = "$blob"
+              if git -c credential.helper='!gh auth git-credential' push origin HEAD:main; then
+                exit 0
+              fi
+            elif [[ -d .git/rebase-merge || -d .git/rebase-apply ]]; then
+              git rebase --abort
+            fi
+            if ((attempt == 1)); then sleep 3; fi
+          done
+          exit 1
+
+      - name: Prepare versioned rules and manifest
+        id: package
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || steps.sync.outputs.result == 'updated'
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$(git rev-parse HEAD)"
+          git diff --exit-code HEAD -- "$RULES"
+          "$TOOL" rules validate "$RULES"
+          version=$(jq -er .db_version "$RULES")
+          [[ $version =~ ^[0-9]{10}$ ]]
+          mkdir _site _site/rules
+          file="known-errors-$version.json"
+          dest="_site/rules/$file"
+          cp -- "$RULES" "$dest"
+          jq -n --argjson v "$version" --argjson size "$(stat -c %s "$dest")" \
+            --arg hash "$(sha256sum "$dest" | cut -d ' ' -f1)" \
+            --arg url "https://eucchguyc-spec.github.io/pc-diag/rules/$file" \
+            '{kind:"known-errors-db",schema_version:1,db_version:$v,min_app_version:"0.9.0",
+              sha256:$hash,size_bytes:$size,download_url:$url}' \
+            > _site/rules/known-errors-manifest.json
+          echo 'prepared=true' >> "$GITHUB_OUTPUT"
+
+      - name: Sign the validated database manifest
+        if: steps.package.outputs.prepared == 'true'
+        env:
+          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          manifest=_site/rules/known-errors-manifest.json
+          "$TOOL" rules sign --manifest "$manifest" --key-env UPDATE_SIGNING_PRIVATE_KEY \
+            --require-embedded --out "$manifest.sig"
+
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.package.outputs.prepared == 'true'
+        with:
+          path: _site
+
+      - id: ready
+        if: steps.package.outputs.prepared == 'true'
+        run: echo 'publish=true' >> "$GITHUB_OUTPUT"
+
+  deploy_pages:
+    needs: sync_validate_and_sign
+    if: needs.sync_validate_and_sign.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy signed database
+        id: deployment
+        uses: actions/deploy-pages@v5

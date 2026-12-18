@@ -115,7 +115,7 @@ impl Screens {
         let pages = if self.ram {
             &[Page::Ram; 5][..]
         } else if self.update {
-            &[Page::Overview; 6][..]
+            &[Page::Overview; 7][..]
         } else if self.polish {
             &[
                 Page::Overview,
@@ -240,6 +240,15 @@ impl Screens {
             if state.page == Page::Diff {
                 state.send(Action::ListSnapshots);
             }
+        }
+        if self.update && self.index == 6 {
+            let panel = &mut state.rules;
+            panel.status.db_version = 2026121802;
+            panel.status.entry_count = 465;
+            panel.status.last_checked_at_utc = "2026-12-18T14:45:00Z".parse().ok();
+            panel.status.last_outcome = "auto_updated".into();
+            panel.status.source = "disk".into();
+            panel.highlight = Some(std::time::Instant::now());
         }
         if self.polish
             && matches!(self.index, 1 | 2)

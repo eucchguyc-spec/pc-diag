@@ -36,6 +36,15 @@ fn x64_header_skips_alignment_padding_and_keeps_all_parameter_bits() {
 }
 
 #[test]
+fn names_use_the_original_dump_namespace() {
+    assert_eq!(bugcheck_name(0x124), Some("WHEA_UNCORRECTABLE_ERROR"));
+    assert_eq!(
+        super::live_dump_name(0x141),
+        Some("VIDEO_ENGINE_TIMEOUT_DETECTED")
+    );
+}
+
+#[test]
 fn unknown_bugcheck_retains_code_and_has_no_invented_name() {
     let parsed = parse::dump(&header(0xfeed)).unwrap();
     assert_eq!(parsed.code, Some(0xfeed));

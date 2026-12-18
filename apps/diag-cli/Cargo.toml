@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+rules-cli = { path = "../../tools/rules-cli" }
 diag-updater.workspace = true
 diag-model.workspace = true
 diag-events.workspace = true
