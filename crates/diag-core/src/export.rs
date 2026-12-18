@@ -1,6 +1,7 @@
 use crate::PortablePaths;
 mod cpu;
 mod devices;
+mod ram;
 use diag_model::{
     BenchMetric, CrossCorrelationSummary, DiagnosticTag, DriveStorageReport, EventsReport,
     GpuAndDisplayReport, PcieLinkInfo, PlatformReport, SessionReport, SnapshotDiff, SystemSnapshot,
@@ -860,6 +861,12 @@ pub fn write_snapshot_markdown(out: &mut dyn Write, snapshot: &SystemSnapshot) -
     }
     if let Some(report) = &snapshot.last_cpu_degradation {
         cpu::write(out, report)?;
+    }
+    if let Some(report) = &snapshot.ram_test_report {
+        ram::native(out, report)?;
+    }
+    if let Some(report) = &snapshot.imported_memtest86 {
+        ram::external(out, report)?;
     }
     if let Some(report) = &snapshot.devices_drivers {
         devices::write(out, report)?;

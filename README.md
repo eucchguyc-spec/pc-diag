@@ -1,4 +1,4 @@
-# pc-diag · 0.7.0
+# pc-diag · 0.8.0
 
 Windows 10 / 11 x64 免安裝診斷工具。解壓縮到受信任、可寫入的本機資料夾，雙擊 `diag-ui.exe` 開啟桌面版。兩個執行檔可獨立使用，無須安裝驅動或外部命令列工具。桌面版使用系統字型及 OpenGL 顯示驅動。顯卡讀數按需載入系統已有的廠商 DLL。
 
@@ -17,7 +17,7 @@ Windows 10 / 11 x64 免安裝診斷工具。解壓縮到受信任、可寫入的
 
 ## 快速操作
 
-總覽的狀態卡可直接開啟對應報告。按左上角標誌或 **F1** 搜尋 11 個分頁，輸入 `USB`、`WHEA`、`VRR` 或 `幀率` 即可定位。切換頁面期間，底部保留執行中任務的進度、返回及停止操作。開啟分頁不會啟動壓力測試。
+總覽的狀態卡可直接開啟對應報告。按左上角標誌或 **F1** 搜尋 12 個分頁，輸入 `RAM`、`USB`、`WHEA`、`VRR` 或 `幀率` 即可定位。切換頁面期間，底部保留執行中任務的進度、返回及停止操作。開啟分頁不會啟動壓力測試。
 
 | 快捷鍵 | 操作 |
 | --- | --- |
@@ -42,6 +42,20 @@ Windows 10 / 11 x64 免安裝診斷工具。解壓縮到受信任、可寫入的
 ```
 
 [裝置狀態判讀、熱插拔測試及安全限制](docs/devices-drivers.md)
+
+## 系統記憶體測試
+
+在「記憶體測試」選擇快速、標準、深度或自訂模式。先儲存其他工作，選定測試容量與輪數，再按「開始測試」。自動容量會預留至少 2 GiB，並限制在可用實體記憶體的 80% 以內。若只想查看測試清單，可使用 `--dry-run`。第一次驗證建議先用小容量。
+
+```powershell
+.\diag-cli.exe ram-test --suite standard --dry-run
+.\diag-cli.exe ram-test --mib 16 --suite quick --passes 1 --threads 2 --checkpoint data/ram/checkpoint.json --export-html data/ram/quick.html --export-xml data/ram/quick.xml
+.\diag-cli.exe ram-import data/ram/memtest86.xml --format json
+```
+
+本程式只測試本次取得的使用者模式虛擬記憶體。PASS 只代表本次範圍沒有觀察到錯位，無法證明整機記憶體穩定。DDR5 On-Die ECC 可能在顆粒內部修正錯誤。外部 MemTest86 XML 為獨立、唯讀的資料來源。沒有附帶或下載 PassMark 軟件、映像或驅動。
+
+[RAM 測試項目、快取路徑、錯誤判讀及三組實測指令](docs/ram-test.md)
 
 ## CPU 縮缸檢測
 

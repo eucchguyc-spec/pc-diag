@@ -1,4 +1,11 @@
 //! Portable diagnostic jobs, cross-device event matching and report export.
+pub mod cache_ops;
+pub mod memtest86_import;
+#[cfg(windows)]
+mod ram;
+pub mod ram_export;
+#[cfg(windows)]
+pub mod ram_worker;
 
 #[cfg(windows)]
 mod benchmark;

@@ -15,6 +15,8 @@ mod open_event;
 mod output;
 mod paths;
 #[cfg(windows)]
+mod ram;
+#[cfg(windows)]
 mod sensors;
 #[cfg(windows)]
 mod storage;
@@ -52,6 +54,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Test a private Windows memory allocation with deterministic patterns.
+    #[cfg(windows)]
+    RamTest(ram::Args),
+    /// Read an existing MemTest86 XML report offline.
+    #[cfg(windows)]
+    RamImport(ram::ImportArgs),
     /// Check, install or sign a portable release.
     #[cfg(windows)]
     Update {
@@ -184,6 +192,8 @@ fn config_error(err: &io::Error) -> Error {
 
 #[derive(Debug, Error)]
 enum Error {
+    #[error("RAM={0}")]
+    Ram(String),
     #[error("Update={0}")]
     Update(String),
     #[error("Io={:?} OsCode={:?}", .0.kind(), .0.raw_os_error())]
@@ -268,6 +278,10 @@ fn read_snapshot(path: &Path) -> Result<SystemSnapshot, Error> {
 
 fn run(command: Command, base: &Path, stdout: &mut dyn Write) -> Result<(), Error> {
     match command {
+        #[cfg(windows)]
+        Command::RamTest(args) => ram::test(args, base, stdout)?,
+        #[cfg(windows)]
+        Command::RamImport(args) => ram::import(args, base, stdout)?,
         #[cfg(windows)]
         Command::Update { action } => update::run(action, base, stdout)?,
         #[cfg(windows)]

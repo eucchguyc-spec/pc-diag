@@ -361,12 +361,17 @@ impl Desktop {
                 }
                 return Ok(());
             }
-            Action::StopScan | Action::StopSession | Action::StopBenchmark | Action::StopCpu => {
+            Action::StopScan
+            | Action::StopSession
+            | Action::StopBenchmark
+            | Action::StopCpu
+            | Action::StopRam => {
                 if let Some(t) = &self.active
                     && matches!(
                         (action, s.job),
                         (Action::StopScan, Some(Job::Scan))
                             | (Action::StopCpu, Some(Job::CpuDiag))
+                            | (Action::StopRam, Some(Job::Ram))
                             | (Action::StopSession, Some(Job::Session))
                             | (Action::StopBenchmark, Some(Job::Benchmark))
                     )
@@ -422,6 +427,24 @@ impl Desktop {
                 return Ok(());
             }
             Action::Refresh => (Job::Snapshot, ctrl.snapshot(s.days, true)?),
+            Action::StartRam => {
+                if s.page != Page::Ram
+                    || s.sensors.pending.is_some()
+                    || s.ram.config.validate().is_err()
+                {
+                    return Ok(());
+                }
+                let task = ctrl.start_ram_test(s.ram.config.clone())?;
+                s.ram.begin();
+                (Job::Ram, task)
+            }
+            Action::ImportRam => (Job::Load, ctrl.pick_memtest86_report()?),
+            Action::ExportRam { html } => {
+                let Some(report) = s.ram.report.clone() else {
+                    return Ok(());
+                };
+                (Job::Export, ctrl.export_ram_report(report, html)?)
+            }
             Action::StartCpu => {
                 if !s.cpu.ready() || s.sensors.pending.is_some() {
                     return Ok(());
@@ -512,6 +535,16 @@ impl Desktop {
             DiagEvent::DevicesDriversUpdated(report) => {
                 s.devices.accept(report);
             }
+            DiagEvent::RamProgress(progress) => {
+                if s.job == Some(Job::Ram) {
+                    if !s.stopping {
+                        s.status = crate::ram::summary(s.lang, &progress);
+                    }
+                    s.ram.progress = Some(progress);
+                }
+            }
+            DiagEvent::RamReport(report) => crate::ram::accept_report(s, report),
+            DiagEvent::ImportedMemtest86(report) => crate::ram::accept_import(s, report),
             DiagEvent::CpuTopology(info) => {
                 s.cpu.loading = false;
                 s.cpu.info = Some(info);
@@ -542,6 +575,12 @@ impl Desktop {
             }
             DiagEvent::Snapshot(mut snap) => {
                 s.snapshot_generation = s.snapshot_generation.wrapping_add(1);
+                if let Some(r) = &snap.ram_test_report {
+                    s.ram.report = Some(Arc::new(r.clone()));
+                }
+                if let Some(r) = &snap.imported_memtest86 {
+                    s.ram.imported = Some(Arc::new(r.clone()));
+                }
                 if let Some(latest) = self.controller.latest_devices_drivers() {
                     snap.devices_drivers = Some((*latest).clone());
                     s.devices.accept(latest);
@@ -918,6 +957,7 @@ impl Desktop {
                 self.state.cpu.stopping = false;
             }
             self.state.bench_progress = None;
+            self.state.ram.progress = None;
             self.state.job = None;
             self.state.stopping = false;
             self.state.completed_modules = 0;
@@ -1124,6 +1164,10 @@ impl eframe::App for Desktop {
                 }
                 if self.state.page == Page::CpuDiag {
                     crate::cpu_diag::show(ui, &mut self.state);
+                    return;
+                }
+                if self.state.page == Page::Ram {
+                    crate::ram::show(ui, &mut self.state);
                     return;
                 }
                 egui::ScrollArea::vertical()

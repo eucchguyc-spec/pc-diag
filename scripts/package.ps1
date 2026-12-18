@@ -101,6 +101,8 @@ try {
         'docs\storage-benchmark.md' = 'docs\storage-benchmark.md'
         'docs\kernel-sensors.md' = 'docs\kernel-sensors.md'
         'docs\cpu-diagnostics.md' = 'docs\cpu-diagnostics.md'
+        'docs\ram-test.md' = 'docs\ram-test.md'
+        'docs\ram-import-example.xml' = 'docs\ram-import-example.xml'
         'docs\devices-drivers.md' = 'docs\devices-drivers.md'
         'docs\updater.md' = 'docs\updater.md'
         'LICENSE' = 'LICENSE'
@@ -143,6 +145,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'PortableBenchmarkFailed' }
     $plan = & (Join-Path $verified 'diag-cli.exe') --no-elevate cpu-diag --dry-run --preset quick --cores p-cores --format json | Out-String | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $plan.topology.logical_count -lt 1 -or $plan.verified_kernels -ne 0) { throw 'PortableCpuPlanFailed' }
+    $ram = & (Join-Path $verified 'diag-cli.exe') --no-elevate ram-test --suite extended --passes 1 --mib 16 --dry-run --format json | Out-String | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or !$ram.dry_run -or $ram.patterns.Count -ne 14 -or $ram.config.enable_row_hammer) { throw 'PortableRamPlanFailed' }
+    & (Join-Path $verified 'diag-cli.exe') ram-import --help | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'PortableRamImportFailed' }
+    $sample = & (Join-Path $verified 'diag-cli.exe') --no-elevate ram-import docs/ram-import-example.xml --format json | Out-String | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $sample.total_errors -ne 2 -or $sample.failing_dimms[0] -ne 'EXAMPLE_B2' -or $sample.recent_error_samples.Count -ne 2) { throw 'PortableRamXmlFixtureFailed' }
     $deployment = & (Join-Path $verified 'diag-cli.exe') --no-elevate cpu-diag --only win-setup --preset quick --dry-run --format json | Out-String | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $deployment.config.stages.Count -ne 1 -or $deployment.config.stages[0].kind -cne 'WindowsSetupSimulation' -or $deployment.config.stages[0].allow_smt -or $deployment.estimated_duration_secs -ne 50) { throw 'PortableDeploymentPlanFailed' }
     $sensors = & (Join-Path $verified 'diag-cli.exe') --no-elevate sensors --pawnio off --format json | Out-String | ConvertFrom-Json

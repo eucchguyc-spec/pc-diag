@@ -234,7 +234,7 @@ fn warnings(ui: &mut Ui, l: Lang, items: &[String]) {
 
 /// One-line cells share the same proportional column boundaries in headers
 /// and body rows. Narrow windows retain the exact text in a hover tooltip.
-struct Cell {
+pub(crate) struct Cell {
     text: String,
     mono: bool,
     right: bool,
@@ -242,7 +242,7 @@ struct Cell {
 }
 
 impl Cell {
-    fn new(s: impl Into<String>) -> Self {
+    pub(crate) fn new(s: impl Into<String>) -> Self {
         Self {
             text: s.into(),
             mono: false,
@@ -250,33 +250,33 @@ impl Cell {
             color: TEXT,
         }
     }
-    fn code(s: impl Into<String>) -> Self {
+    pub(crate) fn code(s: impl Into<String>) -> Self {
         Self {
             mono: true,
             ..Self::new(s)
         }
     }
-    fn number(s: impl Into<String>) -> Self {
+    pub(crate) fn number(s: impl Into<String>) -> Self {
         Self {
             right: true,
             ..Self::code(s)
         }
     }
-    fn tint(mut self, c: Color32) -> Self {
+    pub(crate) fn tint(mut self, c: Color32) -> Self {
         self.color = c;
         self
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Row {
+pub(crate) enum Row {
     Header,
     Data,
     Link,
     Selected,
 }
 
-fn line<const N: usize>(
+pub(crate) fn line<const N: usize>(
     ui: &mut Ui,
     weights: [f32; N],
     cells: [Cell; N],

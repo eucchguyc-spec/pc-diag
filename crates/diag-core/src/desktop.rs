@@ -27,6 +27,7 @@ pub struct ProcessInfo {
 pub enum FileKind {
     Snapshot(usize),
     Scan,
+    MemtestXml,
 }
 #[derive(Clone, Copy)]
 pub enum Export {
@@ -108,10 +109,11 @@ fn processes() -> io::Result<Vec<ProcessInfo>> {
     Ok(list)
 }
 
-fn pick(kind: FileKind) -> io::Result<Option<PathBuf>> {
+pub(crate) fn pick(kind: FileKind) -> io::Result<Option<PathBuf>> {
     let filter: Vec<u16> = match kind {
         FileKind::Snapshot(_) => "JSON (*.json)\0*.json\0\0",
         FileKind::Scan => "pc-diag (*.bin)\0*.bin\0\0",
+        FileKind::MemtestXml => "MemTest86 XML (*.xml)\0*.xml\0\0",
     }
     .encode_utf16()
     .collect();
@@ -147,6 +149,7 @@ fn pick(kind: FileKind) -> io::Result<Option<PathBuf>> {
     let ext = match kind {
         FileKind::Snapshot(_) => "json",
         FileKind::Scan => "bin",
+        FileKind::MemtestXml => "xml",
     };
     if !path
         .extension()
@@ -271,6 +274,7 @@ impl DiagController {
         kind: FileKind,
         snapshot: Option<Arc<SystemSnapshot>>,
     ) -> io::Result<TaskHandle> {
+        let ram = self.ram.clone();
         TaskHandle::start("diag-choose", move |cancel, _| {
             if cancel.load(Ordering::Acquire) {
                 return Ok(DiagEvent::Done);
@@ -282,6 +286,7 @@ impl DiagController {
                 return Ok(DiagEvent::Done);
             }
             match kind {
+                FileKind::MemtestXml => ram.import(&path),
                 FileKind::Snapshot(index) => Ok(DiagEvent::Picked(index, path)),
                 FileKind::Scan => {
                     let drives = snapshot
@@ -383,6 +388,7 @@ impl DiagController {
         supplements: Option<Supplements>,
     ) -> io::Result<TaskHandle> {
         let paths = self.paths.clone();
+        let ram = self.ram.clone();
         TaskHandle::start("diag-export", move |_, _| {
             let only_session = snapshot.is_none();
             // Most captures already have everything needed to render. Share
@@ -393,6 +399,7 @@ impl DiagController {
             });
             if let Some(s) = supplements {
                 s.attach(&mut data);
+                ram.supplement(&mut data);
             }
             if let Some(session) = session {
                 let data = Arc::make_mut(&mut data);

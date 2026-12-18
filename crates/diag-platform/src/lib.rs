@@ -1,10 +1,12 @@
-//! Read-only platform, memory and PnP inventory.
+//! Read-only platform and PnP inventory, plus process-local RAM diagnostics.
 #[cfg(windows)]
 pub mod cpu_topology;
 #[cfg(windows)]
 pub mod devices;
 #[cfg(windows)]
 pub mod kernel_sensors;
+#[cfg(windows)]
+pub mod ram;
 #[cfg(windows)]
 pub mod window_preview;
 
@@ -13,7 +15,7 @@ pub mod window_preview;
 pub fn sensor_identity() -> std::io::Result<diag_model::PlatformReport> {
     smbios::read()
 }
-mod smbios;
+pub mod smbios;
 pub use smbios::parse_raw_smbios;
 #[cfg(windows)]
 mod readiness;

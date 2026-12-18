@@ -43,6 +43,20 @@ fn query(mut read: impl FnMut(Option<*mut u64>, u32, &mut u32) -> bool) -> io::R
     Err(invalid("CPU:TopologyChanged"))
 }
 
+/// The optional current-process handle asks Windows to mark CPU sets
+/// allocated to this process. Older topology consumers need only the classes.
+pub(crate) fn cpu_set_bytes(for_current_process: bool) -> io::Result<Vec<u8>> {
+    // SAFETY: borrowed pseudo handle for the current process.
+    let process = for_current_process
+        .then(|| unsafe { windows::Win32::System::Threading::GetCurrentProcess() });
+    query(|ptr, n, size| {
+        // SAFETY: query() supplies an aligned, bounded allocation or a null
+        // probe, plus a live length field. The handle is not retained.
+        unsafe { GetSystemCpuSetInformation(ptr.map(|p| p.cast()), n, size, process, None) }
+            .as_bool()
+    })
+}
+
 pub(super) fn enumerate() -> io::Result<CpuTopologyMap> {
     const _: () = assert!(
         align_of::<u64>() >= align_of::<SetRecord>()
@@ -56,14 +70,10 @@ pub(super) fn enumerate() -> io::Result<CpuTopologyMap> {
         }
         .is_ok()
     })?;
-    let classes = query(|ptr, n, size| {
-        // SAFETY: no optional process or flags, live count pointer. The data
-        // buffer is absent on probe and aligned and bounded on subsequent calls.
-        unsafe { GetSystemCpuSetInformation(ptr.map(|p| p.cast()), n, size, None, None) }.as_bool()
-    })
-    .ok()
-    .and_then(|buf| scheduling(&buf))
-    .unwrap_or_default();
+    let classes = cpu_set_bytes(false)
+        .ok()
+        .and_then(|buf| scheduling(&buf))
+        .unwrap_or_default();
     build(&cores, &classes, affinity::apic)
 }
 

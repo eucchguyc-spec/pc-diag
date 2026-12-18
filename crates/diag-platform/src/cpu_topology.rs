@@ -6,6 +6,7 @@ mod whea;
 
 pub use affinity::{AffinityGuard, pin};
 pub use firmware::assess_cpu_microcode;
+pub(crate) use layout::cpu_set_bytes;
 pub use whea::{WheaMonitor, parse_whea_processor_event};
 
 use diag_model::{CpuTopologyMap, MicrocodeAssessment};

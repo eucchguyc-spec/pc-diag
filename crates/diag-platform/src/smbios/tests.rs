@@ -36,6 +36,58 @@ fn topology(dimms: &[Vec<u8>]) -> MemoryTopologyReport {
 }
 
 #[test]
+fn ram_snapshot_uses_configured_fields_and_keeps_empty_slots() {
+    let mut ram = memory(16384, 7200, 6000, "  Part-X1  ");
+    ram[0x26..0x28].copy_from_slice(&1350u16.to_le_bytes());
+    let mut empty = memory(0, 3200, 2400, "Stale");
+    empty[0x26..0x28].copy_from_slice(&1200u16.to_le_bytes());
+    let raw = raw(&[ram, empty, END.to_vec()].concat());
+    let info = parse_memory_snapshot(&raw).unwrap();
+    assert_eq!(info.total_capacity_mib, Some(16384));
+    assert_eq!(info.slot_count, 2);
+    let a = &info.sticks[0];
+    assert_eq!(a.configured_speed_mts, Some(6000));
+    assert_eq!(a.configured_voltage_mv, Some(1350));
+    assert_eq!(a.device_locator.as_deref(), Some("DIMM_A1"));
+    assert_eq!(a.manufacturer.as_deref(), Some("Vendor"));
+    assert_eq!(a.part_number.as_deref(), Some("Part-X1"));
+    let b = &info.sticks[1];
+    assert!(!b.populated);
+    assert_eq!(b.configured_voltage_mv, None);
+    assert_eq!(b.capacity_mib, None);
+    assert_eq!(b.part_number, None);
+    for n in 0..raw.len() {
+        assert!(parse_memory_snapshot(&raw[..n]).is_err());
+    }
+}
+
+#[test]
+fn ram_snapshot_short_type17_unknown_totals_and_missing_strings() {
+    let mut short = structure(17, 0x15);
+    short[0x0c..0x0e].copy_from_slice(&u16::MAX.to_le_bytes());
+    short[0x10] = 2;
+    short.extend(b"Only one string\0\0");
+    let info =
+        parse_memory_snapshot(&raw(&[memory(8192, 5200, 0, "Known"), short].concat())).unwrap();
+    assert_eq!(info.total_capacity_mib, None);
+    assert_eq!(info.sticks[0].configured_speed_mts, None);
+    let unknown = &info.sticks[1];
+    assert!(unknown.populated);
+    assert_eq!(unknown.device_locator, None);
+    assert_eq!(unknown.configured_speed_mts, None);
+    assert_eq!(unknown.configured_voltage_mv, None);
+    assert_eq!(unknown.manufacturer, None);
+    for malformed in [
+        &END[..],
+        &[17, 0, 0, 0, 0, 0],
+        &[17, 5, 0, 0, 0, 0, 0],
+        &[17, 0xff, 0, 0],
+    ] {
+        assert!(parse_memory_snapshot(&raw(malformed)).is_err());
+    }
+}
+
+#[test]
 fn bios_motherboard_extended_memory_and_vacant_slot() {
     let mut table = structure(0, 0x18);
     table[4] = 1;

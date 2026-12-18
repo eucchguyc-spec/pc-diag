@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.package]
 edition = "2024"
-version = "0.7.0"
+version = "0.8.0"
 publish = false
 
 [workspace.dependencies]
@@ -40,6 +40,11 @@ strip = "symbols"
 opt-level = 3
 codegen-units = 1
 lto = "thin"
+
+# Keep the full 16 MiB, 45-run RAM regression suite practical in test
+# builds. Bounds checks, integer overflow checks and debug assertions stay on.
+[profile.test.package.diag-core]
+opt-level = 1
 
 # Same debug-only QA entry points and asInvoker manifest, with optimized
 # rendering. The production release binary retains its UAC manifest.

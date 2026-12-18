@@ -26,7 +26,10 @@ fn terms(page: Page) -> &'static str {
         Page::Devices => "pnp usb drivers hotplug 斷連 驅動程式 熱插拔",
         Page::Gpu => "nvidia amd screen vrr hotspot hdr 螢幕 顯示器 顯卡",
         Page::Storage => "smart disk nvme hdd ssd scan benchmark 測速 磁碟 硬碟 掃描",
-        Page::Platform => "bios memory vbs hvci tpm valorant vanguard ram 主板 記憶體",
+        Page::Platform => "bios memory vbs hvci tpm valorant vanguard dimm 主板 記憶體",
+        Page::Ram => {
+            "ram-test ram-import memory memtest86 xml ddr dram dimm ecc cache trdwr 讀寫 快取 記憶體 匯入"
+        }
         Page::CpuDiag => "processor degradation vmin whea windows setup stress 測試 處理器 失穩",
         Page::Session => "framerate games performance etw 遊戲 幀率 掉幀",
         Page::Diff => "compare history report json markdown 報告 歷史 比對",
@@ -331,6 +334,8 @@ mod tests {
         assert_eq!(destinations("USB"), [Page::Devices]);
         assert_eq!(destinations("溫度"), [Page::Sensors]);
         assert_eq!(destinations("cpu vmin"), [Page::CpuDiag]);
+        assert_eq!(destinations("MemTest86"), [Page::Ram]);
+        assert_eq!(destinations("ram").first(), Some(&Page::Ram));
         assert_eq!(
             destinations(""),
             DIAGNOSTICS.into_iter().chain(TOOLS).collect::<Vec<_>>()

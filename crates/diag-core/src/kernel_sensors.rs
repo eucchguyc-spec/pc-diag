@@ -335,6 +335,6 @@ impl DiagController {
                 }
             },
         )?;
-        Ok(self.cpu.attach(report))
+        Ok(self.ram.attach(self.cpu.attach(report)))
     }
 }

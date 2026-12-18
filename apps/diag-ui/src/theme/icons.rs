@@ -62,6 +62,15 @@ pub(crate) fn glyph(p: &Painter, rect: Rect, shape: Glyph, color: Color32) {
                 ring(x, y, 2.);
             }
         }
+        Glyph::Page(Page::Ram) => {
+            outline(1.8, 5., 22.2, 17., 1.8);
+            for x in [5., 10.5, 16.] {
+                outline(x, 8.5, x + 3., 13.5, 0.5);
+            }
+            for x in [5., 8., 13., 16., 19.] {
+                line(x, 17., x, 19.6);
+            }
+        }
         Glyph::Page(Page::CpuDiag) => {
             outline(3.5, 4., 20.5, 20., 3.);
             for c in [8., 12., 16.] {

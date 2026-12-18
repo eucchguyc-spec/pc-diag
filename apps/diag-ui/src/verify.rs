@@ -4,6 +4,7 @@ mod cpu;
 mod devices;
 mod picker;
 mod polish;
+pub(crate) mod ram;
 mod sensors;
 mod storage;
 mod tree;
@@ -32,10 +33,12 @@ pub(crate) struct Screens {
     devices_recorded: bool,
     polish: bool,
     update: bool,
+    ram: bool,
 }
 impl Screens {
     pub(crate) fn synthetic(&self) -> bool {
         self.update
+            || self.ram
             || self.polish
             || self.picker
             || self.storage
@@ -52,6 +55,7 @@ impl Screens {
         Self {
             enabled,
             update: enabled && std::env::args_os().any(|a| a == "--verify-update"),
+            ram: enabled && std::env::args_os().any(|a| a == "--verify-ram"),
             polish: enabled && std::env::args_os().any(|a| a == "--verify-polish"),
             devices: enabled && std::env::args_os().any(|a| a == "--verify-devices"),
             devices_recorded: enabled
@@ -108,7 +112,9 @@ impl Screens {
             Page::Timeline,
             Page::Overview,
         ];
-        let pages = if self.update {
+        let pages = if self.ram {
+            &[Page::Ram; 5][..]
+        } else if self.update {
             &[Page::Overview; 6][..]
         } else if self.polish {
             &[
@@ -185,7 +191,9 @@ impl Screens {
                     Some(&crate::codes::Fields::from([("P1".into(), "0x4".into())])),
                 );
             }
-            if self.update {
+            if self.ram {
+                ram::fixture(state, self.index);
+            } else if self.update {
                 polish::fixture(state, 0);
                 crate::updates::fixture(state, self.index);
                 self.popup_start = Some(std::time::Instant::now());
@@ -284,7 +292,9 @@ impl Screens {
         {
             let file = format!(
                 "data/qa/{}-{:?}-{}.bmp",
-                if self.update {
+                if self.ram {
+                    53 + self.index
+                } else if self.update {
                     47 + self.index
                 } else if self.polish {
                     40 + self.index

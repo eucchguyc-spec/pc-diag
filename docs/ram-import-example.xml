@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic interoperability fixture. Not collected from any computer. -->
+<Message>
+  <Header>
+    <MessageType>TestResult</MessageType>
+    <AppName>MemTest86 Pro</AppName>
+    <AppVersion>12.0</AppVersion>
+  </Header>
+  <Results>
+    <TestResult>FAIL</TestResult>
+    <PassesCompleted>4</PassesCompleted>
+    <NumErrors>2</NumErrors>
+    <NumCorrECCErrors>0</NumCorrECCErrors>
+    <NumUncorrECCErrors>0</NumUncorrECCErrors>
+    <ErrorBits>0x0000000000010020</ErrorBits>
+    <MinErrorAddr>0x108C0000</MinErrorAddr>
+    <MaxErrorAddr>0x108D0000</MaxErrorAddr>
+    <AllTests>
+      <Test id="9" errors="0"/>
+      <Test id="11" errors="1"/>
+      <Test id="12" errors="1"/>
+    </AllTests>
+    <Modules>
+      <DIMM slot="EXAMPLE_B2" errors="2"/>
+    </Modules>
+    <ErrorLog>
+      <Error pass="1" test="11" cpu="4" address="0x108C0000" expected="0x0" actual="0x20"/>
+      <Error pass="2" test="12" cpu="6" address="0x108D0000" expected="0x10000" actual="0x0"/>
+    </ErrorLog>
+  </Results>
+</Message>

@@ -8,6 +8,7 @@ mod cpu_diag;
 mod devices;
 mod jump;
 mod monitor;
+mod ram;
 mod readiness;
 mod sensors;
 mod shell;

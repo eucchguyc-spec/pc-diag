@@ -28,7 +28,7 @@ const DIAGNOSTICS: [Page; 8] = [
     Page::Gpu,
     Page::Platform,
 ];
-const TOOLS: [Page; 3] = [Page::CpuDiag, Page::Session, Page::Diff];
+const TOOLS: [Page; 4] = [Page::CpuDiag, Page::Ram, Page::Session, Page::Diff];
 
 #[cfg(test)]
 mod tests;
@@ -82,6 +82,7 @@ fn caption(page: Page, l: Lang) -> &'static str {
         Page::Sensors => l.t("硬體監控", "Sensors"),
         Page::Devices => l.t("裝置與驅動", "Devices"),
         Page::CpuDiag => l.t("CPU 縮缸檢測", "CPU stability"),
+        Page::Ram => l.t("記憶體測試", "RAM test"),
         Page::Storage => l.t("儲存裝置", "Storage"),
         Page::Gpu => l.t("顯卡與螢幕", "GPU & Display"),
         Page::Platform => l.t("平台與裝置", "Platform"),
@@ -172,8 +173,9 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
     } else {
         74.
     };
+    let rows = (DIAGNOSTICS.len() + TOOLS.len()) as f32;
     let h = h.min(
-        ((switch_top - 44. - top - groups) / 11. - 3.)
+        ((switch_top - 44. - top - groups) / rows - 3.)
             .floor()
             .max(23.),
     );
@@ -593,6 +595,7 @@ fn job_name(job: Job, l: Lang) -> &'static str {
         Job::Scan => l.t("掃描中", "Scanning"),
         Job::Benchmark => l.t("測速中", "Benchmarking"),
         Job::CpuDiag => l.t("CPU 檢測中", "CPU testing"),
+        Job::Ram => l.t("RAM 測試中", "RAM testing"),
         Job::Session => l.t("錄製中", "Recording"),
         Job::SelfTest => l.t("磁碟自檢", "Self-test"),
         Job::Load => l.t("讀取中", "Loading"),
@@ -713,6 +716,7 @@ impl Tool<'_> {
 fn running_page(job: Option<Job>) -> Option<Page> {
     match job? {
         Job::CpuDiag => Some(Page::CpuDiag),
+        Job::Ram => Some(Page::Ram),
         Job::Scan | Job::Benchmark | Job::SelfTest => Some(Page::Storage),
         Job::Session => Some(Page::Session),
         Job::Diff => Some(Page::Diff),
@@ -732,6 +736,7 @@ fn progress(s: &State) -> Option<f32> {
             r.samples.last()?.offset_ms as f64 / (1000. * f64::from(r.config.duration_secs.max(1)))
         }
         Job::Benchmark => s.bench_progress.as_ref()?.progress_pct / 100.,
+        Job::Ram => f64::from(s.ram.progress.as_ref()?.fraction),
         Job::CpuDiag => {
             let r = s.cpu.progress.as_deref()?;
             if r.estimated_total_secs == 0 {
@@ -763,6 +768,7 @@ fn activity(ui: &mut Ui, s: &mut State, right: &mut f32, y: f32) {
         Some(Job::Scan) => Some(Action::StopScan),
         Some(Job::Benchmark) => Some(Action::StopBenchmark),
         Some(Job::CpuDiag) => Some(Action::StopCpu),
+        Some(Job::Ram) => Some(Action::StopRam),
         _ => None,
     };
     if let Some(stop) = stop {

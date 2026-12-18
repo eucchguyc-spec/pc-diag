@@ -1,6 +1,7 @@
 //! Windows RawSMBIOSData envelope and DMTF DSP0134 types 0, 2 and 17.
 use diag_model::{
     BaseboardInfo, BiosInfo, DiagnosticTag, MemoryDimmInfo, MemoryTopologyReport, PlatformReport,
+    SmbiosMemorySnapshot, SmbiosMemoryStickInfo,
 };
 use std::io;
 
@@ -13,12 +14,24 @@ fn invalid(reason: &'static str) -> io::Error {
 
 #[cfg(windows)]
 pub(crate) fn read() -> io::Result<PlatformReport> {
+    parse_raw_smbios(&raw_data()?)
+}
+
+/// Capture only the memory records required by the RAM-test report. Missing
+/// firmware data is optional; the calling test continues without the snapshot.
+#[cfg(windows)]
+pub fn memory_snapshot() -> io::Result<SmbiosMemorySnapshot> {
+    parse_memory_snapshot(&raw_data()?)
+}
+
+#[cfg(windows)]
+fn raw_data() -> io::Result<Vec<u8>> {
     use windows::Win32::System::SystemInformation::{
         FIRMWARE_TABLE_PROVIDER, GetSystemFirmwareTable,
     };
 
     let rsmb = FIRMWARE_TABLE_PROVIDER(u32::from_be_bytes(*b"RSMB"));
-    let bytes = fetch(|buffer| {
+    fetch(|buffer| {
         // SAFETY: None is the documented size query. Otherwise the bounded, initialized
         // slice is exclusively writable and lives through this synchronous call.
         let count = unsafe { GetSystemFirmwareTable(rsmb, 0, buffer) };
@@ -27,8 +40,7 @@ pub(crate) fn read() -> io::Result<PlatformReport> {
         } else {
             Ok(count as usize)
         }
-    })?;
-    parse_raw_smbios(&bytes)
+    })
 }
 
 #[cfg(any(windows, test))]
@@ -50,9 +62,10 @@ fn fetch(mut query: impl FnMut(Option<&mut [u8]>) -> io::Result<usize>) -> io::R
     Err(invalid("RawSMBIOSData size changed"))
 }
 
-/// Parse the bytes returned for RSMB table 0, including its eight-byte Windows header.
-/// Structural corruption returns InvalidData so a partial inventory cannot trigger tags.
-pub fn parse_raw_smbios(bytes: &[u8]) -> io::Result<PlatformReport> {
+fn visit_table(
+    bytes: &[u8],
+    mut visitor: impl FnMut(Record<'_>) -> io::Result<()>,
+) -> io::Result<()> {
     let (header, body) = bytes
         .split_at_checked(8)
         .ok_or_else(|| invalid("RawSMBIOSData header"))?;
@@ -61,11 +74,66 @@ pub fn parse_raw_smbios(bytes: &[u8]) -> io::Result<PlatformReport> {
         return Err(invalid("SMBIOS length"));
     }
     let mut table = body.get(..length).ok_or_else(|| invalid("SMBIOS table"))?;
-    let mut report = PlatformReport::default();
-    let mut motherboard_seen = false;
     while !table.is_empty() {
         let (record, tail) = Record::take(table)?;
         table = tail;
+        match record.kind {
+            127 => break,
+            // Logical non-volatile devices may duplicate physical memory (DSP0134 §7.18).
+            17 if record.fields.get(0x12) == Some(&0x1f) => continue,
+            _ => visitor(record)?,
+        }
+    }
+    Ok(())
+}
+
+/// Parse SMBIOS Type 17 records in the Windows RSMB envelope. Do not infer
+/// fitted speed from rated speed, voltage from DDR generation, or the total
+/// capacity from a subset of modules.
+pub fn parse_memory_snapshot(bytes: &[u8]) -> io::Result<SmbiosMemorySnapshot> {
+    let mut sticks = Vec::new();
+    visit_table(bytes, |record| {
+        if record.kind != 17 {
+            return Ok(());
+        }
+        let d = record.dimm()?;
+        // DSP0134 §7.18, 26h is configured voltage in mV. On older
+        // structures the field can be absent; never read across the strings.
+        let voltage =
+            word(record.fields, 0x26).filter(|v| d.populated && *v != 0 && *v != u16::MAX);
+        sticks.push(SmbiosMemoryStickInfo {
+            populated: d.populated,
+            device_locator: (!d.slot_locator.is_empty()).then_some(d.slot_locator),
+            capacity_mib: (d.capacity_bytes != 0 && d.capacity_bytes.is_multiple_of(1 << 20))
+                .then_some(d.capacity_bytes >> 20),
+            configured_speed_mts: d.configured_speed_mts.filter(|&v| v != 0),
+            configured_voltage_mv: voltage,
+            manufacturer: d.manufacturer,
+            part_number: d.part_number,
+        });
+        Ok(())
+    })?;
+    if sticks.is_empty() {
+        return Err(invalid("SMBIOS:NoMemoryDevices"));
+    }
+    let total_capacity_mib = sticks
+        .iter()
+        .filter(|d| d.populated)
+        .try_fold(0u64, |sum, d| sum.checked_add(d.capacity_mib?))
+        .filter(|&sum| sum > 0);
+    Ok(SmbiosMemorySnapshot {
+        slot_count: sticks.len() as u32,
+        total_capacity_mib,
+        sticks,
+    })
+}
+
+/// Parse the bytes returned for RSMB table 0, including its eight-byte Windows header.
+/// Structural corruption returns InvalidData so a partial inventory cannot trigger tags.
+pub fn parse_raw_smbios(bytes: &[u8]) -> io::Result<PlatformReport> {
+    let mut report = PlatformReport::default();
+    let mut motherboard_seen = false;
+    visit_table(bytes, |record| {
         match record.kind {
             0 if report.bios.is_none() => {
                 report.bios = Some(BiosInfo {
@@ -86,14 +154,13 @@ pub fn parse_raw_smbios(bytes: &[u8]) -> io::Result<PlatformReport> {
                     motherboard_seen = motherboard;
                 }
             }
-            // Logical non-volatile devices may duplicate physical memory (DSP0134 §7.18).
-            17 if record.fields.get(0x12) != Some(&0x1f) => {
+            17 => {
                 report.memory.dimms.push(record.dimm()?);
             }
-            127 => break,
             _ => {}
         }
-    }
+        Ok(())
+    })?;
     if report
         .memory
         .dimms

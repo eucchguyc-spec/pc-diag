@@ -15,6 +15,9 @@ use std::{
 
 #[derive(Debug)]
 pub enum DiagEvent {
+    RamProgress(Box<diag_model::RamProgress>),
+    RamReport(Arc<diag_model::RamTestReport>),
+    ImportedMemtest86(Arc<diag_model::ImportedMemtest86Report>),
     UpdateStatusChanged(Box<diag_model::UpdateState>),
     DevicesDriversUpdated(Arc<diag_model::DevicesDriversReport>),
     CpuTopology(Box<(diag_model::CpuTopologyMap, diag_model::MicrocodeAssessment)>),
@@ -124,6 +127,8 @@ impl Drop for TaskHandle {
 
 #[derive(Clone, Debug)]
 pub struct DiagController {
+    #[cfg(windows)]
+    pub(crate) ram: Arc<crate::ram::RamState>,
     pub(crate) config: AppConfig,
     pub(crate) paths: PortablePaths,
     #[cfg(windows)]
@@ -139,6 +144,8 @@ pub struct DiagController {
 impl DiagController {
     pub fn new(config: AppConfig, paths: PortablePaths) -> Self {
         Self {
+            #[cfg(windows)]
+            ram: Arc::default(),
             config,
             paths,
             #[cfg(windows)]
@@ -170,7 +177,7 @@ impl DiagController {
             self.devices.clone(),
         );
         #[cfg(windows)]
-        let cpu = self.cpu.clone();
+        let (cpu, ram) = (self.cpu.clone(), self.ram.clone());
         TaskHandle::start("diag-snapshot", move |cancel, sender| {
             let report = capture::collect(
                 &config,
@@ -183,7 +190,7 @@ impl DiagController {
                 },
             )?;
             #[cfg(windows)]
-            let report = cpu.attach(report);
+            let report = ram.attach(cpu.attach(report));
             Ok(DiagEvent::Snapshot(Box::new(report)))
         })
     }

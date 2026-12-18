@@ -22,7 +22,9 @@ mod hvci;
 pub use hvci::*;
 mod timeline;
 pub use timeline::*;
+mod ram;
 mod session;
+pub use ram::*;
 mod update;
 pub use update::*;
 mod storage;
@@ -258,6 +260,10 @@ pub struct SystemSnapshot {
     pub last_cpu_degradation: Option<CpuDegradationReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub devices_drivers: Option<DevicesDriversReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ram_test_report: Option<RamTestReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_memtest86: Option<ImportedMemtest86Report>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -285,6 +291,8 @@ impl SystemSnapshot {
             sensor_tree: None,
             last_cpu_degradation: None,
             devices_drivers: None,
+            ram_test_report: None,
+            imported_memtest86: None,
             session: None,
             correlations: None,
             warnings: Vec::new(),
