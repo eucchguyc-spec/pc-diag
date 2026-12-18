@@ -41,7 +41,7 @@ impl Views {
             Page::Overview => l.t("系統總覽", "System overview"),
             Page::Events => l.t("系統事件", "Events"),
             Page::Gpu => l.t("顯卡與螢幕", "GPU & Display"),
-            Page::Platform => l.t("平台與裝置", "Platform & Devices"),
+            Page::Platform => l.t("平台與韌體", "Platform & Firmware"),
             _ => return,
         };
         ui.horizontal(|ui| {

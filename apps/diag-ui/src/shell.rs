@@ -18,17 +18,32 @@ const DIM: Color32 = Color32::from_rgb(139, 149, 170);
 const HEIGHT: f32 = 62.;
 mod quick;
 pub(crate) use quick::{Navigation, panel as quick_panel, pressed, shortcuts};
-const DIAGNOSTICS: [Page; 8] = [
-    Page::Overview,
-    Page::Events,
-    Page::Timeline,
-    Page::Sensors,
-    Page::Devices,
-    Page::Storage,
-    Page::Gpu,
-    Page::Platform,
+// The first row stands alone. The rail uses the same section boundaries
+// as the expanded sidebar, replacing each heading with a short rule.
+const SECTIONS: [(&str, &str, &[Page]); 4] = [
+    ("", "", &[Page::Overview]),
+    (
+        "紀錄與比對",
+        "LOGS & COMPARISON",
+        &[Page::Timeline, Page::Events, Page::Diff],
+    ),
+    (
+        "硬體與系統",
+        "HARDWARE & SYSTEM",
+        &[
+            Page::Sensors,
+            Page::Storage,
+            Page::Gpu,
+            Page::Devices,
+            Page::Platform,
+        ],
+    ),
+    (
+        "效能與壓力測試",
+        "PERFORMANCE & STRESS",
+        &[Page::CpuDiag, Page::Ram, Page::Session],
+    ),
 ];
-const TOOLS: [Page; 4] = [Page::CpuDiag, Page::Ram, Page::Session, Page::Diff];
 
 #[cfg(test)]
 mod tests;
@@ -85,7 +100,7 @@ fn caption(page: Page, l: Lang) -> &'static str {
         Page::Ram => l.t("記憶體測試", "RAM test"),
         Page::Storage => l.t("儲存裝置", "Storage"),
         Page::Gpu => l.t("顯卡與螢幕", "GPU & Display"),
-        Page::Platform => l.t("平台與裝置", "Platform"),
+        Page::Platform => l.t("平台與韌體", "Platform & Firmware"),
         Page::Session => l.t("FPS 錄製", "FPS Session"),
         Page::Diff => l.t("快照比較", "Snapshot Diff"),
     }
@@ -154,54 +169,47 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
     p.hline(bounds.x_range(), bounds.top() + HEIGHT - 0.5, (1., BORDER));
     let l = s.lang;
     let short = bounds.height() < 705.;
-    let mut top = bounds.top() + HEIGHT + if short { 8. } else { 18. };
+    let mut top = bounds.top() + HEIGHT + if short { 8. } else { 14. };
     let left = bounds.left() + if rail { 10. } else { 12. };
     let w = bounds.width() - 2. * (left - bounds.left());
-    let h: f32 = if short {
-        33.
-    } else if bounds.height() < 735. {
-        38.
-    } else {
-        40.
-    };
     let switch_top = bounds.bottom() - if short || rail { 48. } else { 77. };
-    // Leave room for the time base and language selectors at 960×560.
-    let groups = if short {
-        11.
-    } else if rail {
-        32.
+    // Budget each separator before fitting rows, keeping both footer
+    // controls accessible even at the minimum window height.
+    let gap = if short { 1. } else { 3. };
+    let heading = if rail {
+        if short { 12. } else { 20. }
     } else {
-        74.
+        (26. + (bounds.height() - 560.) * 0.055).clamp(26., 42.)
     };
-    let rows = (DIAGNOSTICS.len() + TOOLS.len()) as f32;
-    let h = h.min(
-        ((switch_top - 44. - top - groups) / rows - 3.)
-            .floor()
-            .max(23.),
-    );
-    for (i, (name, pages)) in [
-        (l.t("系統診斷", "DIAGNOSTICS"), DIAGNOSTICS.as_slice()),
-        (l.t("工具", "TOOLS"), TOOLS.as_slice()),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if i != 0 {
-            top += if short { 5. } else { 18. };
-        }
-        if !rail && !short {
-            ui.painter().text(
-                pos2(left + 12., top + 10.),
-                Align2::LEFT_CENTER,
-                name,
-                FontId::proportional(if l == Lang::En { 11.5 } else { 12.5 }),
-                DIM,
-            );
-            top += 28.;
-        } else if i != 0 {
-            ui.painter()
-                .hline(left + 6. ..=left + w - 6., top, (1., BORDER));
-            top += if short { 6. } else { 14. };
+    let rows = SECTIONS
+        .iter()
+        .map(|(_, _, pages)| pages.len())
+        .sum::<usize>();
+    let available = switch_top - 49. - top - heading * (SECTIONS.len() - 1) as f32;
+    let h = (available / rows as f32 - gap).floor().clamp(23., 40.);
+    for (zh, en, pages) in SECTIONS {
+        if !zh.is_empty() {
+            if rail {
+                ui.painter().hline(
+                    left + 6. ..=left + w - 6.,
+                    top + heading * 0.5,
+                    (1., BORDER),
+                );
+            } else {
+                let size = match l {
+                    Lang::Zh => 12.5,
+                    Lang::En if w < 160. => 10.5,
+                    Lang::En => 11.5,
+                };
+                ui.painter().text(
+                    pos2(left + 11., top + heading * 0.56),
+                    Align2::LEFT_CENTER,
+                    l.t(zh, en),
+                    FontId::proportional(size),
+                    DIM,
+                );
+            }
+            top += heading;
         }
         for &page in pages {
             let r = Rect::from_min_size(pos2(left, top), vec2(w, h));
@@ -237,11 +245,18 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
                 Glyph::Page(page),
                 fg,
             );
+            let abbreviated = !rail
+                && page == Page::Platform
+                && l == Lang::En
+                && p.layout_no_wrap(name.to_owned(), FontId::proportional(14.8), TEXT)
+                    .size()
+                    .x
+                    > w - 49.;
             if !rail {
                 p.text(
                     pos2(r.left() + 43., r.center().y),
                     Align2::LEFT_CENTER,
-                    name,
+                    if abbreviated { "Platform & FW" } else { name },
                     FontId::proportional(14.8),
                     if selected || response.hovered() {
                         TEXT
@@ -263,10 +278,10 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
             if response.clicked() {
                 s.send(Action::Go(page, None));
             }
-            if rail {
+            if rail || abbreviated {
                 response.on_hover_text(name);
             }
-            top += h + 3.;
+            top += h + gap;
         }
     }
     if switch_top > top {

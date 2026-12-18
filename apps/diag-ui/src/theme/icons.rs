@@ -55,13 +55,6 @@ pub(crate) fn glyph(p: &Painter, rect: Rect, shape: Glyph, color: Color32) {
                 line(11., y, 16.8, y);
             }
         }
-        Glyph::Page(Page::Timeline) => {
-            for (x, y) in [(7., 5.), (16., 12.), (10., 19.)] {
-                line(2.5, y, x - 2., y);
-                line(x + 2., y, 21.5, y);
-                ring(x, y, 2.);
-            }
-        }
         Glyph::Page(Page::Ram) => {
             outline(1.8, 5., 22.2, 17., 1.8);
             for x in [5., 10.5, 16.] {
@@ -277,7 +270,7 @@ pub(crate) fn glyph(p: &Painter, rect: Rect, shape: Glyph, color: Color32) {
                 p.circle_filled(pt(12., 15.1), 1.1 * scale, color);
             }
         }
-        Glyph::Clock => {
+        Glyph::Page(Page::Timeline) | Glyph::Clock => {
             ring(12., 12., 9.);
             path(&[(12., 6.3), (12., 12.), (15.8, 14.2)]);
         }

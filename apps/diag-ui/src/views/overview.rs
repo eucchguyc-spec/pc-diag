@@ -151,7 +151,7 @@ impl Overview {
             ),
             (
                 Page::Platform,
-                l.t("平台與裝置", "Platform"),
+                l.t("平台與韌體", "Platform"),
                 platform.map(|p| {
                     p.tags
                         .iter()

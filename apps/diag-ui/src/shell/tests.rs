@@ -34,6 +34,112 @@ fn click(ctx: &Context, s: &mut State, pos: Pos2) {
     }
 }
 
+fn sidebar_labels(ctx: &Context, s: &mut State, size: egui::Vec2) -> Vec<(String, Rect)> {
+    let mut edge = 0.;
+    let frame = ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            ..Default::default()
+        },
+        |ctx| {
+            show(ctx, s);
+            edge = ctx.available_rect().left();
+        },
+    );
+    frame
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            let egui::Shape::Text(t) = &shape.shape else {
+                return None;
+            };
+            if t.pos.x >= edge || t.pos.y < HEIGHT {
+                return None;
+            }
+            let rect = Rect::from_min_size(t.pos, t.galley.size());
+            assert!(
+                rect.right() <= edge && rect.bottom() <= size.y,
+                "{} exceeds sidebar at {size:?}",
+                t.galley.text()
+            );
+            Some((t.galley.text().to_owned(), rect))
+        })
+        .collect()
+}
+
+#[test]
+fn sidebar_has_one_ungrouped_overview_and_three_ordered_sections() {
+    let expected = [
+        "總覽",
+        "紀錄與比對",
+        "統一時間軸",
+        "系統事件",
+        "快照比較",
+        "硬體與系統",
+        "硬體監控",
+        "儲存裝置",
+        "顯卡與螢幕",
+        "裝置與驅動",
+        "平台與韌體",
+        "效能與壓力測試",
+        "CPU 縮缸檢測",
+        "記憶體測試",
+        "FPS 錄製",
+    ];
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut s = State::default();
+    for size in [
+        vec2(988., 560.),
+        vec2(1000., 704.),
+        vec2(1109., 705.),
+        vec2(1240., 720.),
+        vec2(1320., 860.),
+    ] {
+        for lang in [Lang::Zh, Lang::En] {
+            s.lang = lang;
+            let labels = sidebar_labels(&ctx, &mut s, size);
+            let names = labels
+                .iter()
+                .take(expected.len())
+                .map(|(n, _)| n.as_str())
+                .collect::<Vec<_>>();
+            if lang == Lang::Zh {
+                assert_eq!(names, expected);
+            } else {
+                assert_eq!(names[0], "Overview");
+                assert_eq!(names[1], "LOGS & COMPARISON");
+                assert_eq!(names[5], "HARDWARE & SYSTEM");
+                assert_eq!(names[11], "PERFORMANCE & STRESS");
+            }
+            assert!(labels.iter().any(|(n, _)| n == "UTC"));
+            for pair in labels[..=expected.len()].windows(2) {
+                assert!(pair[0].1.bottom() <= pair[1].1.top(), "{size:?} {pair:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn each_sidebar_label_still_opens_its_original_page() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut s = State::default();
+    let labels = sidebar_labels(&ctx, &mut s, vec2(1240., 720.));
+    let mut pages = std::collections::HashSet::new();
+    for &page in SECTIONS.iter().flat_map(|(_, _, p)| p.iter()) {
+        assert!(pages.insert(page));
+        let (_, r) = labels
+            .iter()
+            .find(|(label, _)| label == caption(page, Lang::Zh))
+            .unwrap();
+        click(&ctx, &mut s, r.center());
+        assert!(matches!(s.actions.as_slice(),[Action::Go(p,None)] if *p==page));
+        s.actions.clear();
+    }
+    assert_eq!(pages.len(), 12);
+}
+
 #[test]
 fn sensor_toggle_locks_during_transitions_and_blocked_services() {
     use diag_model::PawnioStatus;
@@ -123,7 +229,9 @@ fn language_and_navigation_stay_available_during_recording() {
     };
     click(&ctx, &mut s, pos2(148., 660.));
     assert_eq!(s.lang, Lang::En);
-    click(&ctx, &mut s, pos2(60., 170.));
+    let labels = sidebar_labels(&ctx, &mut s, vec2(1240., 720.));
+    let (_, events) = labels.iter().find(|(name, _)| name == "Events").unwrap();
+    click(&ctx, &mut s, events.center());
     assert!(matches!(
         s.actions.as_slice(),
         [Action::Go(Page::Events, None)]

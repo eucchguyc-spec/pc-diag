@@ -1,11 +1,27 @@
 //! Page navigation and keyboard equivalents of existing safe toolbar commands.
 //! Selecting a page never starts a stress test, self-test, recording or benchmark.
-use super::{DIAGNOSTICS, TOOLS, caption};
+use super::caption;
 use crate::{
     state::{Action, Lang, Page, State},
     theme::{self, BLUE, MUTED, TEXT},
 };
 use eframe::egui::{self, Align, Align2, Context, FontId, Key, Modifiers, RichText, Sense, vec2};
+
+// Keep the established F1 keyboard order independent of sidebar layout.
+const QUICK_ORDER: [Page; 12] = [
+    Page::Overview,
+    Page::Events,
+    Page::Timeline,
+    Page::Sensors,
+    Page::Devices,
+    Page::Storage,
+    Page::Gpu,
+    Page::Platform,
+    Page::CpuDiag,
+    Page::Ram,
+    Page::Session,
+    Page::Diff,
+];
 
 #[derive(Default)]
 pub(crate) struct Navigation {
@@ -26,7 +42,7 @@ fn terms(page: Page) -> &'static str {
         Page::Devices => "pnp usb drivers hotplug 斷連 驅動程式 熱插拔",
         Page::Gpu => "nvidia amd screen vrr hotspot hdr 螢幕 顯示器 顯卡",
         Page::Storage => "smart disk nvme hdd ssd scan benchmark 測速 磁碟 硬碟 掃描",
-        Page::Platform => "bios memory vbs hvci tpm valorant vanguard dimm 主板 記憶體",
+        Page::Platform => "bios memory vbs hvci tpm valorant vanguard dimm 主板 記憶體 平台與裝置",
         Page::Ram => {
             "ram-test ram-import memory memtest86 xml ddr dram dimm ecc cache trdwr 讀寫 快取 記憶體 匯入"
         }
@@ -38,9 +54,8 @@ fn terms(page: Page) -> &'static str {
 
 fn destinations(q: &str) -> Vec<Page> {
     let q = q.to_lowercase();
-    DIAGNOSTICS
+    QUICK_ORDER
         .into_iter()
-        .chain(TOOLS)
         .filter(|&p| {
             let hay = format!(
                 "{} {} {}",
@@ -334,12 +349,11 @@ mod tests {
         assert_eq!(destinations("USB"), [Page::Devices]);
         assert_eq!(destinations("溫度"), [Page::Sensors]);
         assert_eq!(destinations("cpu vmin"), [Page::CpuDiag]);
+        assert_eq!(destinations("平台與裝置"), [Page::Platform]);
+        assert_eq!(destinations("平台與韌體"), [Page::Platform]);
         assert_eq!(destinations("MemTest86"), [Page::Ram]);
         assert_eq!(destinations("ram").first(), Some(&Page::Ram));
-        assert_eq!(
-            destinations(""),
-            DIAGNOSTICS.into_iter().chain(TOOLS).collect::<Vec<_>>()
-        );
+        assert_eq!(destinations(""), QUICK_ORDER);
         assert!(destinations("missing phrase").is_empty());
     }
     #[test]
@@ -450,7 +464,7 @@ mod tests {
         assert_eq!(nav.step(true), None);
         assert_eq!(nav.step(false), Some(Page::Events));
         for i in 0..120 {
-            nav.observe(DIAGNOSTICS[i % 8]);
+            nav.observe(QUICK_ORDER[i % QUICK_ORDER.len()]);
         }
         assert_eq!(nav.history.len(), 32);
     }
