@@ -9,7 +9,7 @@ mod tests;
 use super::{fitted, milliseconds, subheading, value};
 use crate::{
     state::{Action, Job, Lang, State},
-    theme::{self, AMBER, BLUE, BORDER, GREEN, HOVER, MUTED, RED, TEXT},
+    theme::{self, AMBER, MUTED, RED, TEXT},
 };
 use diag_core::{SurfaceBucket, SurfaceCell, SurfaceMap, thresholds, worst_case_pool};
 use diag_model::{CellGrade, ScanMode, ScanStatus};
@@ -85,11 +85,11 @@ fn scan_state(map: &SurfaceMap, l: Lang, active: bool, paused: bool) -> (&'stati
         return (l.t("冷卻中", "Cooling"), AMBER);
     }
     match map.status {
-        ScanStatus::Complete => (l.t("已完成", "Complete"), GREEN),
+        ScanStatus::Complete => (l.t("已完成", "Complete"), MUTED),
         ScanStatus::Interrupted => (l.t("已中斷", "Interrupted"), AMBER),
         _ if !active => (l.t("檢查點", "Checkpoint"), MUTED),
-        ScanStatus::Scanning => (l.t("掃描中", "Scanning"), BLUE),
-        ScanStatus::Verifying => (l.t("複驗中", "Verifying"), BLUE),
+        ScanStatus::Scanning => (l.t("掃描中", "Scanning"), TEXT),
+        ScanStatus::Verifying => (l.t("複驗中", "Verifying"), TEXT),
     }
 }
 
@@ -98,15 +98,15 @@ const LIST_LIMIT: usize = 500;
 fn color(g: CellGrade) -> Color32 {
     use CellGrade::*;
     match g {
-        Unscanned => Color32::from_rgb(0x1B, 0x1F, 0x27),
-        SkippedUnallocated => Color32::from_rgb(0x14, 0x17, 0x1D),
-        Excellent => Color32::from_rgb(0x1E, 0x7E, 0x57),
-        Good => Color32::from_rgb(0x2E, 0xA0, 0x6F),
-        Normal => Color32::from_rgb(0xC9, 0x9A, 0x2E),
-        Poor => Color32::from_rgb(0xE0, 0x7A, 0x22),
-        Severe => Color32::from_rgb(0xD9, 0x46, 0x3E),
-        Damaged => Color32::from_rgb(0xFF, 0x2E, 0x4C),
-        Suspect => Color32::from_rgb(190, 150, 248),
+        Unscanned => theme::charts::UNSCANNED,
+        SkippedUnallocated => theme::charts::UNALLOCATED,
+        Excellent => theme::charts::EXCELLENT,
+        Good => theme::charts::GOOD,
+        Normal => theme::charts::NORMAL,
+        Poor => theme::charts::POOR,
+        Severe => theme::charts::SEVERE,
+        Damaged => theme::charts::DAMAGED,
+        Suspect => theme::charts::SUSPECT,
     }
 }
 fn name(l: Lang, g: CellGrade) -> &'static str {
@@ -269,12 +269,12 @@ pub(super) fn scan_panel(ui: &mut Ui, s: &mut State, texture: &mut SurfaceTextur
         Some(m.drive_index) == s.drive || (s.drive.is_none() && m.drive_index == u32::MAX)
     });
     let active = s.job == Some(Job::Scan);
-    theme::card().show(ui, |ui| {
+    theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
             subheading(ui, l.t("表面掃描", "Surface scan"));
             if s.job == Some(Job::Benchmark) {
-                theme::badge(ui, l.t("速度測試進行中", "Benchmark running"), BLUE);
+                theme::badge(ui, l.t("速度測試進行中", "Benchmark running"), MUTED);
             }
             if let Some(m) = map {
                 let (label, tint) = scan_state(m, l, active, s.paused);
@@ -291,16 +291,16 @@ pub(super) fn scan_panel(ui: &mut Ui, s: &mut State, texture: &mut SurfaceTextur
                 );
             }
         });
+        theme::divider(ui);
         controls(ui, s, selected);
         let Some(m) = map.filter(|m| !m.cells.is_empty()) else {
             texture.rate = stats::Rate::default();
             let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 68.), Sense::hover());
-            ui.painter().rect_filled(rect, 6., theme::BG);
             ui.painter().text(
                 rect.center(),
                 Align2::CENTER_CENTER,
                 l.t("尚無掃描資料", "No scan data"),
-                FontId::proportional(14.),
+                FontId::proportional(theme::SECTION_SIZE),
                 MUTED,
             );
             return;

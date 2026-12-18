@@ -21,6 +21,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod software;
+
 pub struct Desktop {
     prior_recording: Option<Arc<SessionReport>>,
     device_events: Option<crossbeam_channel::Receiver<DiagEvent>>,
@@ -38,6 +40,8 @@ pub struct Desktop {
     picker: Option<WindowPickerSession>,
     active: Option<TaskHandle>,
     update_task: Option<TaskHandle>,
+    startup: software::Startup,
+    update_setting: Option<software::Saving>,
     rule_events: crossbeam_channel::Receiver<DiagEvent>,
     rule_save: Option<TaskHandle>,
     start_rules: bool,
@@ -105,15 +109,18 @@ impl Desktop {
         if refresh {
             state.send(Action::Refresh);
         }
-        if !cfg!(test) && allow_save && config.update.enabled && config.update.check_on_startup {
-            state.send(Action::Update(Intent::Check { manual: false }));
-        }
+        let startup = software::Startup::new(
+            !cfg!(test) && allow_save && config.update.enabled && config.update.check_on_startup,
+        );
+        state.updates.enabled = config.update.enabled;
+        state.updates.check_on_startup = config.update.check_on_startup;
         state.rules.enabled = config.update.rules_enabled && state.error.is_none();
         let start_rules = state.rules.enabled && allow_save && !cfg!(test);
         let controller = DiagController::new(config, paths);
         let rule_events = controller.rules_events();
         state.rules.status = controller.rules_status();
         state.updates.releases = controller.releases_url();
+        state.updates.skipped_version = controller.skipped_update_version();
         Self {
             device_events: None,
             prior_recording: None,
@@ -132,6 +139,8 @@ impl Desktop {
             picker: None,
             active: None,
             update_task: None,
+            startup,
+            update_setting: None,
             rule_events,
             rule_save: None,
             start_rules,
@@ -161,6 +170,8 @@ impl Desktop {
     // this frame. A normal background update check never takes the job slot.
     fn can_install(&self) -> bool {
         self.active.is_none()
+            && self.update_setting.is_none()
+            && !self.hardware_test_active()
             && self.rule_save.is_none()
             && self.state.job.is_none()
             && self.saving.is_none()
@@ -175,23 +186,34 @@ impl Desktop {
     }
 
     fn request_update(&mut self, intent: Intent) {
-        if self.update_task.is_some() || self.closing || self.restart_pending {
+        if self.closing || self.restart_pending || self.state.updates.installing() {
+            return;
+        }
+        // A user action takes precedence over a delayed or in-flight startup
+        // check. Its worker will be joined only after it has stopped.
+        self.startup.cancel();
+        match intent {
+            Intent::Later => {
+                self.controller.dismiss_update_modal_for_session();
+                self.state.updates.visible = false;
+                return;
+            }
+            Intent::Skip | Intent::ResetSkip | Intent::SetStartup(_) => {
+                self.save_update_preference(intent);
+                return;
+            }
+            _ => {}
+        }
+        if self.update_task.is_some() || self.update_setting.is_some() {
             return;
         }
         let task = match intent {
-            Intent::Check { manual } => self.controller.check_for_updates(manual),
+            Intent::Check => self.controller.check_for_updates(true),
             Intent::Install if self.can_install() => {
                 let Some(manifest) = self.state.updates.offered() else {
                     return;
                 };
                 self.controller.download_and_apply_update(manifest.clone())
-            }
-            Intent::Skip if self.saving.is_none() => {
-                let Some(manifest) = self.state.updates.offered() else {
-                    return;
-                };
-                self.controller
-                    .skip_update_version(manifest.version.clone())
             }
             _ => return,
         };
@@ -207,6 +229,7 @@ impl Desktop {
     }
 
     fn poll_update(&mut self) {
+        self.poll_update_preference();
         let Some(task) = self.update_task.as_ref() else {
             return;
         };
@@ -1080,6 +1103,7 @@ impl Desktop {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         } else if !self.closing && (requested || self.restart_pending) {
             self.closing = true;
+            self.startup.cancel();
             self.controller.stop_rules_scheduler();
             if let Some(task) = &self.update_task {
                 task.cancel();
@@ -1143,6 +1167,8 @@ impl Desktop {
         }
         let pending = self.state.sensors.pending.is_some()
             || self.rule_save.is_some()
+            || self.update_setting.is_some()
+            || self.startup.pending()
             || (self.closing && !self.controller.rules_scheduler_finished())
             || self.update_task.is_some()
             || self.device_stop.is_some()
@@ -1197,6 +1223,7 @@ impl Desktop {
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_startup(ctx);
         self.poll_rules(ctx);
         self.poll_devices(ctx);
         self.poll();

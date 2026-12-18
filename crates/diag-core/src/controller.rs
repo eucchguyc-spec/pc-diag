@@ -64,6 +64,19 @@ pub struct TaskHandle {
 }
 
 impl TaskHandle {
+    /// Deliver a terminal event without spawning a no-op worker.
+    #[cfg(windows)]
+    pub(crate) fn completed(event: DiagEvent) -> Self {
+        let (sender, events) = crossbeam_channel::bounded(1);
+        let _ = sender.send(event);
+        Self {
+            events,
+            cancelled: Arc::new(AtomicBool::new(false)),
+            pause: None,
+            worker: None,
+        }
+    }
+
     pub(crate) fn start(
         name: &str,
         job: impl FnOnce(&AtomicBool, &Sender<DiagEvent>) -> io::Result<DiagEvent> + Send + 'static,
@@ -132,6 +145,8 @@ impl Drop for TaskHandle {
 
 #[derive(Clone, Debug)]
 pub struct DiagController {
+    #[cfg(windows)]
+    pub(crate) updates: Arc<crate::update::UpdateSession>,
     pub(crate) rules: Arc<std::sync::OnceLock<crate::rules_scheduler::RulesScheduler>>,
     #[cfg(windows)]
     pub(crate) ram: Arc<crate::ram::RamState>,
@@ -150,6 +165,8 @@ pub struct DiagController {
 impl DiagController {
     pub fn new(config: AppConfig, paths: PortablePaths) -> Self {
         Self {
+            #[cfg(windows)]
+            updates: Arc::new(crate::update::UpdateSession::new(&config.update)),
             rules: Arc::default(),
             #[cfg(windows)]
             ram: Arc::default(),

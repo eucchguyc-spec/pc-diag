@@ -12,9 +12,9 @@ use eframe::egui::{
     StrokeKind, TopBottomPanel, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 
-const SIDEBAR: Color32 = Color32::from_rgb(15, 17, 21);
-const SELECTED: Color32 = Color32::from_rgb(25, 39, 62);
-const DIM: Color32 = Color32::from_rgb(139, 149, 170);
+const SIDEBAR: Color32 = theme::BG_SURFACE;
+const SELECTED: Color32 = theme::BG_ACTIVE;
+const DIM: Color32 = theme::TEXT_MUTED;
 const HEIGHT: f32 = 62.;
 mod quick;
 pub(crate) use quick::{Navigation, panel as quick_panel, pressed, shortcuts};
@@ -67,12 +67,14 @@ pub fn show(ctx: &Context, state: &mut State) {
         196.
     };
     SidePanel::left("shell.navigation")
+        .show_separator_line(false)
         .exact_width(sidebar)
         .resizable(false)
         .frame(Frame::new().fill(SIDEBAR))
         .show(ctx, |ui| navigation(ui, state, rail));
     crate::clock::set(ctx, state.local_time);
     TopBottomPanel::top("shell.header")
+        .show_separator_line(false)
         .exact_height(HEIGHT)
         .frame(Frame::new().fill(SIDEBAR))
         .show(ctx, |ui| toolbar(ui, state));
@@ -109,6 +111,7 @@ fn caption(page: Page, l: Lang) -> &'static str {
 fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
     let bounds = ui.max_rect();
     let p = ui.painter();
+    p.vline(bounds.right() - 0.5, bounds.y_range(), (1., BORDER));
     let brand = pos2(
         if rail {
             bounds.center().x
@@ -162,7 +165,7 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
             brand + vec2(26., -1.),
             Align2::LEFT_CENTER,
             "pc-diag",
-            FontId::proportional(21.),
+            FontId::proportional(18.),
             TEXT,
         );
     }
@@ -175,7 +178,7 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
     let switch_top = bounds.bottom() - if short || rail { 48. } else { 77. };
     // Budget each separator before fitting rows, keeping both footer
     // controls accessible even at the minimum window height.
-    let gap = if short { 1. } else { 3. };
+    let gap = if short { 1. } else { 2. };
     let heading = if rail {
         if short { 12. } else { 20. }
     } else {
@@ -186,7 +189,7 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
         .map(|(_, _, pages)| pages.len())
         .sum::<usize>();
     let available = switch_top - 49. - top - heading * (SECTIONS.len() - 1) as f32;
-    let h = (available / rows as f32 - gap).floor().clamp(23., 40.);
+    let h = (available / rows as f32 - gap).floor().clamp(23., 34.);
     for (zh, en, pages) in SECTIONS {
         if !zh.is_empty() {
             if rail {
@@ -202,7 +205,7 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
                     Lang::En => 11.5,
                 };
                 ui.painter().text(
-                    pos2(left + 11., top + heading * 0.56),
+                    pos2(left + 11., top + heading * 0.63),
                     Align2::LEFT_CENTER,
                     l.t(zh, en),
                     FontId::proportional(size),
@@ -219,36 +222,31 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
                 .interact(r, ui.id().with(page), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand);
             response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, name));
-            let fg = if selected {
-                BLUE
-            } else if response.hovered() {
+            let fg = if selected || response.hovered() {
                 TEXT
             } else {
                 MUTED
             };
             let p = ui.painter();
             if selected || response.hovered() {
-                p.rect_filled(r, 7., if selected { SELECTED } else { HOVER });
-            }
-            if selected {
                 p.rect_filled(
-                    Rect::from_center_size(pos2(r.left() + 1.5, r.center().y), vec2(3., h * 0.48)),
-                    1.5,
-                    BLUE,
+                    r,
+                    theme::RADIUS_CONTROL,
+                    if selected { SELECTED } else { HOVER },
                 );
             }
             focus(ui, &response);
             let icon_x = if rail { r.center().x } else { r.left() + 21. };
             glyph(
                 p,
-                Rect::from_center_size(pos2(icon_x, r.center().y), vec2(20., 20.)),
+                Rect::from_center_size(pos2(icon_x, r.center().y), vec2(18., 18.)),
                 Glyph::Page(page),
                 fg,
             );
             let abbreviated = !rail
                 && page == Page::Platform
                 && l == Lang::En
-                && p.layout_no_wrap(name.to_owned(), FontId::proportional(14.8), TEXT)
+                && p.layout_no_wrap(name.to_owned(), FontId::proportional(13.5), TEXT)
                     .size()
                     .x
                     > w - 49.;
@@ -257,11 +255,11 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
                     pos2(r.left() + 43., r.center().y),
                     Align2::LEFT_CENTER,
                     if abbreviated { "Platform & FW" } else { name },
-                    FontId::proportional(14.8),
+                    FontId::proportional(13.5),
                     if selected || response.hovered() {
                         TEXT
                     } else {
-                        Color32::from_rgb(187, 194, 207)
+                        theme::TEXT_LINK
                     },
                 );
             }
@@ -300,8 +298,6 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
 
 fn language(ui: &mut Ui, area: Rect, lang: &mut Lang, rail: bool) {
     let p = ui.painter();
-    p.rect_filled(area, 7., theme::BG);
-    p.rect_stroke(area, 7., (1., BORDER), StrokeKind::Inside);
     let mut next = *lang;
     for (i, (value, name)) in [(Lang::Zh, "繁體中文"), (Lang::En, "English")]
         .into_iter()
@@ -331,12 +327,8 @@ fn language(ui: &mut Ui, area: Rect, lang: &mut Lang, rail: bool) {
         if selected || response.hovered() {
             p.rect_filled(
                 rect,
-                5.,
-                if selected {
-                    Color32::from_rgb(37, 42, 51)
-                } else {
-                    HOVER
-                },
+                theme::RADIUS_CONTROL,
+                if selected { SELECTED } else { HOVER },
             );
         }
         focus(ui, &response);
@@ -364,13 +356,19 @@ fn language(ui: &mut Ui, area: Rect, lang: &mut Lang, rail: bool) {
 
 pub(crate) fn focus(ui: &Ui, response: &Response) {
     if response.has_focus() {
-        ui.painter()
-            .rect_stroke(response.rect, 6., (1., BLUE), StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            response.rect,
+            theme::RADIUS_CONTROL,
+            (1., ACCENT),
+            StrokeKind::Inside,
+        );
     }
 }
 
 fn toolbar(ui: &mut Ui, s: &mut State) {
     let r = ui.max_rect().shrink2(vec2(24., 0.));
+    ui.painter()
+        .hline(ui.max_rect().x_range(), r.bottom() - 0.5, (1., BORDER));
     let center = r.center().y;
     let l = s.lang;
     let mut right = r.right();
@@ -448,20 +446,13 @@ fn toolbar(ui: &mut Ui, s: &mut State) {
     }
     sensor_switch(ui, s, r.left() + 105., &mut right, center);
     let admin = s.admin;
-    let color = if admin { GREEN } else { AMBER };
+    let color = if admin { MUTED } else { AMBER };
     let name = if admin { "Admin" } else { "Limited" };
     let badge = Rect::from_min_size(
         pos2(r.left(), center - 13.),
         vec2(if admin { 85. } else { 91. }, 26.),
     );
     let p = ui.painter();
-    p.rect_filled(badge, 7., color.gamma_multiply(0.08));
-    p.rect_stroke(
-        badge,
-        7.,
-        (1., color.gamma_multiply(0.2)),
-        StrokeKind::Inside,
-    );
     glyph(
         p,
         Rect::from_center_size(badge.left_center() + vec2(17., 0.), vec2(16., 16.)),
@@ -473,7 +464,7 @@ fn toolbar(ui: &mut Ui, s: &mut State) {
         Align2::LEFT_CENTER,
         name,
         FontId::proportional(13.5),
-        color,
+        theme::TEXT_LINK,
     );
     ui.interact(badge, ui.id().with("privileges"), Sense::hover())
         .on_hover_text(if admin {
@@ -543,35 +534,16 @@ fn sensor_switch(ui: &mut Ui, s: &mut State, left: f32, right: &mut f32, y: f32)
     response.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, active, label));
     let hovered = enabled && (response.hovered() || response.has_focus());
     let p = ui.painter_at(r);
-    let cyan = crate::sensors::CYAN;
-    p.rect_filled(
-        r,
-        7.,
-        if active {
-            cyan.gamma_multiply(0.09)
-        } else if hovered {
-            HOVER
-        } else {
-            CONTROL
-        },
-    );
-    p.rect_stroke(
-        r,
-        7.,
-        (
-            1.,
-            if hovered {
-                BLUE
-            } else if active || panel.blocked() {
-                color.gamma_multiply(0.48)
-            } else {
-                OUTLINE
-            },
-        ),
-        StrokeKind::Inside,
-    );
+    if hovered {
+        p.rect_filled(r, theme::RADIUS_CONTROL, HOVER);
+    }
+    focus(ui, &response);
     let toggle = Rect::from_center_size(r.left_center() + vec2(23., 0.), vec2(26., 14.));
-    p.rect_filled(toggle, 7., if active { cyan } else { OUTLINE });
+    p.rect_filled(
+        toggle,
+        theme::RADIUS_CONTROL,
+        if active { TEXT } else { OUTLINE },
+    );
     p.circle_filled(
         toggle.center() + vec2(if active { 6. } else { -6. }, 0.),
         5.,
@@ -591,13 +563,17 @@ fn sensor_switch(ui: &mut Ui, s: &mut State, left: f32, right: &mut f32, y: f32)
             ink,
         );
     };
+    draw(if width >= 214. { label } else { "PawnIO" }, -9., 13., TEXT);
     draw(
-        if width >= 214. { label } else { "PawnIO" },
-        -9.,
-        13.5,
-        if active { cyan } else { TEXT },
+        &status,
+        9.,
+        12.,
+        if panel.blocked() || color == RED || color == AMBER {
+            color
+        } else {
+            MUTED
+        },
     );
-    draw(&status, 9., 12., color);
     if enabled && response.clicked() {
         s.send(Action::Pawnio(!active));
     }
@@ -624,7 +600,7 @@ fn text_in(ui: &Ui, rect: Rect, value: &str, color: Color32, mono: bool) {
         return;
     }
     let font = if mono {
-        FontId::monospace(13.5)
+        FontId::monospace(theme::DATA_SIZE)
     } else {
         FontId::proportional(13.5)
     };
@@ -685,13 +661,17 @@ impl Tool<'_> {
         }
         let main = matches!(self.icon, Glyph::Refresh);
         let highlight = active && (response.hovered() || response.has_focus());
-        let fill = match (main, highlight) {
+        let fill = match (main && active, highlight) {
             (true, true) => ACCENT_HOVER,
             (true, false) => ACCENT,
             (false, true) => HOVER,
             (false, false) => CONTROL,
         };
-        let ink = if main { Color32::WHITE } else { TEXT };
+        let ink = if main && active {
+            theme::BG_CANVAS
+        } else {
+            TEXT
+        };
         let edge = if main {
             ACCENT_HOVER
         } else if highlight {
@@ -701,8 +681,15 @@ impl Tool<'_> {
         };
         let tint = |c: Color32| if active { c } else { c.gamma_multiply(0.42) };
         let p = ui.painter();
-        p.rect_filled(r, 7., tint(fill));
-        p.rect_stroke(r, 7., (1., tint(edge)), StrokeKind::Inside);
+        p.rect_filled(r, theme::RADIUS_CONTROL, tint(fill));
+        if !main {
+            p.rect_stroke(
+                r,
+                theme::RADIUS_CONTROL,
+                (1., tint(edge)),
+                StrokeKind::Inside,
+            );
+        }
         focus(ui, &response);
         let center = if compact {
             r.center()
@@ -720,7 +707,7 @@ impl Tool<'_> {
                 r.left_center() + vec2(34., 0.),
                 Align2::LEFT_CENTER,
                 self.label,
-                FontId::proportional(14.),
+                FontId::proportional(13.),
                 tint(ink),
             );
         }
@@ -944,7 +931,7 @@ fn feedback(ui: &mut Ui, s: &mut State) {
         ui,
         Rect::from_min_max(pos2(r.left() + 27., r.top()), pos2(right - 5., r.bottom())),
         &message,
-        if jump || error { color } else { TEXT },
+        TEXT,
         true,
     );
 }

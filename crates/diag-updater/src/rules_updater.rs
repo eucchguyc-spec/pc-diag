@@ -5,7 +5,11 @@ mod validation;
 
 pub use validation::{parse_and_validate_rules_db, parse_rule_code, validate_rules_manifest};
 
-use crate::{Error, Result, download, keys, verify};
+use crate::{
+    Error, Result, keys,
+    network::{self, Client, Purpose},
+    verify,
+};
 use diag_model::{KnownErrorsDb, KnownErrorsManifest, UpdateConfig};
 use ed25519_dalek::VerifyingKey;
 use sha2::{Digest, Sha256};
@@ -13,12 +17,10 @@ use std::{
     io::Read,
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
-    time::{Duration, Instant},
 };
 
 pub const MAX_RULES_BYTES: u64 = 8 * 1024 * 1024;
 const SIGNATURE_LIMIT: u64 = 512;
-const DEADLINE: Duration = Duration::from_secs(6);
 pub const BUGCHECK_URL: &str = "https://raw.githubusercontent.com/MicrosoftDocs/windows-driver-docs/staging/windows-driver-docs-pr/debugger/bug-check-code-reference2.md";
 pub const LIVE_DUMP_URL: &str = "https://raw.githubusercontent.com/MicrosoftDocs/windows-driver-docs/staging/windows-driver-docs-pr/debugger/kernel-live-dump-code-reference.md";
 
@@ -82,71 +84,49 @@ trait Fetch {
 }
 
 struct Https<'a> {
-    agent: ureq::Agent,
-    deadline: Instant,
+    client: Client<'a>,
     cancel: &'a AtomicBool,
-}
-
-impl<'a> Https<'a> {
-    fn new(cancel: &'a AtomicBool) -> Self {
-        Self {
-            agent: download::client(),
-            deadline: Instant::now() + DEADLINE,
-            cancel,
-        }
-    }
 }
 
 impl Fetch for Https<'_> {
     fn get(&mut self, url: &str, etag: Option<&str>, limit: u64) -> Result<Option<Reply>> {
-        active(self.cancel)?;
-        let budget = self
-            .deadline
-            .checked_duration_since(Instant::now())
-            .filter(|d| !d.is_zero())
-            .ok_or(Error::Network)?;
-        let mut request = self
-            .agent
-            .get(url)
-            .header("User-Agent", concat!("pc-diag/", env!("CARGO_PKG_VERSION")));
-        if let Some(tag) = etag {
-            request = request.header("If-None-Match", tag);
-        }
-        // The shared client disables redirects. There is no GitHub release CDN
-        // exception for Pages or the two fixed raw Markdown sources.
-        let mut resp = request
-            .config()
-            .timeout_global(Some(budget))
-            .build()
-            .call()
-            .map_err(|_| Error::Network)?;
-        active(self.cancel)?;
-        match resp.status().as_u16() {
-            200 => {}
-            304 if etag.is_some() => return Ok(None),
-            n => return Err(Error::Http(n)),
-        }
-        let etag = resp
-            .headers()
-            .get("etag")
-            .and_then(|v| v.to_str().ok())
-            .filter(|s| valid_etag(s))
-            .map(str::to_owned);
-        let mut reader = resp.body_mut().as_reader().take(limit + 1);
-        let mut block = [0; 16384];
-        let mut bytes = Vec::new();
-        loop {
-            active(self.cancel)?;
-            let n = reader.read(&mut block).map_err(|_| Error::Network)?;
-            if n == 0 {
-                break;
+        let target = match url {
+            BUGCHECK_URL | LIVE_DUMP_URL => "microsoft-docs",
+            _ if url.ends_with(".sig") => "rules-signature",
+            _ if url.ends_with("known-errors-manifest.json") => "rules-manifest",
+            _ => "rules-data",
+        };
+        self.client.get(url, target, etag, |mut resp, attempt| {
+            // Explicitly forbid following redirects for Pages and Microsoft.
+            match resp.status().as_u16() {
+                200 => {}
+                304 if etag.is_some() => return Ok(None),
+                status => return Err(Error::Http(status)),
             }
-            if (bytes.len() + n) as u64 > limit {
-                return Err(Error::Size);
+            let etag = resp
+                .headers()
+                .get("etag")
+                .and_then(|v| v.to_str().ok())
+                .filter(|s| valid_etag(s))
+                .map(str::to_owned);
+            let mut reader = resp.body_mut().as_reader().take(limit + 1);
+            let mut block = [0; 16384];
+            let mut bytes = Vec::new();
+            loop {
+                active(self.cancel)?;
+                let n = reader
+                    .read(&mut block)
+                    .map_err(|e| network::body_error(e, target, attempt))?;
+                if n == 0 {
+                    break;
+                }
+                if (bytes.len() + n) as u64 > limit {
+                    return Err(Error::Size);
+                }
+                bytes.extend_from_slice(&block[..n]);
             }
-            bytes.extend_from_slice(&block[..n]);
-        }
-        Ok(Some(Reply { bytes, etag }))
+            Ok(Some(Reply { bytes, etag }))
+        })
     }
 }
 
@@ -154,7 +134,12 @@ pub fn fetch_upstream_markdown(url: &str) -> Result<String> {
     if !matches!(url, BUGCHECK_URL | LIVE_DUMP_URL) {
         return Err(Error::Url);
     }
-    let bytes = Https::new(&AtomicBool::new(false)).bytes(url, 2 * 1024 * 1024)?;
+    let cancel = AtomicBool::new(false);
+    let bytes = Https {
+        client: Client::new(&|| false, Purpose::Upstream),
+        cancel: &cancel,
+    }
+    .bytes(url, 2 * 1024 * 1024)?;
     String::from_utf8(bytes).map_err(|_| Error::Rules("invalid upstream UTF-8"))
 }
 
@@ -225,7 +210,10 @@ fn offer(
 /// Check only. Do not persist the server ETag before installing the payload.
 pub fn check_rules_manifest(config: &UpdateConfig, current: u64) -> Result<KnownErrorsManifest> {
     let cancel = AtomicBool::new(false);
-    let mut client = Https::new(&cancel);
+    let mut client = Https {
+        client: Client::new(&|| false, Purpose::Metadata),
+        cancel: &cancel,
+    };
     let key = keys::public_key()?;
     let get = |client: &mut Https<'_>| offer(client, config, current, None, &key);
     let signed = match get(&mut client) {
@@ -265,7 +253,10 @@ pub fn poll_rules_db(
     cancel: &AtomicBool,
 ) -> Result<RulesUpdateOutcome> {
     update(
-        &mut Https::new(cancel),
+        &mut Https {
+            client: Client::new(&|| cancel.load(Ordering::Acquire), Purpose::Metadata),
+            cancel,
+        },
         config,
         root,
         current,

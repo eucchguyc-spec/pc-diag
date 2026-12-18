@@ -6,9 +6,8 @@ mod settings;
 mod tests;
 
 use crate::{
-    sensors::CYAN,
     state::{Action, Job, Lang, Page, State},
-    theme::{self, AMBER, BLUE, BORDER, CONTROL, GREEN, HOVER, MUTED, OUTLINE, RED, TEXT},
+    theme::{self, AMBER, DATA_SERIES, GREEN, MUTED, RED, TEXT, TEXT_MUTED},
     views::{Cell, Row, line},
 };
 use diag_model::{
@@ -103,22 +102,23 @@ pub(crate) fn accept_import(s: &mut State, r: Arc<External>) {
     s.ram.mode = Mode::External;
 }
 
-fn card(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
-    theme::card()
-        .inner_margin(egui::Margin::symmetric(14, 12))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing = vec2(7., 7.);
-            draw(ui);
-        });
+fn section(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
+    theme::section().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing = vec2(8., 5.);
+        draw(ui);
+    });
 }
 
 fn mono(s: impl Into<String>, color: Color32) -> RichText {
-    RichText::new(s).monospace().color(color).size(13.)
+    RichText::new(s)
+        .monospace()
+        .color(color)
+        .size(theme::DATA_SIZE)
 }
 
 fn heading(ui: &mut Ui, title: &str) {
-    ui.label(RichText::new(title).strong().color(TEXT).size(15.));
+    theme::section_label(ui, title);
 }
 
 fn value(v: Option<impl std::fmt::Display>) -> String {
@@ -162,9 +162,9 @@ fn toolbar(ui: &mut Ui, s: &mut State, running: bool, mode: Mode) {
     let available = !s.busy() && !s.updates.installing();
     let can_start = available && s.ram.ready() && s.sensors.pending.is_none();
     ui.horizontal(|ui| {
-        theme::icon(ui, Page::Ram, BLUE);
+        theme::icon(ui, Page::Ram, MUTED);
         theme::title(ui, l.t("系統記憶體", "Memory test"));
-        theme::badge(ui, "RAM", BLUE);
+        ui.label(mono("RAM", TEXT_MUTED));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if running {
                 let label = if s.stopping {
@@ -215,12 +215,22 @@ fn toolbar(ui: &mut Ui, s: &mut State, running: bool, mode: Mode) {
     });
     if !running && (s.ram.report.is_some() || s.ram.imported.is_some()) {
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut s.ram.mode, Mode::Settings, l.t("測試設定", "Settings"));
+            theme::tab_value(
+                ui,
+                &mut s.ram.mode,
+                Mode::Settings,
+                l.t("測試設定", "Settings"),
+            );
             if s.ram.report.is_some() {
-                ui.selectable_value(&mut s.ram.mode, Mode::Results, l.t("測試結果", "Results"));
+                theme::tab_value(
+                    ui,
+                    &mut s.ram.mode,
+                    Mode::Results,
+                    l.t("測試結果", "Results"),
+                );
             }
             if s.ram.imported.is_some() {
-                ui.selectable_value(&mut s.ram.mode, Mode::External, "MemTest86");
+                theme::tab_value(ui, &mut s.ram.mode, Mode::External, "MemTest86");
             }
         });
     }
@@ -230,11 +240,11 @@ pub fn show(ui: &mut Ui, s: &mut State) {
     let l = s.lang;
     let running = s.job == Some(Job::Ram);
     toolbar(ui, s, running, s.ram.last(running));
-    ui.add_space(4.);
+    ui.add_space(12.);
     let mode = s.ram.last(running);
     ScrollArea::vertical().id_salt(("ram",mode,running)).auto_shrink([false,false]).show(ui,|ui|{
         ui.set_width((ui.available_width()-8.).max(1.));
-        ui.spacing_mut().item_spacing.y=10.;
+        ui.spacing_mut().item_spacing.y=theme::GROUP_GAP;
         match mode {
             Mode::Settings=>{
                 let installed=s.snapshot.as_ref().and_then(|snap|snap.platform.as_ref()).map(|p|p.memory.total_capacity_bytes>>20).filter(|&n|n>0);

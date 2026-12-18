@@ -6,6 +6,7 @@ pub use crate::verify::verify_manifest_signature;
 use crate::{Error, Result};
 #[cfg(test)]
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+pub use diag_model::{UpdateCheckTrigger, UpdatePromptDecision};
 use diag_model::{UpdateConfig, UpdateManifest};
 use ed25519_dalek::VerifyingKey;
 use semver::Version;
@@ -57,6 +58,52 @@ pub fn validate_download_url(url: &str, cfg: &UpdateConfig) -> Result<()> {
 fn version(s: &str) -> Result<Version> {
     Version::parse(s).map_err(|_| Error::Version)
 }
+
+// Git tags and saved preferences can carry a leading v. Signed wire
+// fields still use strict SemVer, including the exact asset path check.
+fn prompt_version(value: &str) -> Result<Version> {
+    version(value.strip_prefix('v').unwrap_or(value))
+}
+
+pub fn normalize_update_version(value: &str) -> Result<String> {
+    Ok(prompt_version(value)?.to_string())
+}
+
+fn is_skipped(candidate: &Version, skipped: &str) -> bool {
+    // An old malformed preference cannot suppress all future releases.
+    !skipped.is_empty()
+        && prompt_version(skipped).is_ok_and(|saved| candidate.cmp_precedence(&saved).is_eq())
+}
+
+/// Choose presentation only. An offer must still pass authentication and
+/// compatibility checks before the application can install it.
+pub fn evaluate_update_prompt(
+    current: &str,
+    candidate: &str,
+    skipped: &str,
+    trigger: UpdateCheckTrigger,
+    is_diag_busy: bool,
+    dismissed_in_session: bool,
+) -> Result<UpdatePromptDecision> {
+    use UpdatePromptDecision::{BadgeOnly, ShowModal, Suppress};
+    let current = prompt_version(current)?;
+    let candidate = prompt_version(candidate)?;
+    if !candidate.cmp_precedence(&current).is_gt() {
+        return Ok(Suppress);
+    }
+    if trigger == UpdateCheckTrigger::Manual {
+        return Ok(ShowModal);
+    }
+    if is_skipped(&candidate, skipped) {
+        return Ok(Suppress);
+    }
+    Ok(if is_diag_busy || dismissed_in_session {
+        BadgeOnly
+    } else {
+        ShowModal
+    })
+}
+
 pub fn should_offer_update(current: &str, candidate: &str) -> bool {
     match (Version::parse(current), Version::parse(candidate)) {
         (Ok(installed), Ok(incoming)) => incoming.cmp_precedence(&installed).is_gt(),
@@ -104,14 +151,19 @@ pub(crate) fn authenticate(
     {
         return Err(Error::Url);
     }
-    if let Some(min) = &m.min_supported_from
-        && version(min)?
-            .cmp_precedence(&version(crate::VERSION)?)
-            .is_gt()
-    {
-        return Err(Error::Minimum);
+    if let Some(min) = &m.min_supported_from {
+        version(min)?;
     }
     Ok(Verified(m))
+}
+
+pub(crate) fn requires_manual_install(m: &UpdateManifest) -> Result<bool> {
+    let Some(min) = &m.min_supported_from else {
+        return Ok(false);
+    };
+    Ok(version(min)?
+        .cmp_precedence(&version(crate::VERSION)?)
+        .is_gt())
 }
 
 pub(crate) fn offer(current: &str, next: &str, allow_downgrade: bool) -> Result<bool> {
@@ -127,6 +179,71 @@ mod tests {
         let mut seed = zeroize::Zeroizing::new([0u8; 32]);
         getrandom::fill(&mut seed[..]).unwrap();
         SigningKey::from_bytes(&seed)
+    }
+
+    #[test]
+    fn prompt_decisions_respect_trigger_skip_and_session_across_versions() {
+        use UpdateCheckTrigger::{Manual, StartupAuto};
+        use UpdatePromptDecision::{BadgeOnly, ShowModal, Suppress};
+        for trigger in [StartupAuto, Manual] {
+            for busy in [false, true] {
+                for dismissed in [false, true] {
+                    for (candidate, skipped, newer, ignored) in [
+                        ("0.7.1", "", true, false),
+                        ("0.7.1", "0.7.1", true, true),
+                        ("0.7.1", "v0.7.1", true, true),
+                        ("0.7.1+new", "v0.7.1+old", true, true),
+                        ("v0.7.1", "0.7.1", true, true),
+                        ("0.7.2", "0.7.1", true, false),
+                        ("0.7.10", "0.7.2", true, false),
+                        ("0.7.1", "malformed", true, false),
+                        ("0.7.0", "", false, false),
+                        ("0.7.0+build", "", false, false),
+                        ("0.6.9", "0.6.9", false, true),
+                        ("0.7.0-rc.2", "", false, false),
+                    ] {
+                        let expected = if !newer || (ignored && trigger == StartupAuto) {
+                            Suppress
+                        } else if trigger == StartupAuto && (busy || dismissed) {
+                            BadgeOnly
+                        } else {
+                            ShowModal
+                        };
+                        assert_eq!(
+                            evaluate_update_prompt(
+                                "0.7.0", candidate, skipped, trigger, busy, dismissed
+                            )
+                            .unwrap(),
+                            expected,
+                            "{candidate} {skipped} {trigger:?} busy={busy} dismissed={dismissed}",
+                        );
+                    }
+                }
+            }
+        }
+        for candidate in ["0.7.1", "0.7.0"] {
+            assert_eq!(
+                evaluate_update_prompt("0.7.1", candidate, "", StartupAuto, false, false).unwrap(),
+                Suppress
+            );
+        }
+    }
+
+    #[test]
+    fn prompt_errors_on_invalid_versions_and_normalizes_only_one_tag_prefix() {
+        use UpdateCheckTrigger::{Manual, StartupAuto};
+        assert_eq!(normalize_update_version("v0.7.1").unwrap(), "0.7.1");
+        for bad in ["", "vv0.7.1", "0.7", "0.7.01", "untrusted", "0.7.2\n"] {
+            assert!(matches!(normalize_update_version(bad), Err(Error::Version)));
+            for trigger in [Manual, StartupAuto] {
+                for (current, candidate) in [(bad, "0.7.1"), ("0.7.1", bad)] {
+                    assert!(matches!(
+                        evaluate_update_prompt(current, candidate, "", trigger, false, false),
+                        Err(Error::Version)
+                    ));
+                }
+            }
+        }
     }
     #[test]
     fn signatures_are_over_original_bytes_and_support_all_wire_encodings() {

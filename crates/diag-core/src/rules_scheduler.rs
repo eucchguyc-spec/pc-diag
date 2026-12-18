@@ -1,6 +1,6 @@
 //! One scheduler per desktop controller. Short-lived CLI commands can consult
 //! the signed cache without starting a network worker.
-use crate::{AppConfig, DiagController, DiagEvent, PortablePaths, TaskHandle, preferences};
+use crate::{DiagController, DiagEvent, PortablePaths, TaskHandle, preferences};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use diag_model::{KnownErrorsIndex, KnownErrorsStatus, UpdateConfig, builtin_known_errors_index};
 use diag_updater::rules_updater::{self, RulesUpdateOutcome};
@@ -27,6 +27,27 @@ fn interval(minutes: u64, failures: u8) -> Duration {
         _ => minutes.max(30),
     };
     Duration::from_secs(mins.saturating_mul(60))
+}
+
+// Do not stringify arbitrary errors here. In particular, I/O failures may
+// contain file paths or URLs, and a server response is untrusted data.
+fn failure_code(error: &diag_updater::Error) -> String {
+    use diag_updater::Error;
+    if let Some(code) = error.network_code() {
+        return code.to_owned();
+    }
+    match error {
+        Error::Http(status) => return format!("UpdateHTTP {status}"),
+        Error::Signature => "UpdateSignatureInvalid",
+        Error::Hash => "UpdateAssetHashMismatch",
+        Error::Size => "UpdateAssetSizeMismatch",
+        Error::Manifest | Error::Rules(_) => "UpdateManifestInvalid",
+        Error::Version => "UpdateVersionInvalid",
+        Error::Url => "UpdateUrlNotAllowed",
+        Error::NoKey => "UpdatePublicKeyNotBound",
+        _ => "RulesCheckFailed",
+    }
+    .to_owned()
 }
 
 #[derive(Debug)]
@@ -79,6 +100,7 @@ impl Shared {
             status.db_version = db_version;
             status.entry_count = entry_count;
             status.source = source.to_owned();
+            status.last_error = None;
             if source == "cache" {
                 status.last_outcome = "cached".into();
             } else {
@@ -208,7 +230,8 @@ fn run(
             break;
         }
         lock(&shared.status).last_checked_at_utc = Some(SystemTime::now().into());
-        let failed = result.is_err();
+        let error = result.as_ref().err().map(failure_code);
+        let failed = error.is_some();
         let outcome = match result {
             Ok(RulesUpdateOutcome::Updated {
                 db,
@@ -231,7 +254,9 @@ fn run(
             Err(_) => Some("failed"),
         };
         if let Some(outcome) = outcome {
-            lock(&shared.status).last_outcome = outcome.into();
+            let mut status = lock(&shared.status);
+            status.last_outcome = outcome.into();
+            status.last_error = error;
         }
         failures = if failed {
             failures.saturating_add(1)
@@ -311,21 +336,8 @@ impl DiagController {
         if !self.config.update.rules_enabled {
             return Err(io::Error::other("RulesDisabled"));
         }
-        let _guard = lock(&preferences::SETTINGS_GUARD);
-        let invalid = || io::Error::new(io::ErrorKind::InvalidData, "RulesInvalidSettings");
-        let mut doc = preferences::read(&self.paths)?;
-        let current: AppConfig = doc.clone().try_into().map_err(|_| invalid())?;
-        current.validate()?;
-        doc.entry("update")
-            .or_insert_with(|| toml::Value::Table(Default::default()))
-            .as_table_mut()
-            .ok_or_else(invalid)?
-            .insert("rules_auto_update".into(), toml::Value::Boolean(enabled));
-        let text = toml::to_string_pretty(&doc).map_err(|_| invalid())?;
-        if text.len() as u64 > crate::config::CONFIG_LIMIT {
-            return Err(invalid());
-        }
-        self.paths.save_settings(&text)?;
+        let guard = preferences::writer();
+        preferences::save_update_field(&guard, &self.paths, "rules_auto_update", enabled)?;
         let r = self.rules();
         lock(&r.shared.status).auto_update_enabled = enabled;
         let _ = r.wake.try_send(());

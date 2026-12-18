@@ -2,7 +2,7 @@
 use super::*;
 use crate::{codes, jump, views::native};
 use eframe::egui::{
-    Align, CursorIcon, FontId, Layout, Rect, Response, ScrollArea, Sense, pos2,
+    Align, CursorIcon, FontId, Layout, Response, ScrollArea, Sense, pos2,
     text::{LayoutJob, TextWrapping},
     vec2,
 };
@@ -36,16 +36,12 @@ impl Columns {
             return r;
         }
         let p = ui.painter_at(rect);
-        if selected {
-            p.rect_filled(rect, 4, BLUE.gamma_multiply(0.14));
-            p.rect_filled(
-                Rect::from_min_size(rect.min, vec2(2., rect.height())),
-                1,
-                BLUE,
-            );
-        } else if header || r.hovered() || r.has_focus() {
-            p.rect_filled(rect, 4, HOVER);
-        }
+        theme::row(
+            ui,
+            rect,
+            !header && (r.hovered() || r.has_focus()),
+            selected,
+        );
         let row_h = if self.compact {
             rect.height() / 2.
         } else {
@@ -76,26 +72,25 @@ impl Columns {
                 MUTED
             } else {
                 match i {
-                    1 => {
-                        if text == "—" {
-                            MUTED
-                        } else {
-                            BLUE
-                        }
-                    }
-                    2 | 3 => color,
+                    0 | 2 => MUTED,
+                    1 if text == "—" => TEXT_MUTED,
                     _ => TEXT,
                 }
             };
-            let font = if header || i == 2 || i == 4 {
-                FontId::proportional(12.5)
+            let font = if header || i == 2 {
+                FontId::proportional(theme::SECTION_SIZE)
             } else {
-                FontId::monospace(12.5)
+                FontId::monospace(DATA_SIZE)
             };
+            let marker = !header && i == 2;
+            let indent = if marker { 18. } else { 6. };
+            if marker {
+                p.circle_filled(pos2(x + 9., y + row_h / 2.), 3., color);
+            }
             let mut job = LayoutJob::simple_singleline(text.into(), font, fg);
-            job.wrap = TextWrapping::truncate_at_width((w - 12.).max(1.));
+            job.wrap = TextWrapping::truncate_at_width((w - indent - 6.).max(1.));
             let g = p.layout_job(job);
-            p.galley(pos2(x + 6., y + (row_h - g.size().y) / 2.), g, fg);
+            p.galley(pos2(x + indent, y + (row_h - g.size().y) / 2.), g, fg);
             x += w;
         }
         r
@@ -246,7 +241,7 @@ impl Timeline {
                         }
                         r.on_hover_ui(|ui| {
                             ui.set_max_width(360.);
-                            ui.label(RichText::new(&e.source).color(tint(e)).monospace());
+                            source_label(ui, e);
                             theme::label(ui, &e.timestamp_utc.to_rfc3339());
                             ui.label(&e.summary);
                             if let Some(code) = &e.code
@@ -344,7 +339,7 @@ impl Timeline {
             ui.set_width((ui.available_width() - 8.).max(1.));
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             ui.spacing_mut().item_spacing.y = 5.;
-            ui.label(RichText::new(&e.source).color(tint(e)).monospace().strong());
+            source_label(ui, e);
             // Show both readings of the same instant when matching Event Viewer.
             // The selected time base stays first. Conversion failure yields UTC once.
             let clock = crate::clock::get(ui);
@@ -363,7 +358,7 @@ impl Timeline {
                     theme::label(ui, "±5");
                 });
             }
-            ui.label(&e.summary);
+            theme::mono(ui, &e.summary);
             ui.horizontal_wrapped(|ui| {
                 if let Some(code) = &e.code {
                     codes::event_badge(
@@ -383,7 +378,7 @@ impl Timeline {
                 codes::inline(ui, l, code, &e.details, e.channel.as_deref());
             }
             ui.separator();
-            ui.label(RichText::new(l.t("原始欄位", "Raw fields")).strong());
+            theme::section_label(ui, l.t("原始欄位", "Raw fields"));
             for (k, v) in [
                 ("ID", Some(e.id.as_str())),
                 ("Incident", e.incident_id.as_deref()),
@@ -405,7 +400,7 @@ impl Timeline {
                     theme::label(ui, k);
                 }
                 ui.add(
-                    egui::Label::new(RichText::new(v).monospace().size(12.5))
+                    egui::Label::new(RichText::new(v).monospace().size(DATA_SIZE))
                         .selectable(true)
                         .wrap(),
                 );

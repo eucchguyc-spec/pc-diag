@@ -8,9 +8,10 @@ pub(super) fn show(ui: &mut Ui, l: Lang, report: Option<&PlatformReport>, focus:
     };
     if let Some(readiness) = &p.valorant_readiness {
         crate::readiness::card(ui, l, readiness, false);
+        theme::group_gap(ui);
     }
     ui.columns(2, |cols| {
-        theme::card().show(&mut cols[0], |ui| {
+        theme::section().show(&mut cols[0], |ui| {
             ui.set_width(ui.available_width());
             section(ui, "BIOS");
             if let Some(bios) = &p.bios {
@@ -21,7 +22,7 @@ pub(super) fn show(ui: &mut Ui, l: Lang, report: Option<&PlatformReport>, focus:
                 empty(ui, l);
             }
         });
-        theme::card().show(&mut cols[1], |ui| {
+        theme::section().show(&mut cols[1], |ui| {
             ui.set_width(ui.available_width());
             section(ui, l.t("主機板", "Baseboard"));
             if let Some(board) = &p.baseboard {
@@ -34,7 +35,8 @@ pub(super) fn show(ui: &mut Ui, l: Lang, report: Option<&PlatformReport>, focus:
         });
     });
     let m = &p.memory;
-    let r = theme::card()
+    theme::group_gap(ui);
+    let r = theme::section()
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
@@ -104,8 +106,9 @@ pub(super) fn show(ui: &mut Ui, l: Lang, report: Option<&PlatformReport>, focus:
         })
         .response;
     target(ui, &r, focus.is_some_and(|t| m.tags.contains(&t)));
+    theme::group_gap(ui);
     let f = &p.flags;
-    theme::card().show(ui, |ui| {
+    theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         section(ui, l.t("平台功能", "Platform features"));
         ui.columns(2, |cols| {
@@ -137,7 +140,8 @@ pub(super) fn show(ui: &mut Ui, l: Lang, report: Option<&PlatformReport>, focus:
         }
     });
 
-    let r = theme::card()
+    theme::group_gap(ui);
+    let r = theme::section()
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
@@ -228,7 +232,8 @@ pub(super) fn show(ui: &mut Ui, l: Lang, report: Option<&PlatformReport>, focus:
         })
         .response;
     target(ui, &r, focus == Some(Tag::DeviceProblemCode));
-    let r = theme::card()
+    theme::group_gap(ui);
+    let r = theme::section()
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let churn = &p.usb_pnp_churn;

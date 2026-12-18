@@ -1,0 +1,147 @@
+use super::*;
+use diag_model::{DriveStorageReport, SelfTestRecord, SystemSnapshot, UpdateManifest};
+use std::fs;
+
+fn desktop(paths: &PortablePaths) -> Desktop {
+    let config = AppConfig::load(paths, false).unwrap();
+    let mut ui = Desktop::new(paths.clone(), config, false, UiPreferences::default(), None);
+    ui.state.actions.clear();
+    ui
+}
+fn offer() -> UpdateState {
+    UpdateState::UpdateAvailable {
+        manifest: UpdateManifest {
+            version: "999.0.1".into(),
+            ..Default::default()
+        },
+    }
+}
+fn deliver(ui: &mut Desktop) {
+    let busy = ui.prompt_busy();
+    ui.state
+        .updates
+        .accept_startup(offer(), busy, ui.controller.dismissed_in_session());
+}
+fn settle(ui: &mut Desktop) {
+    let start = Instant::now();
+    while ui.update_setting.is_some() {
+        ui.poll_update_preference();
+        assert!(start.elapsed() < Duration::from_secs(5));
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+#[test]
+fn every_job_and_hardware_self_test_get_only_a_badge_without_deferred_popup() {
+    let paths = PortablePaths::current().unwrap();
+    for job in [
+        Job::Snapshot,
+        Job::Scan,
+        Job::Benchmark,
+        Job::CpuDiag,
+        Job::Ram,
+        Job::Session,
+        Job::SelfTest,
+        Job::Load,
+        Job::Diff,
+        Job::Export,
+    ] {
+        let mut ui = desktop(&paths);
+        ui.state.job = Some(job);
+        deliver(&mut ui);
+        assert!(ui.state.updates.candidate().is_some() && !ui.state.updates.visible);
+        ui.state.job = None;
+        ui.poll_update();
+        assert!(!ui.state.updates.visible);
+    }
+    let mut ui = desktop(&paths);
+    let mut snapshot = SystemSnapshot::new(std::time::SystemTime::now().into(), 14, None);
+    snapshot.storage = Some(vec![DriveStorageReport {
+        self_test: Some(SelfTestRecord {
+            in_progress: true,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }]);
+    ui.state.snapshot = Some(Arc::new(snapshot));
+    deliver(&mut ui);
+    assert!(!ui.can_install() && !ui.state.updates.visible && ui.state.updates.offered().is_some());
+}
+#[test]
+fn startup_waits_for_a_complete_frame_and_cancels_without_stealing_focus() {
+    let mut config = AppConfig::default();
+    config.update.repo_owner = "!".into(); // This check must never need a live service.
+    let ctrl = DiagController::new(config, PortablePaths::current().unwrap());
+    let ctx = egui::Context::default();
+    let mut startup = Startup::new(true);
+    let _ = ctx.run(Default::default(), |ctx| {
+        assert!(startup.poll(ctx, &ctrl).is_none());
+        assert!(matches!(startup, Startup::AfterFirstFrame));
+    });
+    let _ = ctx.run(Default::default(), |ctx| {
+        assert!(startup.poll(ctx, &ctrl).is_none());
+    });
+    assert!(matches!(startup, Startup::Checking(_)));
+    startup.cancel();
+    let start = Instant::now();
+    while startup.pending() {
+        assert!(startup.poll(&ctx, &ctrl).is_none());
+        assert!(start.elapsed() < Duration::from_secs(2));
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        ctrl.start_startup_update_check_if_enabled()
+            .unwrap()
+            .is_none()
+    );
+}
+#[test]
+fn persistent_skip_reset_and_later_survive_desktop_recreation() {
+    let base = std::env::current_exe()
+        .unwrap()
+        .with_file_name(format!("ui-skip-{}", std::process::id()));
+    fs::create_dir_all(&base).unwrap();
+    let paths = PortablePaths::new(&base);
+    fs::write(
+        paths.config(),
+        "[update]\nrules_auto_update=false # independent\n",
+    )
+    .unwrap();
+    let mut ui = desktop(&paths);
+    deliver(&mut ui);
+    assert!(ui.state.updates.visible);
+    ui.request_update(Intent::Skip);
+    settle(&mut ui);
+    assert!(!ui.state.updates.visible && ui.state.updates.candidate().is_none());
+    drop(ui);
+    let mut ui = desktop(&paths);
+    deliver(&mut ui);
+    assert!(!ui.state.updates.visible && ui.state.updates.candidate().is_none());
+    // Simulate the successful result of a user-initiated check.
+    ui.state.updates.visible = true;
+    ui.state.updates.accept(offer());
+    ui.request_update(Intent::ResetSkip);
+    settle(&mut ui);
+    assert!(ui.state.updates.skipped_version.is_empty());
+    let before = fs::read(paths.config()).unwrap();
+    ui.request_update(Intent::Later);
+    assert!(ui.controller.dismissed_in_session());
+    assert!(ui.state.updates.candidate().is_some() && !ui.state.updates.visible);
+    drop(ui);
+    assert_eq!(before, fs::read(paths.config()).unwrap());
+    let mut ui = desktop(&paths);
+    deliver(&mut ui);
+    assert!(ui.state.updates.visible);
+    ui.request_update(Intent::SetStartup(false));
+    settle(&mut ui);
+    let mut next = desktop(&paths);
+    deliver(&mut next);
+    assert!(!next.state.updates.visible);
+    assert!(!next.state.rules.status.auto_update_enabled);
+    assert!(
+        fs::read_to_string(paths.config())
+            .unwrap()
+            .contains("# independent")
+    );
+    fs::remove_file(paths.config()).unwrap();
+    fs::remove_dir(base).unwrap();
+}

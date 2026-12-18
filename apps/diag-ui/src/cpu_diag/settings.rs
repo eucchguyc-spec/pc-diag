@@ -32,10 +32,11 @@ fn cores(ui: &mut Ui, map: &Map, c: &mut Config, l: Lang) {
             (Selection::AllECores, "E-Core", map.e_core_count != 0),
             (Selection::AllMixed, l.t("P + E 全選", "All P + E"), true),
         ] {
-            let res = ui.add_enabled(
-                available,
-                Button::selectable(c.core_selection == selection, text),
-            );
+            let res = ui
+                .add_enabled_ui(available, |ui| {
+                    theme::tab(ui, c.core_selection == selection, text)
+                })
+                .inner;
             if res.clicked() {
                 c.core_selection = selection;
                 c.selected_core_indices.clear();
@@ -53,9 +54,10 @@ fn cores(ui: &mut Ui, map: &Map, c: &mut Config, l: Lang) {
         } else {
             format!("{}  {n} / {}", l.t("已選", "Selected"), map.cores.len())
         };
-        ui.label(mono(caption, if n == 0 { AMBER } else { BLUE }));
+        ui.label(mono(caption, if n == 0 { AMBER } else { MUTED }));
     });
 
+    theme::divider(ui);
     let target = if ui.available_width() >= 920. { 12 } else { 8 };
     let row_size = if map.cores.len() <= target {
         map.cores.len().max(1)
@@ -70,23 +72,49 @@ fn cores(ui: &mut Ui, map: &Map, c: &mut Config, l: Lang) {
         .map(|core| core.core_index)
         .collect::<Vec<_>>();
     for row in map.cores.chunks(row_size) {
-        ui.horizontal(|ui|{
-            ui.spacing_mut().item_spacing.x=gap;
-            for core in row{
-                let id=core.core_index;
-                let enabled=selected.contains(&id);
-                let (r,response)=ui.allocate_exact_size(vec2(cell,28.),Sense::click());
-                if response.clicked(){toggle(c,map,id);}
-                let p=ui.painter();
-                let hue=if core.is_p_core{BLUE}else{crate::sensors::CYAN};
-                let active=enabled||response.hovered()||response.has_focus();
-                p.rect_filled(r,5.,if enabled{hue.gamma_multiply(0.15)}else{CONTROL});
-                p.rect_stroke(r,5.,(1.,if active{hue.gamma_multiply(0.64)}else{OUTLINE}),StrokeKind::Inside);
-                if enabled{theme::glyph(p,Rect::from_center_size(pos2(r.left()+11.,r.center().y),vec2(13.,13.)),theme::Glyph::Check,hue);}
-                let text=label(map,core);
-                p.text(r.center(),Align2::CENTER_CENTER,&text,FontId::monospace(13.),if active{hue}else{MUTED});
-                if core.is_favored{star(ui,pos2(r.right()-11.,r.center().y),6.);}
-                response.on_hover_text(format!("{text}   ·   {} #{id}   ·   APIC {}\nGroup {}   ·   LP {:?}\nEfficiency {}   ·   Scheduling {}",l.t("物理核心","Physical core"),apic(&core.apic_ids),core.group,core.logical_processor_ids,core.efficiency_class,core.scheduling_class));
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for core in row {
+                let id = core.core_index;
+                let enabled = selected.contains(&id);
+                let (r, response) = ui.allocate_exact_size(vec2(cell, 28.), Sense::click());
+                if response.clicked() {
+                    toggle(c, map, id);
+                }
+                let p = ui.painter();
+                let active = enabled || response.hovered() || response.has_focus();
+                if response.hovered() || response.has_focus() {
+                    p.rect_filled(r, theme::RADIUS_CONTROL, theme::BG_SUBTLE);
+                }
+                let offset = vec2((0.5 * cell - 8.).min(22.), 0.);
+                if enabled {
+                    theme::glyph(
+                        p,
+                        Rect::from_center_size(r.center() - offset, vec2(13., 13.)),
+                        theme::Glyph::Check,
+                        MUTED,
+                    );
+                }
+                let text = label(map, core);
+                p.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    &text,
+                    FontId::monospace(theme::DATA_SIZE),
+                    if active { TEXT } else { MUTED },
+                );
+                if core.is_favored {
+                    star(ui, r.center() + offset, 6.);
+                }
+                response.on_hover_text(format!(
+                    "{text}   ·   {} #{id}   ·   APIC {}\nGroup {}   ·   LP {:?}\nEfficiency {}   ·   Scheduling {}",
+                    l.t("物理核心", "Physical core"),
+                    apic(&core.apic_ids),
+                    core.group,
+                    core.logical_processor_ids,
+                    core.efficiency_class,
+                    core.scheduling_class,
+                ));
             }
         });
     }
@@ -116,7 +144,7 @@ fn profile(ui: &mut Ui, c: &mut Config, folded: &mut bool, previous: &mut Option
             (Preset::Deep, l.t("深度驗證 · 8 輪", "Deep · 8")),
             (Preset::Custom, l.t("自訂參數", "Custom")),
         ] {
-            if ui.selectable_label(c.preset == preset, text).clicked() {
+            if theme::tab(ui, c.preset == preset, text).clicked() {
                 choose(c, preset);
                 if preset == Preset::Custom {
                     *folded = false
@@ -133,7 +161,7 @@ fn profile(ui: &mut Ui, c: &mut Config, folded: &mut bool, previous: &mut Option
             *folded = !*folded;
         }
     });
-    ui.separator();
+    theme::divider(ui);
     ui.horizontal_wrapped(|ui| {
         theme::label(ui, l.t("輪次", "Loops"));
         ui.add_enabled_ui(c.loops.is_some(), |ui| {
@@ -157,12 +185,14 @@ fn profile(ui: &mut Ui, c: &mut Config, folded: &mut bool, previous: &mut Option
         }
         ui.add_space(8.);
         theme::label(ui, l.t("出錯策略", "On error"));
-        ui.selectable_value(
+        theme::tab_value(
+            ui,
             &mut c.failure_policy,
             FailurePolicy::StopOnFirstError,
             l.t("首錯即停", "Stop first"),
         );
-        ui.selectable_value(
+        theme::tab_value(
+            ui,
             &mut c.failure_policy,
             FailurePolicy::CompletePassAndMapCores,
             l.t("完成本輪並映射", "Map this pass"),
@@ -320,27 +350,25 @@ fn stage_table(ui: &mut Ui, c: &mut Config, map: &Map, l: Lang) {
         (smt, l.t("核心綁定", "Affinity")),
     ];
     let (head, _) = ui.allocate_exact_size(vec2(w, 26.), Sense::hover());
-    ui.painter().rect_filled(head, 4., theme::HOVER);
+    theme::row(ui, head, false, false);
     for (x, label) in columns {
         ui.painter().text(
             pos2(left + x, head.center().y),
             Align2::LEFT_CENTER,
             label,
-            FontId::proportional(12.5),
+            FontId::proportional(theme::SECTION_SIZE),
             MUTED,
         );
     }
-    ui.spacing_mut().item_spacing.y = 2.;
-    for (idx, s) in c.stages.iter_mut().enumerate() {
+    ui.spacing_mut().item_spacing.y = 0.;
+    for s in &mut c.stages {
         let sweep = s.kind == Kind::PerCoreBoostSweep;
         let before = s.clone();
         ui.push_id(("cpu.workload", s.kind), |ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(w, 32.), Sense::hover());
-            if idx % 2 == 1 {
-                ui.painter().rect_filled(r, 3., CONTROL);
-            }
+            let (r, _) = ui.allocate_exact_size(vec2(w, 28.), Sense::hover());
+            theme::row(ui,r,ui.rect_contains_pointer(r),false);
             let cell = |x: f32, width: f32| {
-                Rect::from_min_size(pos2(left + x, r.top() + 2.), vec2(width, 28.))
+                Rect::from_min_size(pos2(left + x, r.top() + 1.), vec2(width, theme::ROW_HEIGHT))
             };
             let text = stage_label(l, s.kind);
             let mut name = ui.new_child(
@@ -386,7 +414,7 @@ fn stage_table(ui: &mut Ui, c: &mut Config, map: &Map, l: Lang) {
                     pos2(left + smt, r.center().y),
                     Align2::LEFT_CENTER,
                     l.t("1T / 核", "1T / core"),
-                    FontId::proportional(13.),
+                    FontId::monospace(theme::DATA_SIZE),
                     MUTED,
                 );
             } else {
@@ -408,8 +436,8 @@ fn stage_table(ui: &mut Ui, c: &mut Config, map: &Map, l: Lang) {
                 pos2(left + actual, r.center().y),
                 Align2::LEFT_CENTER,
                 format!("{n}T"),
-                FontId::monospace(14.),
-                if n > 0 { BLUE } else { MUTED },
+                FontId::monospace(theme::DATA_SIZE),
+                if n > 0 { TEXT } else { TEXT_MUTED },
             );
         });
         if before != *s {
@@ -421,8 +449,8 @@ fn stage_table(ui: &mut Ui, c: &mut Config, map: &Map, l: Lang) {
         matches!(s.kind, Kind::JitTlsBurst | Kind::WindowsSetupSimulation) && s.runnable()
     }) {
         if first {
-            ui.add_space(4.);
-            ui.separator();
+            ui.spacing_mut().item_spacing.y = 5.;
+            ui.add_space(10.);
             first = false;
         }
         let before = s.clone();
@@ -448,7 +476,11 @@ pub(super) fn show(
             stage_table(ui, c, map, l);
         }
         if let Err(err) = c.validate() {
-            ui.colored_label(AMBER, err.to_string());
+            ui.horizontal_wrapped(|ui| {
+                let mark = ui.allocate_space(vec2(10., 18.)).1;
+                ui.painter().circle_filled(mark.center(), 3., AMBER);
+                ui.label(mono(err.to_string(), TEXT));
+            });
         }
     });
 }

@@ -2,7 +2,7 @@
 use super::{Action, Lang, State, fitted};
 use crate::{
     state::PickerPreview,
-    theme::{self, BLUE, MUTED, TEXT},
+    theme::{self, MUTED, TEXT},
 };
 use diag_model::CaptureWindowCandidate as Candidate;
 use eframe::egui::{
@@ -106,7 +106,7 @@ fn selected_label(ui: &Ui, rect: Rect, s: &State) -> String {
     let font = FontId::proportional(14.);
     let mut title_rect = rect;
     if !tail.is_empty() {
-        let mono = FontId::monospace(12.5);
+        let mono = FontId::monospace(theme::DATA_SIZE);
         let tail_width = p.layout_no_wrap(tail.clone(), mono.clone(), MUTED).size().x;
         let title_width = p.layout_no_wrap(title.clone(), font.clone(), TEXT).size().x;
         let start = (rect.left() + title_width + 8.)
@@ -118,7 +118,7 @@ fn selected_label(ui: &Ui, rect: Rect, s: &State) -> String {
             Align2::RIGHT_CENTER,
             &tail,
             mono,
-            if s.picker.is_some() { BLUE } else { MUTED },
+            if s.picker.is_some() { TEXT } else { MUTED },
         );
     }
     if title_rect.width() > 5. {

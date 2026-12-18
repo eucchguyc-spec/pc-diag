@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn startup_ignores_disabled_checks_without_consulting_network_or_cancellation() {
+    for (enabled, check_on_startup) in [(false, false), (false, true), (true, false)] {
+        let cfg = UpdateConfig {
+            enabled,
+            check_on_startup,
+            ..Default::default()
+        };
+        let result = check_cancellable(&cfg, Path::new("."), false, false, &|| {
+            panic!("a disabled check must not start")
+        });
+        assert!(matches!(result, Ok(UpdateState::Idle)));
+    }
+}
+
+#[test]
 fn skipped_version_is_manual_only() {
     let cfg = UpdateConfig {
         skipped_version: "888.0.0".into(),
@@ -73,6 +88,53 @@ fn ephemeral() -> SigningKey {
     let mut seed = zeroize::Zeroizing::new([0u8; 32]);
     getrandom::fill(&mut seed[..]).unwrap();
     SigningKey::from_bytes(&seed)
+}
+
+#[test]
+fn signed_minimum_only_allows_browser_offer_and_never_starts_install() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let key = ephemeral();
+    let (mut cfg, raw, _, _) = fixture(&key, false);
+    let mut doc: UpdateManifest = serde_json::from_slice(&raw).unwrap();
+    let auth = |doc: &UpdateManifest| {
+        let bytes = serde_json::to_vec(doc).unwrap();
+        let signature = key.sign(&bytes).to_bytes();
+        manifest::authenticate(&bytes, &signature, &key.verifying_key(), &cfg)
+    };
+    doc.min_supported_from = Some("not-semver".into());
+    assert!(matches!(auth(&doc), Err(Error::Version)));
+    doc.min_supported_from = Some(VERSION.into());
+    assert!(!manifest::requires_manual_install(&auth(&doc).unwrap().0).unwrap());
+    doc.min_supported_from = Some("777.0.0".into());
+    let signed = auth(&doc).unwrap();
+    for manual in [false, true] {
+        assert!(matches!(
+            decision(&cfg,root,signed.0.clone(),manual,false).unwrap(),
+            UpdateState::ReadOnlyLocation{manifest,reason}
+                if manifest==doc && reason=="UpdateRequiresManualInstall"
+        ));
+    }
+    cfg.skipped_version = "v888.0.0".into();
+    assert!(matches!(
+        decision(&cfg, root, signed.0.clone(), false, false).unwrap(),
+        UpdateState::Skipped { .. }
+    ));
+    assert!(matches!(
+        decision(&cfg, root, signed.0.clone(), true, false).unwrap(),
+        UpdateState::ReadOnlyLocation { .. }
+    ));
+    assert!(matches!(
+        commit_release(
+            root,
+            &signed,
+            |_| panic!("no download"),
+            || false,
+            |_| panic!("no service changes")
+        ),
+        Err(Error::Minimum)
+    ));
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
 }
 
 #[test]

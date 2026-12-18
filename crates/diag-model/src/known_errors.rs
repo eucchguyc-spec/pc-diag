@@ -77,6 +77,9 @@ pub struct KnownErrorsStatus {
     pub last_checked_at_utc: Option<DateTime<Utc>>,
     pub last_updated_at_utc: Option<DateTime<Utc>>,
     pub last_outcome: String,
+    /// Public error code only. Never include paths, URLs or response text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
 }
 
 pub const BUILTIN_KNOWN_ERRORS_JSON: &str = include_str!("../../../rules/known-errors.json");

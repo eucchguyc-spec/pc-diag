@@ -3,8 +3,9 @@
 use crate::{
     Error, Result, keys,
     manifest::{self, Verified},
+    network::{self, Client, Purpose},
 };
-use diag_model::{UpdateConfig, UpdateManifest, UpdateState};
+use diag_model::{UpdateCheckTrigger, UpdateConfig, UpdateManifest, UpdateState};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
@@ -12,18 +13,7 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-use ureq::{Agent, Body, http::Response};
-
-pub(crate) fn client() -> Agent {
-    Agent::config_builder()
-        .https_only(true)
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .proxy(None)
-        .timeout_connect(Some(Duration::from_secs(3)))
-        .build()
-        .into()
-}
+use ureq::{Body, http::Response};
 
 fn allowed_redirect(next: &str, cfg: &UpdateConfig) -> bool {
     if next.len() > 16384
@@ -44,81 +34,99 @@ fn allowed_redirect(next: &str, cfg: &UpdateConfig) -> bool {
     .any(|host| next.starts_with(&format!("https://{host}/")))
 }
 
-fn request(
-    agent: &Agent,
+fn request<T>(
+    client: &mut Client<'_>,
     cfg: &UpdateConfig,
     url: &str,
-    deadline: Instant,
-    retry: &mut bool,
-) -> Result<Response<Body>> {
+    target: &'static str,
+    mut read: impl FnMut(Response<Body>, u8) -> Result<T>,
+) -> Result<T> {
+    enum Hop<T> {
+        Redirect(String),
+        Done(T),
+    }
     let mut current = url.to_owned();
     for _ in 0..7 {
-        let budget = deadline
-            .checked_duration_since(Instant::now())
-            .filter(|d| !d.is_zero())
-            .ok_or(Error::Network)?;
-        let response = agent
-            .get(&current)
-            .header("User-Agent", concat!("pc-diag/", env!("CARGO_PKG_VERSION")))
-            .config()
-            .timeout_global(Some(budget))
-            .build()
-            .call()
-            .map_err(|_| Error::Network)?;
-        match response.status().as_u16() {
-            200 => return Ok(response),
-            301 | 302 | 303 | 307 | 308 => {
-                let next = response
-                    .headers()
-                    .get("location")
-                    .and_then(|s| s.to_str().ok())
-                    .ok_or(Error::Url)?;
-                if !allowed_redirect(next, cfg) {
-                    return Err(Error::Url);
+        let hop = client.get(&current, target, None, |response, attempt| {
+            match response.status().as_u16() {
+                200 => read(response, attempt).map(Hop::Done),
+                301 | 302 | 303 | 307 | 308 => {
+                    let next = response
+                        .headers()
+                        .get("location")
+                        .and_then(|s| s.to_str().ok())
+                        .ok_or(Error::Url)?;
+                    if !allowed_redirect(next, cfg) {
+                        return Err(Error::Url);
+                    }
+                    Ok(Hop::Redirect(next.to_owned()))
                 }
-                current = next.to_owned();
+                code => Err(Error::Http(code)),
             }
-            502..=504 if *retry => {
-                *retry = false;
-            }
-            n => return Err(Error::Http(n)),
+        })?;
+        match hop {
+            Hop::Redirect(next) => current = next,
+            Hop::Done(value) => return Ok(value),
         }
     }
     Err(Error::Url)
 }
 
-fn small(mut response: Response<Body>, limit: u64) -> Result<Vec<u8>> {
-    let mut data = Vec::new();
-    response
-        .body_mut()
-        .as_reader()
-        .take(limit + 1)
-        .read_to_end(&mut data)
-        .map_err(|_| Error::Network)?;
-    if data.len() as u64 > limit {
-        return Err(Error::Manifest);
-    }
-    Ok(data)
+fn small(
+    client: &mut Client<'_>,
+    cfg: &UpdateConfig,
+    url: &str,
+    limit: u64,
+    target: &'static str,
+) -> Result<Vec<u8>> {
+    request(client, cfg, url, target, |mut response, attempt| {
+        let mut data = Vec::new();
+        response
+            .body_mut()
+            .as_reader()
+            .take(limit + 1)
+            .read_to_end(&mut data)
+            .map_err(|e| network::body_error(e, target, attempt))?;
+        if data.len() as u64 > limit {
+            return Err(Error::Manifest);
+        }
+        Ok(data)
+    })
 }
 
-pub(crate) fn fetch_latest_manifest(cfg: &UpdateConfig) -> Result<Verified> {
+pub(crate) fn fetch_latest_manifest(
+    cfg: &UpdateConfig,
+    trigger: UpdateCheckTrigger,
+    stop: &dyn Fn() -> bool,
+) -> Result<Verified> {
     if !cfg.enabled {
         return Err(Error::Disabled);
     }
     let key = keys::public_key()?;
-    let root = manifest::releases_url(cfg)?;
-    let url = format!("{root}/latest/download/manifest.json");
-    let agent = client();
-    let deadline = Instant::now() + Duration::from_secs(6);
-    let mut retry = true;
+    let url = format!(
+        "{}/latest/download/manifest.json",
+        manifest::releases_url(cfg)?
+    );
+    let purpose = match trigger {
+        UpdateCheckTrigger::StartupAuto => Purpose::StartupMetadata,
+        UpdateCheckTrigger::Manual => Purpose::Metadata,
+    };
+    let mut client = Client::new(stop, purpose);
     let raw = small(
-        request(&agent, cfg, &url, deadline, &mut retry)?,
+        &mut client,
+        cfg,
+        &url,
         crate::MANIFEST_LIMIT,
+        "release-manifest",
     )?;
     let sig = small(
-        request(&agent, cfg, &format!("{url}.sig"), deadline, &mut retry)?,
+        &mut client,
+        cfg,
+        &format!("{url}.sig"),
         512,
+        "release-signature",
     )?;
+    network::active(stop)?;
     manifest::authenticate(&raw, &sig, &key, cfg)
 }
 
@@ -130,8 +138,14 @@ pub(crate) fn download_and_verify_asset(
 ) -> Result<File> {
     let m = &signed.0;
     manifest::validate_download_url(&m.download_url, cfg)?;
-    let deadline = Instant::now() + Duration::from_secs(120);
-    let mut response = request(&client(), cfg, &m.download_url, deadline, &mut false)?;
+    let mut archive = Client::new(&|| false, Purpose::Archive);
+    let mut response = request(
+        &mut archive,
+        cfg,
+        &m.download_url,
+        "release-zip",
+        |resp, _| Ok(resp),
+    )?;
     if let Some(value) = response.headers().get("content-length")
         && value.to_str().ok().and_then(|s| s.parse::<u64>().ok()) != Some(m.size_bytes)
     {
@@ -167,7 +181,9 @@ pub(crate) fn stream_asset(
         let mut buffer = vec![0; 64 * 1024];
         let mut last = Instant::now();
         loop {
-            let n = reader.read(&mut buffer).map_err(|_| Error::Network)?;
+            let n = reader
+                .read(&mut buffer)
+                .map_err(|e| network::body_error(e, "release-zip", 1))?;
             if n == 0 {
                 break;
             }

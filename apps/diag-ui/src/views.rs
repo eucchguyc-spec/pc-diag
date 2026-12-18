@@ -54,23 +54,24 @@ impl Views {
                                 .tagged(data.captured_at_utc, "%Y-%m-%d  %H:%M:%S"),
                         )
                         .monospace()
-                        .size(13.)
+                        .size(theme::DATA_SIZE)
                         .color(MUTED),
                     );
                     ui.label(
                         RichText::new(l.t("快照時間", "Captured"))
-                            .size(13.)
+                            .size(theme::DATA_SIZE)
                             .color(MUTED),
                     );
                 });
             }
         });
-        ui.add_space(8.);
+        ui.add_space(12.);
         if s.page == Page::Platform {
             sensors::panel(ui, s);
+            theme::group_gap(ui);
         }
         let Some(snapshot) = s.snapshot.clone() else {
-            theme::card().show(ui, |ui| {
+            theme::section().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
                     ui.add_space(42.);
@@ -146,7 +147,7 @@ fn color(severity: Severity) -> Color32 {
 }
 
 fn section(ui: &mut Ui, name: &str) {
-    ui.label(RichText::new(name).size(16.).color(TEXT).strong());
+    theme::section_label(ui, name);
 }
 
 fn empty(ui: &mut Ui, l: Lang) {
@@ -222,10 +223,10 @@ fn warnings(ui: &mut Ui, l: Lang, items: &[String]) {
                 l.t("資料來源警告", "Source warnings"),
                 items.len()
             ))
-            .color(AMBER),
+            .color(MUTED),
             |ui| {
                 for msg in items {
-                    ui.monospace(msg);
+                    theme::notice(ui, AMBER, msg);
                 }
             },
         );
@@ -292,23 +293,8 @@ pub(crate) fn line<const N: usize>(
         return response;
     }
     let painter = ui.painter();
-    let highlighted = link && (response.hovered() || response.has_focus());
-    let fill = match kind {
-        Row::Header => Some(HOVER),
-        Row::Selected => Some(BLUE.gamma_multiply(0.14)),
-        _ if highlighted => Some(HOVER),
-        _ => None,
-    };
-    if let Some(fill) = fill {
-        painter.rect_filled(rect, 5, fill);
-    }
-    if kind == Row::Selected {
-        painter.rect_filled(
-            Rect::from_min_size(rect.left_top(), vec2(2., height)),
-            1,
-            BLUE,
-        );
-    }
+    let highlighted = kind != Row::Header && (response.hovered() || response.has_focus());
+    theme::row(ui, rect, highlighted, kind == Row::Selected);
     if link {
         response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
@@ -323,11 +309,13 @@ pub(crate) fn line<const N: usize>(
             continue;
         }
         let font = match kind {
-            Row::Header => FontId::proportional(12.5),
-            _ if cell.mono => FontId::monospace(13.0),
-            _ => FontId::proportional(14.0),
+            Row::Header => FontId::proportional(theme::SECTION_SIZE),
+            _ if cell.mono => FontId::monospace(theme::DATA_SIZE),
+            _ => FontId::proportional(13.),
         };
-        let color = if kind == Row::Header || cell.text == NA {
+        let color = if cell.text == NA {
+            theme::TEXT_MUTED
+        } else if kind == Row::Header || cell.color == GREEN {
             MUTED
         } else {
             cell.color
@@ -360,7 +348,7 @@ fn pair(ui: &mut Ui, label: &str, val: impl Into<String>) {
         ui,
         [40., 60.],
         [Cell::new(label).tint(MUTED), Cell::number(val)],
-        23.,
+        24.,
         Row::Data,
     );
 }
@@ -384,11 +372,7 @@ fn category(l: Lang, c: IncidentCategory) -> &'static str {
 fn target(ui: &mut Ui, r: &Response, matched: bool) {
     if matched {
         r.scroll_to_me(Some(Align::Center));
-        ui.painter().rect_stroke(
-            r.rect,
-            10,
-            Stroke::new(1.0_f32, BLUE),
-            egui::StrokeKind::Inside,
-        );
+        ui.painter()
+            .vline(r.rect.left() - 4., r.rect.y_range(), (2., theme::ACCENT));
     }
 }

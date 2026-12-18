@@ -45,7 +45,7 @@ fn banner(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang) {
                         p.loop_index,
                         passes(r.config.loops)
                     ),
-                    BLUE,
+                    MUTED,
                 );
                 title(ui, workload(l, p.workload));
                 let detail = if p.active_cores.is_empty() {
@@ -109,7 +109,7 @@ fn banner(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang) {
                 egui::ProgressBar::new(fraction)
                     .desired_width(ui.available_width())
                     .desired_height(4.)
-                    .fill(BLUE),
+                    .fill(theme::DATA_SERIES),
             );
         } else {
             theme::label(ui,l.t("結果僅反映本次負載。異常核心編號按工作綁定或 WHEA APIC ID 標記。","Evidence for this run only. Core attribution follows worker affinity or WHEA APIC ID."));
@@ -118,35 +118,18 @@ fn banner(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang) {
 }
 
 fn panel(ui: &mut Ui, c: &CoreDegradationResult, map: &Map, active: bool, l: Lang, width: f32) {
-    let (r, response) = ui.allocate_exact_size(vec2(width, 90.), Sense::hover());
+    let (r, response) = ui.allocate_exact_size(vec2(width, 84.), Sense::hover());
     let painter = ui.painter_at(r);
     let (state, tint) = match c.verdict {
         Verdict::Fail => ("FAIL", RED),
-        _ if active => (l.t("運算中", "RUN"), BLUE),
-        Verdict::Pass => ("PASS", GREEN),
-        Verdict::Skipped => (l.t("略過", "SKIP"), MUTED),
-        Verdict::Untested => (l.t("未測", "IDLE"), MUTED),
+        _ if active => (l.t("運算中", "RUN"), TEXT),
+        Verdict::Pass => ("PASS", MUTED),
+        Verdict::Skipped => (l.t("略過", "SKIP"), TEXT_MUTED),
+        Verdict::Untested => (l.t("未測", "IDLE"), TEXT_MUTED),
     };
     let failed = c.verdict == Verdict::Fail;
     let emphasis = active || failed;
-    painter.rect_filled(
-        r,
-        7.,
-        if emphasis {
-            tint.gamma_multiply(0.105)
-        } else {
-            CARD
-        },
-    );
-    painter.rect_stroke(
-        r,
-        7.,
-        (
-            if emphasis { 1.5 } else { 1. },
-            if emphasis { tint } else { BORDER },
-        ),
-        StrokeKind::Inside,
-    );
+    theme::row(ui, r, response.hovered(), false);
     let text = |y: f32, left: bool, size: f32, txt: &str, color: Color32| {
         painter.text(
             pos2(
@@ -172,30 +155,26 @@ fn panel(ui: &mut Ui, c: &CoreDegradationResult, map: &Map, active: bool, l: Lan
         .iter()
         .find(|v| v.core_index == c.core_index)
         .map_or_else(|| format!("#{}", c.core_index), |v| label(map, v));
-    let drawn = text(
-        15.,
-        true,
-        15.,
-        &id,
-        if c.is_p_core {
-            BLUE
-        } else {
-            crate::sensors::CYAN
-        },
-    );
+    let drawn = text(14., true, 13., &id, TEXT);
     if c.is_favored {
         star(ui, drawn.right_center() + vec2(10., 0.), 6.);
     }
-    let mark = text(15., false, 12., state, tint);
-    painter.circle_filled(mark.left_center() - vec2(8., 0.), 3., tint);
+    let mark = text(14., false, theme::DATA_SIZE, state, tint);
+    if emphasis {
+        painter.circle_filled(
+            mark.left_center() - vec2(8., 0.),
+            3.,
+            if failed { RED } else { theme::DATA_SERIES },
+        );
+    }
     let freq = c
         .peak_freq_mhz
         .map_or("— MHz".into(), |n| format!("{n:.0} MHz"));
     let perf = c.peak_perf_pct.map_or("— %".into(), |n| format!("{n:.1}%"));
     text(
-        37.,
+        35.,
         true,
-        14.,
+        theme::DATA_SIZE,
         &freq,
         if c.peak_freq_mhz.is_some() {
             TEXT
@@ -204,26 +183,26 @@ fn panel(ui: &mut Ui, c: &CoreDegradationResult, map: &Map, active: bool, l: Lan
         },
     );
     text(
-        37.,
+        35.,
         false,
-        12.,
+        theme::DATA_SIZE,
         &perf,
         if c.thermal_throttled { AMBER } else { MUTED },
     );
     let errors = c.checksum_errors.saturating_add(c.exceptions_caught);
     let ids = apic(&c.apic_ids);
-    text(57., true, 11.5, &format!("APIC {ids}"), MUTED);
+    text(54., true, theme::DATA_SIZE, &format!("APIC {ids}"), MUTED);
     text(
-        57.,
+        54.,
         false,
-        11.5,
+        theme::DATA_SIZE,
         &format!("CRC {}", c.checksum_errors),
         if c.checksum_errors > 0 { RED } else { MUTED },
     );
     text(
-        75.,
+        72.,
         true,
-        11.5,
+        theme::DATA_SIZE,
         &format!("WHEA {}/{}", c.whea_19_count, c.whea_18_count),
         if c.whea_19_count > 0 || c.whea_18_count > 0 {
             RED
@@ -232,9 +211,9 @@ fn panel(ui: &mut Ui, c: &CoreDegradationResult, map: &Map, active: bool, l: Lan
         },
     );
     text(
-        75.,
+        72.,
         false,
-        11.5,
+        theme::DATA_SIZE,
         &format!("EXC {}", c.exceptions_caught),
         if c.exceptions_caught > 0 { RED } else { MUTED },
     );
@@ -271,20 +250,25 @@ fn anomaly(ui: &mut Ui, e: &DegradationAnomaly, l: Lang) {
         e.apic_id.map_or("—".into(), |n| n.to_string())
     );
     let text = format!(
-        "{elapsed} · {} {} · {} · {source}",
+        "{} {} · {} · {source}",
         l.t("輪次", "Pass"),
         e.loop_index,
         workload(l, e.workload)
     );
     ui.horizontal(|ui| {
+        ui.label(mono(format!("{elapsed} ·"), TEXT_MUTED));
         ui.label(mono(text, TEXT));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             crate::jump::event(ui, l, e.channel.as_deref(), e.event_record_id);
         });
     });
     let details = format!("{}   ·   {}", e.kind, e.detail);
-    ui.add(egui::Label::new(mono(&details, RED)).truncate())
-        .on_hover_text(details);
+    ui.horizontal(|ui| {
+        let mark = ui.allocate_space(vec2(10., 18.)).1;
+        ui.painter().circle_filled(mark.center(), 3., RED);
+        ui.add(egui::Label::new(mono(&details, MUTED)).truncate())
+            .on_hover_text(details);
+    });
 }
 
 pub(super) fn show(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang) {
@@ -295,29 +279,53 @@ pub(super) fn show(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang
                 title(ui, l.t("異常明細", "Anomalies"));
                 theme::badge(ui, &r.anomalies.len().to_string(), RED);
             });
+            theme::divider(ui);
+            ui.spacing_mut().item_spacing.y = 0.;
             egui::ScrollArea::vertical()
                 .id_salt("cpu.faults")
                 .max_height(138.)
                 .show_rows(ui, 54., r.anomalies.len(), |ui, range| {
                     for i in range {
                         ui.push_id(i, |ui| {
+                            let row = Rect::from_min_size(
+                                ui.cursor().min,
+                                vec2(ui.available_width(), 54.),
+                            );
+                            theme::row(ui, row, ui.rect_contains_pointer(row), false);
+                            ui.set_min_height(54.);
                             anomaly(ui, &r.anomalies[r.anomalies.len() - 1 - i], l)
                         });
                     }
                 });
         });
     }
-    ui.horizontal_wrapped(|ui|{
-        title(ui,l.t("核心體質矩陣","Core results"));
-        let passed=r.core_results.iter().filter(|c|c.verdict==Verdict::Pass).count();
-        let failed=r.core_results.iter().filter(|c|c.verdict==Verdict::Fail).count();
-        ui.label(mono(format!("{passed} PASS"),GREEN));
-        ui.label(mono(format!("{failed} FAIL"),if failed==0{MUTED}else{RED}));
+    ui.spacing_mut().item_spacing.y = 5.;
+    ui.horizontal_wrapped(|ui| {
+        title(ui, l.t("核心體質矩陣", "Core results"));
+        let passed = r
+            .core_results
+            .iter()
+            .filter(|c| c.verdict == Verdict::Pass)
+            .count();
+        let failed = r
+            .core_results
+            .iter()
+            .filter(|c| c.verdict == Verdict::Fail)
+            .count();
+        ui.label(mono(format!("{passed} PASS"), MUTED));
+        ui.label(mono(
+            format!("{failed} FAIL"),
+            if failed == 0 { TEXT_MUTED } else { RED },
+        ));
         ui.add_space(8.);
-        theme::label(ui,l.t("峰值頻率及效能   ·   CRC 錯位   ·   WHEA 19/18   ·   EXC 例外","Peak clock and performance   ·   CRC mismatch   ·   WHEA 19/18   ·   EXC exception"));
+        theme::label(ui, l.t(
+            "峰值頻率及效能   ·   CRC 錯位   ·   WHEA 19/18   ·   EXC 例外",
+            "Peak clock and performance   ·   CRC mismatch   ·   WHEA 19/18   ·   EXC exception",
+        ));
     });
-    let gap = 7.;
-    ui.spacing_mut().item_spacing = vec2(gap, gap);
+    let gap = 14.;
+    ui.spacing_mut().item_spacing.x = gap;
+    theme::divider(ui);
     let width = ui.available_width();
     let cols = (((width + gap) / 172.).floor() as usize).clamp(1, 10);
     let cell = (width + gap) / cols as f32 - gap;

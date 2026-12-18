@@ -12,6 +12,7 @@ use crate::{
 };
 use eframe::egui::{self, Color32, RichText, Ui};
 use std::fmt::Display;
+use theme::divider;
 
 #[derive(Default)]
 pub struct Charts {
@@ -44,24 +45,24 @@ fn milliseconds(v: Option<f64>) -> String {
 }
 
 fn subheading(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).strong().size(16.).color(theme::TEXT));
+    theme::section_label(ui, text);
 }
 
 fn stat(ui: &mut Ui, label: &str, value: &str, color: Color32) {
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 3.;
-        ui.add(egui::Label::new(RichText::new(label).size(12.5).color(theme::MUTED)).truncate());
+        ui.spacing_mut().item_spacing.y = 4.;
         ui.add(
-            egui::Label::new(RichText::new(value).monospace().size(16.).color(color)).truncate(),
+            egui::Label::new(
+                RichText::new(label)
+                    .size(theme::SECTION_SIZE)
+                    .color(theme::TEXT_SECONDARY),
+            )
+            .truncate(),
+        );
+        ui.add(
+            egui::Label::new(RichText::new(value).monospace().size(24.).color(color)).truncate(),
         );
     });
-}
-
-fn divider(ui: &mut Ui) {
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.), egui::Sense::hover());
-    ui.painter()
-        .hline(rect.x_range(), rect.center().y, (1., theme::BORDER));
 }
 
 fn fitted(p: &egui::Painter, rect: egui::Rect, text: &str, font: egui::FontId, color: Color32) {

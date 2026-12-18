@@ -24,7 +24,7 @@ impl Diff {
         ui.add_enabled_ui(!s.busy(), |ui| {
             ui.columns(2, |cols| {
                 for (i, col) in cols.iter_mut().enumerate() {
-                    theme::card().show(col, |ui| {
+                    theme::section().show(col, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             theme::badge(
@@ -101,9 +101,9 @@ impl Diff {
             self.selected = None;
             self.module = None;
         }
-        ui.add_space(7.);
+        theme::group_gap(ui);
         let Some(d) = &s.diff else {
-            theme::card().show(ui, |ui| {
+            theme::section().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.vertical_centered(|ui| {
                     ui.add_space(35.);
@@ -252,7 +252,8 @@ fn changes(
         *module = None;
     }
     if d.old_summary.is_some() != d.new_summary.is_some() {
-        ui.colored_label(
+        theme::notice(
+            ui,
             AMBER,
             l.t(
                 "其中一份快照缺少事件資料，已略過事故次數及新增事件比較。",
@@ -339,7 +340,8 @@ fn changes(
         }
         None
     };
-    theme::card().show(ui, |ui| {
+    theme::group_gap(ui);
+    theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             section(ui, l.t("變更記錄", "Changes"));
@@ -371,7 +373,7 @@ fn changes(
             .id_salt(("changes", *module))
             .max_height(355.)
             .auto_shrink([false, true])
-            .show_rows(ui, 31., total, |ui, range| {
+            .show_rows(ui, 26., total, |ui, range| {
                 for i in range {
                     let Some(c) = at(i) else {
                         continue;
@@ -389,7 +391,7 @@ fn changes(
                             Cell::number(c.old.as_deref().unwrap_or(NA)).tint(old_col),
                             Cell::number(c.new.as_deref().unwrap_or(NA)).tint(new_col),
                         ],
-                        31.,
+                        26.,
                         if active { Row::Selected } else { Row::Link },
                     )
                     .clicked()
@@ -400,7 +402,8 @@ fn changes(
             });
     });
     if let Some(c) = selected.and_then(at) {
-        theme::card().show(ui, |ui| {
+        theme::group_gap(ui);
+        theme::section().show(ui, |ui| {
             ui.set_width(ui.available_width());
             section(ui, &format!("{}    ·    {}", c.target, c.field));
             ui.columns(2, |cols| {

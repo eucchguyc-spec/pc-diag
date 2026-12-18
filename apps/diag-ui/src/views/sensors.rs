@@ -1,6 +1,5 @@
 //! Live telemetry. Channel identity comes from the board decoder only.
 use super::*;
-use crate::sensors::CYAN;
 use diag_model::{KernelSensorSnapshot, TempReading};
 
 fn number(value: Option<f32>, unit: &str) -> String {
@@ -49,17 +48,21 @@ pub(super) fn summary(ui: &mut Ui, s: &State) {
     ui.separator();
     ui.columns(4, |cols| {
         for ((ui, label), value) in cols.iter_mut().zip(labels).zip(values) {
-            ui.spacing_mut().item_spacing.y = 2.;
+            ui.spacing_mut().item_spacing.y = 4.;
             theme::label(ui, label);
-            let color = if value == "N/A" { MUTED } else { CYAN };
-            ui.label(RichText::new(value).monospace().size(17.).color(color));
+            let color = if value == "N/A" {
+                theme::TEXT_MUTED
+            } else {
+                TEXT
+            };
+            ui.label(RichText::new(value).monospace().size(24.).color(color));
         }
     });
 }
 
 pub(super) fn panel(ui: &mut Ui, s: &mut State) {
     let l = s.lang;
-    theme::card().show(ui, |ui| {
+    theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         if !s.sensors.status.is_active() || s.sensors.pending.is_some() {
             let (caption, color) = s.sensors.label(l);
@@ -106,12 +109,7 @@ pub(super) fn panel(ui: &mut Ui, s: &mut State) {
             period(s.sensors.interval_ms)
         );
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("KERNEL SENSORS & COOLING")
-                    .size(15.)
-                    .strong()
-                    .color(TEXT),
-            );
+            theme::section_label(ui, "KERNEL SENSORS & COOLING");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.checkbox(&mut s.sensors.live, poll).changed() && s.monitor.started {
                     s.actions.push(Action::SensorPeriod(
@@ -131,7 +129,7 @@ pub(super) fn panel(ui: &mut Ui, s: &mut State) {
                 .on_hover_text(&subtitle);
             });
         });
-        ui.separator();
+        theme::divider(ui);
         let Some(p) = s.sensors.reading() else {
             theme::label(ui, l.t("等待讀數", "Awaiting sample"));
             return;
@@ -158,12 +156,16 @@ fn header(ui: &mut Ui, label: &str, unit: &str) {
     );
 }
 fn metric(ui: &mut Ui, label: &str, value: String, color: Color32) -> Response {
-    let color = if value == "N/A" { MUTED } else { color };
+    let color = if value == "N/A" {
+        theme::TEXT_MUTED
+    } else {
+        color
+    };
     line(
         ui,
         [55., 45.],
         [Cell::new(label), Cell::number(value).tint(color)],
-        23.,
+        24.,
         Row::Data,
     )
 }
@@ -175,12 +177,7 @@ fn cpu(ui: &mut Ui, p: &KernelSensorSnapshot, l: Lang) {
         (l.t("封裝功耗", "Package power"), p.cpu_package_power_w, "W"),
         ("Vcore", p.cpu_vcore_v, "V"),
     ] {
-        metric(
-            ui,
-            label,
-            number(value, unit),
-            if unit == "°C" { CYAN } else { TEXT },
-        );
+        metric(ui, label, number(value, unit), TEXT);
     }
     if !p.cpu_core_temps.is_empty() {
         ui.collapsing(
@@ -204,15 +201,14 @@ fn fans(ui: &mut Ui, p: &KernelSensorSnapshot, l: Lang) {
         return;
     }
     for fan in &p.fans {
-        let response = metric(ui, &fan.label, fan.rpm.to_string(), GREEN);
+        let response = metric(ui, &fan.label, fan.rpm.to_string(), TEXT);
         let r = response.rect;
         let left = r.left() + 7.;
         let right = r.right() - 7.;
         let y = r.bottom() - 0.5;
         let end = left + (right - left) * fan.rpm as f32 / peak as f32;
         ui.painter().hline(left..=right, y, (2., theme::OUTLINE));
-        ui.painter()
-            .hline(left..=end, y, (2., GREEN.gamma_multiply(0.75)));
+        ui.painter().hline(left..=end, y, (1., theme::DATA_SERIES));
         response.on_hover_text(format!("{}   /   {peak} RPM", fan.rpm));
     }
 }
@@ -221,7 +217,7 @@ fn temperatures(ui: &mut Ui, items: &[TempReading], fallback: &str) {
         metric(ui, fallback, "N/A".into(), MUTED);
     }
     for t in items {
-        metric(ui, &t.label, number(Some(t.celsius), "°C"), CYAN);
+        metric(ui, &t.label, number(Some(t.celsius), "°C"), TEXT);
     }
 }
 fn board(ui: &mut Ui, p: &KernelSensorSnapshot, l: Lang) {

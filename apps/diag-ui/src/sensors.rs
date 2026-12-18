@@ -7,7 +7,7 @@ use diag_model::{KernelSensorSnapshot, PawnioStatus, SystemSnapshot};
 use eframe::egui::Color32;
 use std::sync::Arc;
 
-pub const CYAN: Color32 = Color32::from_rgb(96, 210, 235);
+pub const CYAN: Color32 = theme::TEXT_SECONDARY;
 
 pub struct Panel {
     pub status: PawnioStatus,

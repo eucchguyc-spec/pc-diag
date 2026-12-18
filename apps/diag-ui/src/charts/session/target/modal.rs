@@ -1,6 +1,6 @@
 use super::*;
 use cards::GAP;
-use egui::{Align, Color32, Context, Key, Layout};
+use egui::{Align, Context, Key, Layout};
 
 fn navigate(index: usize, count: usize, columns: usize, key: Key, shift: bool) -> usize {
     if count == 0 {
@@ -86,7 +86,7 @@ fn toolbar(ui: &mut Ui, s: &mut State, search: &mut String) -> (bool, bool) {
         } else {
             l.t(" 個視窗", " windows")
         };
-        theme::badge(ui, &format!("{count}{suffix}"), BLUE);
+        theme::mono(ui, &format!("{count}{suffix}"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             close = ui
                 .add_sized([86., 32.], Button::new(l.t("關閉  Esc", "Close  Esc")))
@@ -131,9 +131,12 @@ fn grid(ui: &mut Ui, s: &mut State, indices: &[usize], cols: usize, body: f32) -
     let l = s.lang;
     let width = (ui.available_width() - 11. - (cols - 1) as f32 * GAP) / cols as f32;
     let height = if s.show_background {
-        32.
+        theme::ROW_HEIGHT
     } else {
-        (width - 8.) * 9. / 16. + 56.
+        // At minimum height leave both captions visible. The thumbnail
+        // renderer fits the original aspect ratio within the shorter slot.
+        let natural = (width - 8.) * 9. / 16. + cards::CAPTION_SPACE;
+        natural.min(((body - GAP) * 0.5).max(132.))
     };
     // Reserve the same height while typing or reloading. A compact list
     // should not leave an empty third row below the cards.
@@ -168,7 +171,7 @@ fn grid(ui: &mut Ui, s: &mut State, indices: &[usize], cols: usize, body: f32) -
         return None;
     }
     let n = indices.len().div_ceil(cols);
-    let gap = if s.show_background { 4. } else { GAP };
+    let gap = if s.show_background { 0. } else { GAP };
     let stride = height + gap;
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = gap;
@@ -191,11 +194,20 @@ fn grid(ui: &mut Ui, s: &mut State, indices: &[usize], cols: usize, body: f32) -
                         let process = &s.processes[i];
                         let text =
                             RichText::new(format!("{}  ·  PID {}", process.name, process.pid))
-                                .monospace();
+                                .monospace()
+                                .size(theme::DATA_SIZE);
+                        theme::row(
+                            ui,
+                            line,
+                            ui.rect_contains_pointer(line),
+                            index == s.gallery.focus,
+                        );
                         if ui
                             .put(
                                 line,
-                                Button::selectable(index == s.gallery.focus, text).truncate(),
+                                Button::selectable(index == s.gallery.focus, text)
+                                    .frame(false)
+                                    .truncate(),
                             )
                             .clicked()
                         {
@@ -251,14 +263,10 @@ pub(super) fn show(ctx: &Context, s: &mut State, search: &mut String) {
     }
     let l = s.lang;
     let mut close = false;
-    let frame = egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(18, 21, 28, 251))
-        .stroke((1., Color32::from_rgb(63, 74, 91)))
-        .corner_radius(14.)
-        .inner_margin(17.);
+    let frame = theme::modal_frame().inner_margin(17.);
     let modal = egui::Modal::new(egui::Id::new("fps-window-picker"))
         .frame(frame)
-        .backdrop_color(Color32::from_black_alpha(158))
+        .backdrop_color(theme::MODAL_SCRIM)
         .show(ctx, |ui| {
             ui.set_width(w);
             ui.spacing_mut().item_spacing.y = 12.;

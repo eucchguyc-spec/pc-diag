@@ -37,7 +37,7 @@ fn line(
 ) -> egui::Response {
     let width = ui.available_width();
     let (r, response) = ui.allocate_exact_size(
-        vec2(width, 21.),
+        vec2(width, 24.),
         if grade.is_some() {
             Sense::click()
         } else {
@@ -46,27 +46,17 @@ fn line(
     );
     let p = ui.painter_at(r);
     let y = r.center().y;
+    theme::row(
+        ui,
+        r,
+        grade.is_some() && (response.hovered() || response.has_focus()),
+        selected,
+    );
     if let Some(g) = grade {
-        if selected || response.hovered() || response.has_focus() {
-            p.rect_filled(
-                r,
-                3.,
-                if selected {
-                    BLUE.gamma_multiply(0.16)
-                } else {
-                    HOVER
-                },
-            );
-        }
-        let chip = Rect::from_center_size(pos2(r.left() + 8., y), vec2(10., 10.));
-        p.rect_filled(chip, 2., color(g));
+        let mark = pos2(r.left() + 8., y);
+        p.circle_filled(mark, 3., color(g));
         if selected || matches!(g, SkippedUnallocated | Unscanned) {
-            p.rect_stroke(
-                chip,
-                2.,
-                (1., if selected { TEXT } else { BORDER }),
-                egui::StrokeKind::Outside,
-            );
+            p.circle_stroke(mark, 4., (1., if selected { TEXT } else { MUTED }));
         }
         response.widget_info(|| {
             egui::WidgetInfo::selected(
@@ -85,19 +75,20 @@ fn line(
         &p,
         title,
         label,
-        FontId::proportional(11.5),
-        if selected {
-            BLUE
-        } else if grade.is_some() {
-            TEXT
-        } else {
-            MUTED
-        },
+        FontId::proportional(12.),
+        if selected { TEXT } else { MUTED },
     );
-    let mono = FontId::monospace(11.5);
+    let mono = FontId::monospace(theme::DATA_SIZE);
+    let count_color = if count == "0" {
+        theme::TEXT_MUTED
+    } else if grade.is_some() {
+        TEXT
+    } else {
+        MUTED
+    };
     for (x, text, c) in [
         (0.55, range, MUTED),
-        (0.76, count, if grade.is_some() { TEXT } else { MUTED }),
+        (0.76, count, count_color),
         (0.99, percent, MUTED),
     ] {
         p.text(
@@ -120,7 +111,7 @@ pub(super) fn show(
     height: f32,
 ) {
     let start = ui.cursor().top();
-    ui.spacing_mut().item_spacing.y = 2.;
+    ui.spacing_mut().item_spacing.y = 1.;
     let limits = thresholds(map.media_kind);
     line(
         ui,
@@ -167,8 +158,7 @@ pub(super) fn show(
             map.cells.len()
         ));
     }
-    ui.add_space(4.);
-    ui.separator();
+    theme::group_gap(ui);
     let total = index.abnormal_count();
     ui.horizontal(|ui| {
         subheading(ui, l.t("異常區塊", "Abnormal cells"));
@@ -177,7 +167,12 @@ pub(super) fn show(
         } else {
             total.to_string()
         };
-        theme::mono(ui, &count);
+        ui.label(
+            egui::RichText::new(count)
+                .monospace()
+                .size(theme::DATA_SIZE)
+                .color(if total == 0 { theme::TEXT_MUTED } else { AMBER }),
+        );
     });
     if total == 0 {
         theme::label(ui, l.t("未發現異常區塊", "No abnormal cells"));
@@ -194,24 +189,18 @@ pub(super) fn show(
                 let (r, response) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 24.), Sense::click());
                 let p = ui.painter_at(r);
-                if response.hovered() || response.has_focus() {
-                    p.rect_filled(r, 3., HOVER);
-                }
-                p.rect_filled(
-                    Rect::from_min_size(r.min + vec2(3., 5.), vec2(3., 14.)),
-                    2.,
-                    color(c.grade),
-                );
+                theme::row(ui, r, response.hovered() || response.has_focus(), false);
+                p.circle_filled(pos2(r.left() + 4., r.center().y), 3., color(c.grade));
                 let offset = grid::gb(map, c.first_lba);
                 let duration = milliseconds(c.max_read_ms);
                 let data = format!("#{i} · {offset:.2} GB · {duration}");
                 let body = Rect::from_min_max(r.min + vec2(11., 0.), r.max - vec2(18., 0.));
-                fitted(&p, body, &data, FontId::monospace(11.5), TEXT);
+                fitted(&p, body, &data, FontId::monospace(theme::DATA_SIZE), TEXT);
                 let mid = pos2(r.right() - 10., r.center().y);
                 if c.reverified {
                     let corner = mid + vec2(-1., 3.);
-                    p.line_segment([mid - vec2(4., 0.), corner], (1.5, BLUE));
-                    p.line_segment([corner, mid + vec2(5., -3.)], (1.5, BLUE));
+                    p.line_segment([mid - vec2(4., 0.), corner], (1.5, MUTED));
+                    p.line_segment([corner, mid + vec2(5., -3.)], (1.5, MUTED));
                 } else {
                     p.hline(mid.x - 3. ..=mid.x + 3., mid.y, (1., MUTED));
                 }

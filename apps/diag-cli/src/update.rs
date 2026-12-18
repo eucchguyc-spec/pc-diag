@@ -71,7 +71,13 @@ fn status(out: &mut dyn Write, format: Output, state: &UpdateState) -> Result<()
                 m.download_url
             )?;
             if let UpdateState::ReadOnlyLocation { reason, .. } = state {
-                writeln!(out, "ReadOnlyLocation  {reason}")?;
+                if reason == "UpdateRequiresManualInstall"
+                    && let Some(min) = &m.min_supported_from
+                {
+                    writeln!(out, "{reason}  min_supported_from={min}")?;
+                } else {
+                    writeln!(out, "ReadOnlyLocation  {reason}")?;
+                }
             }
         }
         UpdateState::UpToDate { checked_at_utc } => {
@@ -201,6 +207,22 @@ pub(super) fn run(action: Action, base: &Path, out: &mut dyn Write) -> Result<()
 mod tests {
     use super::super::Cli;
     use clap::Parser;
+    #[test]
+    fn manual_install_reason_is_distinct_from_a_read_only_folder() {
+        let state = diag_model::UpdateState::ReadOnlyLocation {
+            manifest: diag_model::UpdateManifest {
+                min_supported_from: Some("7.0.0".into()),
+                ..Default::default()
+            },
+            reason: "UpdateRequiresManualInstall".into(),
+        };
+        let mut bytes = Vec::new();
+        super::status(&mut bytes, super::Output::Table, &state).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.contains("UpdateRequiresManualInstall  min_supported_from=7.0.0"));
+        assert!(!text.contains("ReadOnlyLocation"));
+    }
+
     #[test]
     fn signing_selects_one_source_and_downgrade_is_apply_only() {
         for (input, ok) in [

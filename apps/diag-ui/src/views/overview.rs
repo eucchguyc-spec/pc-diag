@@ -177,7 +177,9 @@ impl Overview {
         let columns = if ui.available_width() >= 700. { 4 } else { 2 };
         for group in metrics.chunks(columns) {
             ui.columns(columns, |cols| {
-                for (ui, (page, title, count, note, partial)) in cols.iter_mut().zip(group) {
+                for (i, (ui, (page, title, count, note, partial))) in
+                    cols.iter_mut().zip(group).enumerate()
+                {
                     let status = if flags.iter().any(|&(p, _, c)| p == *page && c == RED)
                         || (*page == Page::Storage
                             && storage.is_some_and(|v| v.iter().any(|d| drive_color(d) == RED)))
@@ -207,8 +209,9 @@ impl Overview {
                     } else {
                         *count
                     };
-                    let response = theme::card()
-                        .inner_margin(if compact { 10 } else { 14 })
+                    let background = ui.painter().add(egui::Shape::Noop);
+                    let response = theme::section()
+                        .inner_margin(egui::Margin::symmetric(if compact { 7 } else { 12 }, 5))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.spacing_mut().item_spacing = vec2(5., 4.);
@@ -216,14 +219,16 @@ impl Overview {
                                 theme::icon(ui, *page, MUTED);
                                 ui.label(
                                     RichText::new(*title)
-                                        .size(if compact { 13. } else { 14.5 })
-                                        .color(TEXT)
+                                        .size(theme::SECTION_SIZE)
+                                        .color(MUTED)
                                         .strong(),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     let (r, _) =
                                         ui.allocate_exact_size(vec2(9., 9.), Sense::hover());
-                                    ui.painter().circle_filled(r.center(), 4., status);
+                                    if status == RED || status == AMBER {
+                                        ui.painter().circle_filled(r.center(), 3., status);
+                                    }
                                 });
                             });
                             ui.add_space(2.);
@@ -231,7 +236,7 @@ impl Overview {
                                 ui.label(
                                     RichText::new(value(displayed, ""))
                                         .monospace()
-                                        .size(30.)
+                                        .size(if compact { 24. } else { 28. })
                                         .color(if displayed.is_none() { MUTED } else { TEXT }),
                                 );
                                 if displayed.is_some() {
@@ -250,7 +255,7 @@ impl Overview {
                                         note
                                     })
                                     .monospace()
-                                    .size(12.5)
+                                    .size(theme::DATA_SIZE)
                                     .color(MUTED),
                                 )
                                 .truncate(),
@@ -260,12 +265,18 @@ impl Overview {
                         .response
                         .interact(Sense::click())
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if i > 0 {
+                        let r = response.rect;
+                        ui.painter().vline(
+                            r.left() - 3.5,
+                            r.top() + 5. ..=r.bottom() - 5.,
+                            (1., theme::BORDER_HAIRLINE),
+                        );
+                    }
                     if response.hovered() || response.has_focus() {
-                        ui.painter().rect_stroke(
-                            response.rect,
-                            10,
-                            Stroke::new(1.0_f32, BLUE),
-                            egui::StrokeKind::Inside,
+                        ui.painter().set(
+                            background,
+                            egui::Shape::rect_filled(response.rect, 0., HOVER),
                         );
                     }
                     if response.clicked() {
@@ -277,6 +288,7 @@ impl Overview {
                 }
             });
         }
+        theme::divider(ui);
         shortcuts::show(ui, s, snapshot, &self.cpu);
         if !flags.is_empty() {
             ui.horizontal_wrapped(|ui| {
@@ -304,51 +316,65 @@ impl Overview {
                 }
             });
         }
+        theme::group_gap(ui);
         ui.columns(2, |cols| {
-            theme::card().show(&mut cols[0], |ui| {
-                ui.set_width(ui.available_width());
-                ui.set_min_height(232.);
-                heading(ui, s, Page::Gpu, l.t("顯示拓撲", "Display topology"));
-                if let Some(g) = gpu {
-                    let card = g
-                        .displays
-                        .iter()
-                        .find(|d| d.is_primary)
-                        .and_then(|d| {
-                            g.adapters.iter().find(|a| {
-                                a.luid == d.adapter_luid || a.alias_luids.contains(&d.adapter_luid)
+            theme::section()
+                .inner_margin(egui::Margin {
+                    right: 8,
+                    ..Default::default()
+                })
+                .show(&mut cols[0], |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height(200.);
+                    heading(ui, s, Page::Gpu, l.t("顯示拓撲", "Display topology"));
+                    if let Some(g) = gpu {
+                        let card = g
+                            .displays
+                            .iter()
+                            .find(|d| d.is_primary)
+                            .and_then(|d| {
+                                g.adapters.iter().find(|a| {
+                                    a.luid == d.adapter_luid
+                                        || a.alias_luids.contains(&d.adapter_luid)
+                                })
                             })
-                        })
-                        .or_else(|| g.adapters.first());
-                    if let Some(a) = card {
-                        gpu_caption(ui, a);
+                            .or_else(|| g.adapters.first());
+                        if let Some(a) = card {
+                            gpu_caption(ui, a);
+                        }
+                        screens(ui, s, &g.displays);
+                    } else {
+                        empty(ui, l);
                     }
-                    screens(ui, s, &g.displays);
-                } else {
-                    empty(ui, l);
-                }
-            });
-            theme::card().show(&mut cols[1], |ui| {
-                ui.set_width(ui.available_width());
-                ui.set_min_height(232.);
-                heading(ui, s, Page::Storage, l.t("磁碟健康", "Drive health"));
-                if let Some(list) = storage.filter(|d| !d.is_empty()) {
-                    for &idx in &self.top_drives {
-                        drive(ui, s, &list[idx]);
+                });
+            theme::section()
+                .inner_margin(egui::Margin {
+                    left: 8,
+                    ..Default::default()
+                })
+                .show(&mut cols[1], |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height(200.);
+                    heading(ui, s, Page::Storage, l.t("磁碟健康", "Drive health"));
+                    if let Some(list) = storage.filter(|d| !d.is_empty()) {
+                        for &idx in &self.top_drives {
+                            drive(ui, s, &list[idx]);
+                        }
+                        if list.len() > 3 {
+                            theme::mono(ui, &format!("+{}", list.len() - 3));
+                        }
+                    } else {
+                        empty(ui, l);
                     }
-                    if list.len() > 3 {
-                        theme::mono(ui, &format!("+{}", list.len() - 3));
-                    }
-                } else {
-                    empty(ui, l);
-                }
-            });
+                });
         });
         if platform.is_some() || s.sensors.status.is_active() {
+            theme::group_gap(ui);
             if let Some(readiness) = platform.and_then(|p| p.valorant_readiness.as_ref()) {
                 crate::readiness::card(ui, l, readiness, true);
+                theme::group_gap(ui);
             }
-            theme::card().show(ui, |ui| {
+            theme::section().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     theme::icon(ui, Page::Platform, MUTED);
@@ -392,7 +418,8 @@ impl Overview {
                 }
             });
         }
-        theme::card().show(ui, |ui| {
+        theme::group_gap(ui);
+        theme::section().show(ui, |ui| {
             ui.set_width(ui.available_width());
             heading(ui, s, Page::Events, l.t("最近事故", "Recent incidents"));
             if let Some(r) = events {
@@ -434,6 +461,7 @@ fn heading(ui: &mut Ui, s: &mut State, page: Page, label: &str) {
             }
         });
     });
+    theme::divider(ui);
 }
 
 fn gpu_caption(ui: &mut Ui, g: &GpuAdapterReport) {
@@ -471,16 +499,24 @@ fn screens(ui: &mut Ui, s: &mut State, outputs: &[DisplayOutputReport]) {
                 vec2(h * aspect, h),
             );
             let pen = col.painter();
-            let stroke = if d.is_primary { BLUE } else { MUTED };
+            let stroke = if d.is_primary {
+                TEXT
+            } else {
+                theme::TEXT_MUTED
+            };
             pen.rect_filled(
                 panel,
-                4,
-                stroke.gamma_multiply(if d.is_primary { 0.14 } else { 0.07 }),
+                1,
+                if d.is_primary {
+                    theme::BG_ACTIVE
+                } else {
+                    theme::BG_SURFACE
+                },
             );
             pen.rect_stroke(
                 panel,
-                4,
-                Stroke::new(1.4_f32, stroke),
+                1,
+                Stroke::new(1_f32, stroke),
                 egui::StrokeKind::Inside,
             );
             let base = panel.center_bottom();
@@ -490,7 +526,7 @@ fn screens(ui: &mut Ui, s: &mut State, outputs: &[DisplayOutputReport]) {
                 Stroke::new(1.6_f32, stroke),
             );
             if d.is_primary {
-                pen.circle_filled(panel.center(), 3., BLUE);
+                pen.circle_filled(panel.center(), 3., TEXT);
             }
             let res = res
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -603,14 +639,23 @@ fn drive(ui: &mut Ui, s: &mut State, d: &DriveStorageReport) {
             .size(12.)
             .color(MUTED),
         );
-        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.), Sense::hover());
-        ui.painter().rect_filled(bar, 2, BORDER);
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 3.), Sense::hover());
+        ui.painter().rect_filled(bar, 0, BORDER);
         if let Some(h) = health {
             let fill = Rect::from_min_size(
                 bar.min,
                 vec2(bar.width() * f32::from(h.min(100)) / 100., bar.height()),
             );
-            ui.painter().rect_filled(fill, 2, drive_color(d));
+            let ink = drive_color(d);
+            ui.painter().rect_filled(
+                fill,
+                0,
+                if ink == GREEN {
+                    theme::DATA_SERIES
+                } else {
+                    ink
+                },
+            );
         }
     });
 }

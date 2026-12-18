@@ -1,8 +1,6 @@
 use super::*;
 use egui::{Painter, ScrollArea};
 
-const HEAD: Color32 = Color32::from_rgb(27, 31, 39);
-const STRIPE: Color32 = Color32::from_rgb(21, 24, 29);
 const GUTTER: f32 = 10.;
 
 pub(super) fn text(p: &Painter, rect: Rect, s: &str, size: f32, color: Color32, mono: bool) {
@@ -30,13 +28,13 @@ fn pair(p: &Painter, r: Rect, primary: &str, secondary: &str, c: Color32, mono: 
     } else {
         r.height() * 0.21
     };
-    let size = if mono { 12.5 } else { 13.5 };
+    let size = if mono { theme::DATA_SIZE } else { 13. };
     text(p, r.translate(vec2(0., -offset)), primary, size, c, mono);
     text(
         p,
         r.translate(vec2(0., offset)),
         secondary,
-        12.,
+        theme::DATA_SIZE,
         MUTED,
         true,
     );
@@ -115,7 +113,7 @@ fn signature(d: &Device, l: Lang) -> &'static str {
 
 fn inventory(ui: &mut Ui, area: Rect, p: &mut Panel, r: &Report, l: Lang, reset: bool) {
     let w = area.width() - GUTTER;
-    let header = Rect::from_min_size(area.min, vec2(area.width(), 29.));
+    let header = Rect::from_min_size(area.min, vec2(area.width(), 27.));
     let compact = w < 915.;
     let columns = [
         0.,
@@ -129,15 +127,10 @@ fn inventory(ui: &mut Ui, area: Rect, p: &mut Panel, r: &Report, l: Lang, reset:
     ];
     let box_for = |row, i: usize| slot(row, columns[i], columns[i + 1]);
     let paint = ui.painter_at(area);
-    paint.rect_filled(area, 7., CARD);
-    paint.rect_filled(
-        header,
-        egui::CornerRadius {
-            nw: 7,
-            ne: 7,
-            ..Default::default()
-        },
-        HEAD,
+    paint.hline(
+        header.x_range(),
+        header.bottom() - 0.5,
+        (1., BORDER_HAIRLINE),
     );
     let headers = [
         l.t("狀態", "Status"),
@@ -149,7 +142,14 @@ fn inventory(ui: &mut Ui, area: Rect, p: &mut Panel, r: &Report, l: Lang, reset:
         l.t("操作", "Action"),
     ];
     for (i, label) in headers.into_iter().enumerate() {
-        text(&paint, box_for(header, i), label, 12.5, MUTED, false);
+        text(
+            &paint,
+            box_for(header, i),
+            label,
+            theme::SECTION_SIZE,
+            MUTED,
+            false,
+        );
     }
     let mut body = area;
     body.min.y += header.height();
@@ -163,7 +163,7 @@ fn inventory(ui: &mut Ui, area: Rect, p: &mut Panel, r: &Report, l: Lang, reset:
         );
         return;
     }
-    let height = if compact { 43. } else { 48. };
+    let height = if compact { 44. } else { 48. };
     ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
         ui.spacing_mut().item_spacing.y = 0.;
         let mut scroll = ScrollArea::vertical()
@@ -188,22 +188,19 @@ fn inventory(ui: &mut Ui, area: Rect, p: &mut Panel, r: &Report, l: Lang, reset:
                 );
                 let paint = ui.painter_at(row);
                 let active = p.focus.as_deref() == Some(&d.instance_id);
-                paint.rect_filled(
-                    row,
-                    0.,
-                    if active || response.hovered() {
-                        HOVER
-                    } else if index % 2 == 1 {
-                        STRIPE
-                    } else {
-                        CARD
-                    },
-                );
+                theme::row(ui, row, response.hovered() || response.has_focus(), active);
                 let (status, tint) = status(d, l);
                 let mut first = box_for(row, 0);
-                paint.circle_filled(pos2(first.left() + 4., first.center().y), 3.2, tint);
+                paint.circle_filled(pos2(first.left() + 4., first.center().y), 3., tint);
                 first.min.x += 14.;
-                text(&paint, first, &status, 12.5, tint, false);
+                text(
+                    &paint,
+                    first,
+                    &status,
+                    theme::DATA_SIZE,
+                    if tint == GREEN { MUTED } else { tint },
+                    true,
+                );
                 let state = usb_state(d, l);
                 pair(
                     &paint,
@@ -213,14 +210,7 @@ fn inventory(ui: &mut Ui, area: Rect, p: &mut Panel, r: &Report, l: Lang, reset:
                     TEXT,
                     false,
                 );
-                pair(
-                    &paint,
-                    box_for(row, 2),
-                    &d.class_name,
-                    &state,
-                    if d.usb_error() { AMBER } else { TEXT },
-                    false,
-                );
+                pair(&paint, box_for(row, 2), &d.class_name, &state, TEXT, false);
                 let file = d
                     .driver_file()
                     .or(d.driver_service.as_deref())
@@ -327,19 +317,10 @@ fn umdf_tooltip(ui: &mut Ui, l: Lang, b: &UmdfBootEvidence) {
 
 fn timeline(ui: &mut Ui, area: Rect, p: &Panel, r: &Report, l: Lang, reset: bool) {
     let paint = ui.painter_at(area);
-    paint.rect_filled(area, 7., CARD);
     let mut body = area;
-    body.min.y += 29.;
+    body.min.y += 27.;
     let head = Rect::from_min_max(area.min, pos2(area.right(), body.top()));
-    paint.rect_filled(
-        head,
-        egui::CornerRadius {
-            nw: 7,
-            ne: 7,
-            ..Default::default()
-        },
-        HEAD,
-    );
+    paint.hline(head.x_range(), head.bottom() - 0.5, (1., BORDER_HAIRLINE));
     let w = area.width() - GUTTER;
     text(
         &paint,
@@ -350,14 +331,14 @@ fn timeline(ui: &mut Ui, area: Rect, p: &Panel, r: &Report, l: Lang, reset: bool
             p.events.len()
         ),
         13.,
-        TEXT,
+        MUTED,
         false,
     );
     text(
         &paint,
         slot(head, w - 108., w),
         &format!("{} · {}", l.t("7 天", "7 days"), crate::clock::zone(ui, l)),
-        12.,
+        theme::DATA_SIZE,
         MUTED,
         false,
     );
@@ -379,20 +360,19 @@ fn timeline(ui: &mut Ui, area: Rect, p: &Panel, r: &Report, l: Lang, reset: bool
         if reset {
             scroll = scroll.vertical_scroll_offset(0.);
         }
-        scroll.show_rows(ui, 35., p.events.len(), |ui, visible| {
+        let height = body.height().clamp(40., 48.);
+        scroll.show_rows(ui, height, p.events.len(), |ui, visible| {
             for index in visible {
                 let event = &r.recent_usb_events[p.events[index]];
-                let (_, row) = ui.allocate_space(vec2(ui.available_width(), 35.));
+                let (_, row) = ui.allocate_space(vec2(ui.available_width(), height));
                 let paint = ui.painter_at(row);
-                if index % 2 == 1 {
-                    paint.rect_filled(row, 0., STRIPE);
-                }
+                theme::row(ui, row, ui.rect_contains_pointer(row), false);
                 let timing = umdf_context(event);
                 let color =
                     if event.kind == "UsbDisconnectStorm" || event.kind == "UsbDescriptorFailed" {
                         RED
                     } else if likely_boot_timing(event) {
-                        BLUE
+                        MUTED
                     } else {
                         AMBER
                     };
@@ -402,8 +382,23 @@ fn timeline(ui: &mut Ui, area: Rect, p: &Panel, r: &Report, l: Lang, reset: bool
                 } else {
                     format!("ID {}", event.event_id)
                 };
-                text(&paint, slot(row, 0., 135.), &time, 12.5, MUTED, true);
-                text(&paint, slot(row, 135., 196.), &code, 12.5, color, true);
+                paint.circle_filled(pos2(row.left() + 8., row.center().y), 3., color);
+                text(
+                    &paint,
+                    slot(row, 10., 135.),
+                    &time,
+                    theme::DATA_SIZE,
+                    MUTED,
+                    true,
+                );
+                text(
+                    &paint,
+                    slot(row, 135., 196.),
+                    &code,
+                    theme::DATA_SIZE,
+                    TEXT,
+                    true,
+                );
                 let end = (w * 0.41).max(377.);
                 let label = event_title(event, l);
                 let title = if event.occurrences > 1 {
@@ -413,7 +408,7 @@ fn timeline(ui: &mut Ui, area: Rect, p: &Panel, r: &Report, l: Lang, reset: bool
                 };
                 let record =
                     event_record(event).map_or_else(String::new, |(ch, n)| format!("#{n} · {ch}"));
-                pair(&paint, slot(row, 196., end), &title, &record, color, false);
+                pair(&paint, slot(row, 196., end), &title, &record, TEXT, false);
                 let id = event.device_instance_id.as_deref().unwrap_or_default();
                 let name = event
                     .device_name
@@ -429,7 +424,7 @@ fn timeline(ui: &mut Ui, area: Rect, p: &Panel, r: &Report, l: Lang, reset: bool
                         &paint,
                         field,
                         if id.is_empty() { "—" } else { id },
-                        12.5,
+                        theme::DATA_SIZE,
                         TEXT,
                         true,
                     );
@@ -488,7 +483,7 @@ pub(super) fn show(ui: &mut Ui, p: &mut Panel, r: &Report, l: Lang) {
         let h = (area.height() * 0.36).clamp(67., 210.);
         let mut bottom = area;
         bottom.min.y = area.bottom() - h;
-        list.max.y = bottom.top() - 8.;
+        list.max.y = bottom.top() - if area.height() < 240. { 8. } else { 20. };
         timeline(ui, bottom, p, r, l, reset);
     }
     inventory(ui, list, p, r, l, reset);

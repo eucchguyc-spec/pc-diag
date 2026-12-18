@@ -51,6 +51,8 @@ mod devices;
 mod update;
 #[cfg(windows)]
 pub use devices::collect_devices_drivers;
+#[cfg(windows)]
+pub use update::SkipOutcome;
 /// Debug renderer input, kept separate from the real monitoring paths.
 #[cfg(windows)]
 #[doc(hidden)]

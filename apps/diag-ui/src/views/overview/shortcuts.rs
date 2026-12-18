@@ -245,10 +245,7 @@ pub(super) fn show(ui: &mut Ui, s: &mut State, snapshot: &SystemSnapshot, cpu: &
             device_color,
         ),
     ];
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 68.), Sense::hover());
-    ui.painter().rect_filled(r, 9., theme::CARD);
-    ui.painter()
-        .rect_stroke(r, 9., (1., BORDER), egui::StrokeKind::Inside);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.), Sense::hover());
     let mut clicked = None;
     let cols = [0., 0.44, 0.69, 1.0];
     for (i, (page, label, value, tint)) in items.into_iter().enumerate() {
@@ -269,14 +266,7 @@ pub(super) fn show(ui: &mut Ui, s: &mut State, snapshot: &SystemSnapshot, cpu: &
         let p = ui.painter();
         let hot = response.hovered() || response.has_focus();
         if hot {
-            p.rect_filled(slot.shrink(3.), 6., HOVER);
-        }
-        if i != 0 {
-            p.vline(
-                slot.left(),
-                slot.top() + 12. ..=slot.bottom() - 12.,
-                (1., BORDER),
-            );
+            p.rect_filled(slot.shrink(2.), theme::RADIUS_CONTROL, HOVER);
         }
         let icon = Rect::from_center_size(slot.left_center() + vec2(22., 0.), vec2(20., 20.));
         theme::glyph(
@@ -305,7 +295,10 @@ pub(super) fn show(ui: &mut Ui, s: &mut State, snapshot: &SystemSnapshot, cpu: &
             (1.5, if hot { BLUE } else { MUTED }),
         );
         let left = slot.left() + 40.;
-        for (txt, size, offset, fg) in [(label, 12.5, -11., MUTED), (value, 14., 10., tint)] {
+        for (txt, size, offset, fg) in [
+            (label, 12., -9., MUTED),
+            (value, 13., 9., if tint == GREEN { MUTED } else { tint }),
+        ] {
             let mut job = egui::text::LayoutJob::simple_singleline(
                 txt.into(),
                 FontId::proportional(size),

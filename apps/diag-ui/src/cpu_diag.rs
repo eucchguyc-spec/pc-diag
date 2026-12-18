@@ -5,7 +5,7 @@ mod settings;
 mod tests;
 use crate::{
     state::{Action, Job, Lang, State},
-    theme::{self, AMBER, BLUE, BORDER, CARD, CONTROL, GREEN, MUTED, OUTLINE, RED, TEXT},
+    theme::{self, AMBER, GREEN, MUTED, RED, TEXT, TEXT_MUTED},
 };
 use diag_model::{
     CoreHealthVerdict as Verdict, CoreSelectionPreset as Selection, CpuDegradationConfig as Config,
@@ -14,8 +14,7 @@ use diag_model::{
     PhysicalCoreInfo, ThreadAllocation, WorkloadKind as Kind, WorkloadStageConfig,
 };
 use eframe::egui::{
-    self, Align, Align2, Button, Color32, FontId, Layout, Rect, RichText, Sense, StrokeKind, Ui,
-    pos2, vec2,
+    self, Align, Align2, Button, Color32, FontId, Layout, Rect, RichText, Sense, Ui, pos2, vec2,
 };
 
 #[derive(Default)]
@@ -97,21 +96,22 @@ fn stage_label(l: Lang, kind: Kind) -> String {
 }
 
 fn section(ui: &mut Ui, draw: impl FnOnce(&mut Ui)) {
-    theme::card()
-        .inner_margin(egui::Margin::symmetric(14, 11))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing = vec2(6., 6.);
-            draw(ui);
-        });
+    theme::section().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing = vec2(7., 5.);
+        draw(ui);
+    });
 }
 
 fn title(ui: &mut Ui, name: &str) {
-    ui.label(RichText::new(name).size(15.).strong().color(TEXT));
+    theme::section_label(ui, name);
 }
 
 fn mono(text: impl Into<String>, c: Color32) -> RichText {
-    RichText::new(text).monospace().color(c).size(13.)
+    RichText::new(text)
+        .monospace()
+        .color(c)
+        .size(theme::DATA_SIZE)
 }
 
 fn star(ui: &Ui, center: egui::Pos2, radius: f32) {
@@ -172,7 +172,7 @@ fn header(ui: &mut Ui, map: &Map, mc: &MicrocodeAssessment, l: Lang) {
     };
     section(ui, |ui| {
         ui.horizontal(|ui| {
-            theme::icon(ui, crate::state::Page::CpuDiag, BLUE);
+            theme::icon(ui, crate::state::Page::CpuDiag, MUTED);
             let width = (ui.available_width() - 326.).max(220.);
             ui.vertical(|ui| {
                 ui.set_width(width);
@@ -181,7 +181,7 @@ fn header(ui: &mut Ui, map: &Map, mc: &MicrocodeAssessment, l: Lang) {
                     egui::Label::new(
                         RichText::new(&map.processor_name)
                             .strong()
-                            .size(16.)
+                            .size(14.)
                             .color(TEXT),
                     )
                     .truncate(),
@@ -216,8 +216,13 @@ pub fn show(ui: &mut Ui, s: &mut State) {
         theme::title(ui, l.t("CPU 縮缸檢測", "CPU stability"));
         if !running && cpu.report.is_some() {
             ui.add_space(6.);
-            ui.selectable_value(&mut cpu.show_result, false, l.t("檢測設定", "Settings"));
-            ui.selectable_value(&mut cpu.show_result, true, l.t("上次結果", "Last result"));
+            theme::tab_value(ui, &mut cpu.show_result, false, l.t("檢測設定", "Settings"));
+            theme::tab_value(
+                ui,
+                &mut cpu.show_result,
+                true,
+                l.t("上次結果", "Last result"),
+            );
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if running {
@@ -227,14 +232,12 @@ pub fn show(ui: &mut Ui, s: &mut State) {
                     l.t("停止檢測", "Stop")
                 };
                 let b = Button::new(RichText::new(caption).color(RED).strong())
-                    .fill(RED.gamma_multiply(0.09))
-                    .stroke((1., RED.gamma_multiply(0.5)))
-                    .min_size(vec2(115., 34.));
+                    .min_size(vec2(105., 30.));
                 if ui.add_enabled(!cpu.stopping, b).clicked() {
                     s.actions.push(Action::StopCpu);
                 }
                 if let Some(p) = &cpu.progress {
-                    ui.label(mono(clock(p.elapsed_ms / 1000), BLUE));
+                    ui.label(mono(clock(p.elapsed_ms / 1000), TEXT));
                 }
             } else if result {
                 if ui.button(l.t("返回設定", "Configure")).clicked() {
@@ -254,17 +257,18 @@ pub fn show(ui: &mut Ui, s: &mut State) {
                 } else {
                     clock(seconds)
                 };
-                ui.label(RichText::new(eta).monospace().size(16.).color(BLUE));
+                ui.label(RichText::new(eta).monospace().size(15.).color(TEXT));
                 theme::label(ui, l.t("預估總耗時", "Estimate"));
             }
         });
     });
-    ui.add_space(3.);
+    ui.add_space(12.);
     egui::ScrollArea::vertical()
         .id_salt(("cpu.page", result))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = theme::GROUP_GAP;
             if result {
                 let p = cpu.progress.as_deref();
                 if let Some(r) = if running {
@@ -302,6 +306,7 @@ pub fn show(ui: &mut Ui, s: &mut State) {
                 });
                 return;
             };
+            ui.spacing_mut().item_spacing.y = 5.;
             header(ui, &info.0, &info.1, l);
             let active = s
                 .sensors
@@ -322,12 +327,10 @@ pub fn show(ui: &mut Ui, s: &mut State) {
             ui.horizontal(|ui| {
                 let warning = ui.allocate_space(vec2(16., 16.)).1;
                 theme::glyph(ui.painter(), warning, theme::Glyph::Warning, AMBER);
-                ui.label(
-                    RichText::new(note)
-                        .size(13.)
-                        .color(if active { MUTED } else { AMBER }),
-                );
+                ui.label(RichText::new(note).size(theme::SECTION_SIZE).color(MUTED));
             });
+            ui.add_space(theme::GROUP_GAP - 10.);
+            ui.spacing_mut().item_spacing.y = theme::GROUP_GAP;
             settings::show(
                 ui,
                 &info.0,

@@ -186,8 +186,8 @@ pub(crate) fn panel(ctx: &Context, s: &mut State) {
     let mut close = false;
     let response = egui::Modal::new(id)
         .area(egui::Modal::default_area(id).fade_in(false))
-        .frame(theme::card().inner_margin(18.))
-        .backdrop_color(egui::Color32::from_black_alpha(166))
+        .frame(theme::modal_frame())
+        .backdrop_color(theme::MODAL_SCRIM)
         .show(ctx, |ui| {
             let size = ctx.content_rect().size();
             ui.set_width((size.x - 90.).clamp(360., 624.));
@@ -258,7 +258,7 @@ pub(crate) fn panel(ctx: &Context, s: &mut State) {
                     if selected || res.hovered() {
                         paint.rect_filled(
                             rect,
-                            5.,
+                            theme::RADIUS_CONTROL,
                             if selected {
                                 super::SELECTED
                             } else {
@@ -266,7 +266,7 @@ pub(crate) fn panel(ctx: &Context, s: &mut State) {
                             },
                         );
                     }
-                    let ink = if selected { BLUE } else { TEXT };
+                    let ink = if selected { TEXT } else { BLUE };
                     theme::glyph(
                         &paint,
                         egui::Rect::from_center_size(

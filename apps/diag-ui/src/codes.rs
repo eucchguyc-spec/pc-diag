@@ -2,7 +2,7 @@
 use crate::{
     jump,
     state::Lang,
-    theme::{self, AMBER, BLUE, MUTED, TEXT},
+    theme::{self, BLUE, MUTED, TEXT},
 };
 use diag_model::code_catalog::{self, CodeCategory, CodeDefinition};
 use eframe::egui::{self, Context, Response, RichText, Ui};
@@ -139,7 +139,7 @@ pub fn inline(ui: &mut Ui, l: Lang, code: &str, fields: &Fields, channel: Option
     if !decoded.is_empty() {
         ui.label(
             RichText::new(l.t("現場參數解碼", "Decoded parameters"))
-                .color(AMBER)
+                .color(MUTED)
                 .strong(),
         );
         for (i, d) in decoded.iter().enumerate() {
@@ -249,8 +249,8 @@ impl Lookup {
         let id = egui::Id::new("code.lookup");
         let modal = egui::Modal::new(id)
             .area(egui::Modal::default_area(id).fade_in(false))
-            .backdrop_color(egui::Color32::from_black_alpha(168))
-            .frame(theme::card().inner_margin(22.))
+            .backdrop_color(theme::MODAL_SCRIM)
+            .frame(theme::modal_frame().inner_margin(22.))
             .show(ctx, |ui| {
                 let height = (ctx.content_rect().height() - 200.).clamp(210., 485.);
                 ui.set_width((ctx.content_rect().width() - 100.).clamp(320., 648.));

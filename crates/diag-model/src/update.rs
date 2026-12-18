@@ -6,6 +6,19 @@ use serde::{Deserialize, Serialize};
 // that the authenticated GitHub account matches before touching the remote.
 const RELEASE_OWNER: &str = "eucchguyc-spec";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UpdateCheckTrigger {
+    StartupAuto,
+    Manual,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UpdatePromptDecision {
+    ShowModal,
+    BadgeOnly,
+    Suppress,
+}
+
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdateManifest {
@@ -95,5 +108,19 @@ impl Default for UpdateConfig {
             rules_manifest_url:
                 "https://eucchguyc-spec.github.io/pc-diag/rules/known-errors-manifest.json".into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_updates_default_on_with_no_skip_for_old_settings() {
+        let old: UpdateConfig =
+            serde_json::from_str(r#"{"repo_owner":"owner","repo_name":"diag"}"#).unwrap();
+        assert!(old.enabled && old.check_on_startup);
+        assert!(old.skipped_version.is_empty());
+        assert!(old.rules_auto_update);
     }
 }

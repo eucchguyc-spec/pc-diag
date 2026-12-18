@@ -128,7 +128,7 @@ fn related_button(ui: &mut Ui, report: &Report, d: &Device, l: Lang) {
         .add(
             Button::new(
                 RichText::new(l.t("PnP 記錄", "PnP log"))
-                    .size(12.5)
+                    .size(theme::SECTION_SIZE)
                     .color(BLUE),
             )
             .small()
@@ -161,19 +161,12 @@ pub(super) fn show(ui: &mut Ui, p: &mut Panel, r: &Report, l: Lang) {
     };
     let (bounds, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let paint = ui.painter_at(bounds);
-    paint.rect_filled(bounds, 7., CARD);
-    paint.rect_stroke(
-        bounds,
-        7.,
-        (1., color.gamma_multiply(0.42)),
-        StrokeKind::Inside,
+    paint.hline(
+        bounds.x_range(),
+        bounds.bottom() - 0.5,
+        (1., BORDER_HAIRLINE),
     );
-    paint.rect_filled(
-        Rect::from_min_size(bounds.min + vec2(1., 6.), vec2(3., bounds.height() - 12.)),
-        2.,
-        color,
-    );
-    let top = Rect::from_min_size(bounds.min + vec2(13., 4.), vec2(bounds.width() - 24., 29.));
+    let top = Rect::from_min_size(bounds.min + vec2(8., 4.), vec2(bounds.width() - 16., 29.));
     let left;
     let mut right = top.right();
     // The card already reserved its entire height. A nested scope which
@@ -207,7 +200,7 @@ pub(super) fn show(ui: &mut Ui, p: &mut Panel, r: &Report, l: Lang) {
                     Button::new(
                         RichText::new(l.t("開啟 Windows 裝置內容", "Windows properties"))
                             .color(BLUE)
-                            .size(12.5),
+                            .size(theme::SECTION_SIZE),
                     )
                     .small()
                     .min_size(vec2(0., 24.)),
@@ -245,7 +238,7 @@ pub(super) fn show(ui: &mut Ui, p: &mut Panel, r: &Report, l: Lang) {
         });
     }
     let name = Rect::from_min_max(pos2(left, top.top()), pos2(right - 6., top.bottom()));
-    table::text(&paint, name, &d.friendly_name, 15., TEXT, false);
+    table::text(&paint, name, &d.friendly_name, 13., TEXT, false);
     ui.interact(name, ui.id().with("issue.name"), Sense::hover())
         .on_hover_text(&d.friendly_name);
     if p.collapsed || height < 40. {
@@ -272,14 +265,7 @@ pub(super) fn show(ui: &mut Ui, p: &mut Panel, r: &Report, l: Lang) {
     let dy = (height - 37.) * 0.25;
     let details = Rect::from_min_size(pos2(top.left(), top.bottom() + 1.), vec2(top.width(), dy));
     let line = |row: Rect, txt: &str, color: Color32, mono: bool, idx| {
-        table::text(
-            &paint,
-            row,
-            txt,
-            if compact { 12. } else { 13. },
-            color,
-            mono,
-        );
+        table::text(&paint, row, txt, theme::DATA_SIZE, color, mono);
         ui.interact(row, ui.id().with(("issue.line", idx)), Sense::hover())
             .on_hover_text(txt);
     };
@@ -289,15 +275,8 @@ pub(super) fn show(ui: &mut Ui, p: &mut Panel, r: &Report, l: Lang) {
         .enumerate()
     {
         let mut row = details.translate(vec2(0., dy * (i + 1) as f32));
-        table::text(
-            &paint,
-            row,
-            label,
-            12.5,
-            if i == 2 { BLUE } else { MUTED },
-            true,
-        );
+        table::text(&paint, row, label, theme::DATA_SIZE, MUTED, true);
         row.min.x += 66.;
-        line(row, &body, if i == 2 { BLUE } else { TEXT }, false, i + 1);
+        line(row, &body, TEXT, true, i + 1);
     }
 }

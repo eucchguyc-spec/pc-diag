@@ -282,16 +282,8 @@ pub(crate) fn glyph(p: &Painter, rect: Rect, shape: Glyph, color: Color32) {
     }
 }
 
-/// A signal trace cut through a blue instrument tile.
+/// Standalone signal trace, kept independent of the navigation selection.
 pub(crate) fn logo(p: &Painter, center: Pos2) {
-    let rect = Rect::from_center_size(center, vec2(30., 30.));
-    p.rect_filled(rect, 8., super::ACCENT_HOVER);
-    p.rect_stroke(
-        rect,
-        8.,
-        (1., Color32::from_white_alpha(48)),
-        StrokeKind::Inside,
-    );
     let pts = [
         (-11., 1.),
         (-6., 1.),
@@ -305,7 +297,7 @@ pub(crate) fn logo(p: &Painter, center: Pos2) {
         .map(|&(x, y)| pos2(center.x + x, center.y + y))
         .collect();
     for &pt in &line {
-        p.circle_filled(pt, 1.15, Color32::WHITE);
+        p.circle_filled(pt, 1.15, super::TEXT_PRIMARY);
     }
-    p.line(line, Stroke::new(2.3_f32, Color32::WHITE));
+    p.line(line, Stroke::new(2.3_f32, super::TEXT_PRIMARY));
 }

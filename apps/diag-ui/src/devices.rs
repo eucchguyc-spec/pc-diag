@@ -7,15 +7,14 @@ mod tests;
 use crate::{
     jump,
     state::{Action, Lang, State},
-    theme::{self, AMBER, BLUE, BORDER, CARD, GREEN, Glyph, HOVER, MUTED, RED, TEXT},
+    theme::{self, AMBER, BLUE, BORDER_HAIRLINE, GREEN, Glyph, MUTED, RED, TEXT, TEXT_MUTED},
 };
 use diag_model::{
     DeviceEntry as Device, DeviceHealthStatus as Status, DevicesDriversReport as Report,
     NativeJumpTarget as Target, UmdfBootEvidence, UsbEventAnomaly as Event,
 };
 use eframe::egui::{
-    self, Align, Align2, Button, Color32, FontId, Layout, Rect, RichText, Sense, StrokeKind, Ui,
-    pos2, vec2,
+    self, Align, Align2, Button, Color32, FontId, Layout, Rect, RichText, Sense, Ui, pos2, vec2,
 };
 use std::sync::Arc;
 
@@ -313,7 +312,7 @@ fn controls(ui: &mut Ui, p: &Panel, l: Lang, actions: &mut Vec<Action>) {
         if p.recorded {
             ui.label(
                 RichText::new(l.t("已擷取", "Recorded"))
-                    .size(12.)
+                    .size(theme::DATA_SIZE)
                     .color(MUTED),
             );
         }
@@ -353,9 +352,9 @@ fn controls(ui: &mut Ui, p: &Panel, l: Lang, actions: &mut Vec<Action>) {
                 l.t("已暫停", "Off")
             };
             let c = if active { GREEN } else { MUTED };
-            ui.label(RichText::new(state).color(c).size(12.5));
+            ui.label(RichText::new(state).color(MUTED).size(theme::DATA_SIZE));
             let (rect, _) = ui.allocate_exact_size(vec2(8., 12.), Sense::hover());
-            ui.painter().circle_filled(rect.center(), 3.5, c);
+            ui.painter().circle_filled(rect.center(), 3., c);
             if let Some(r) = report
                 && !compact
                 && r.warnings.is_empty()
@@ -365,7 +364,7 @@ fn controls(ui: &mut Ui, p: &Panel, l: Lang, actions: &mut Vec<Action>) {
                 ui.label(
                     RichText::new(crate::clock::get(ui).tagged(r.collected_at_utc, "%H:%M:%S"))
                         .monospace()
-                        .size(12.)
+                        .size(theme::DATA_SIZE)
                         .color(MUTED),
                 );
             }
@@ -379,10 +378,17 @@ fn controls(ui: &mut Ui, p: &Panel, l: Lang, actions: &mut Vec<Action>) {
                     .on_hover_text(r.warnings.join("\n"));
                 }
                 if let Some((message, c)) = warning(p, r, l) {
-                    ui.add(
-                        egui::Label::new(RichText::new(&message).color(c).size(12.5)).truncate(),
-                    )
-                    .on_hover_text(message);
+                    // Anchor the dot to this label, not to the adjacent watcher.
+                    let mut label = egui::text::LayoutJob::default();
+                    label.append(
+                        &message,
+                        12.,
+                        egui::TextFormat::simple(FontId::proportional(theme::DATA_SIZE), MUTED),
+                    );
+                    let response = ui.add(egui::Label::new(label).truncate());
+                    ui.painter()
+                        .circle_filled(response.rect.left_center() + vec2(3., 0.), 3., c);
+                    response.on_hover_text(message);
                 }
             }
         });
@@ -391,12 +397,12 @@ fn controls(ui: &mut Ui, p: &Panel, l: Lang, actions: &mut Vec<Action>) {
 
 fn summary(ui: &mut Ui, r: &Report, l: Lang) {
     let h = if ui.available_height() < 510. {
-        48.
+        52.
     } else {
-        62.
+        66.
     };
     let total = ui.available_width();
-    let w = (total - 24.) / 4.;
+    let w = total / 4.;
     let (area, _) = ui.allocate_exact_size(vec2(total, h), Sense::hover());
     let painter = ui.painter_at(area);
     let alarm = |n| {
@@ -405,7 +411,7 @@ fn summary(ui: &mut Ui, r: &Report, l: Lang) {
         } else if !r.inventory_complete {
             AMBER
         } else {
-            GREEN
+            TEXT_MUTED
         }
     };
     for (i, (label, n, c)) in [
@@ -431,29 +437,35 @@ fn summary(ui: &mut Ui, r: &Report, l: Lang) {
         (
             l.t("已連接裝置", "Connected devices"),
             r.total_devices,
-            BLUE,
+            TEXT,
         ),
     ]
     .into_iter()
     .enumerate()
     {
-        let b = Rect::from_min_size(area.min + vec2(i as f32 * (w + 8.), 0.), vec2(w, h));
-        painter.rect_filled(b, 7., CARD);
-        painter.rect_stroke(b, 7., (1., BORDER), StrokeKind::Inside);
-        painter.circle_filled(pos2(b.left() + 15., b.center().y), 3.5, c);
+        let b = Rect::from_min_size(area.min + vec2(i as f32 * w, 0.), vec2(w, h));
+        if i > 0 {
+            painter.vline(b.left(), b.shrink(6.).y_range(), (1., BORDER_HAIRLINE));
+        }
+        let x = b.left() + if i == 0 { 8. } else { 20. };
+        let title_y = b.center().y - 15.;
+        let alert = c == RED || c == AMBER;
+        if alert {
+            painter.circle_filled(pos2(x + 3., title_y), 3., c);
+        }
         painter.text(
-            pos2(b.left() + 27., b.center().y),
+            pos2(x + if alert { 12. } else { 0. }, title_y),
             Align2::LEFT_CENTER,
             label,
-            FontId::proportional(if w < 220. { 12.5 } else { 14. }),
+            FontId::proportional(theme::SECTION_SIZE),
             MUTED,
         );
         painter.text(
-            pos2(b.right() - 13., b.center().y),
-            Align2::RIGHT_CENTER,
+            pos2(x, b.center().y + 10.),
+            Align2::LEFT_CENTER,
             n.to_string(),
-            FontId::monospace(if w < 220. { 19. } else { 23. }),
-            c,
+            FontId::monospace(if h < 60. { 24. } else { 26. }),
+            if n == 0 && !alert { TEXT_MUTED } else { TEXT },
         );
     }
 }
@@ -465,26 +477,7 @@ fn filters(ui: &mut Ui, p: &mut Panel, r: &Report, l: Lang) {
         ui.spacing_mut().interact_size.y = 30.;
         for mode in [View::All, View::Problems, View::Usb, View::Drivers] {
             let selected = p.mode == mode;
-            let b = Button::new(
-                RichText::new(mode.label(l))
-                    .size(if compact { 13. } else { 14. })
-                    .color(if selected { TEXT } else { MUTED }),
-            )
-            .fill(if selected {
-                egui::Color32::from_rgb(35, 67, 114)
-            } else {
-                CARD
-            })
-            .stroke((
-                1.,
-                if selected {
-                    BLUE.gamma_multiply(0.55)
-                } else {
-                    BORDER
-                },
-            ))
-            .corner_radius(15);
-            if ui.add(b).clicked() && !selected {
+            if theme::tab(ui, selected, mode.label(l)).clicked() && !selected {
                 p.mode = mode;
                 p.changed();
             }
@@ -526,7 +519,7 @@ fn filters(ui: &mut Ui, p: &mut Panel, r: &Report, l: Lang) {
                 let n = p.rows.len();
                 ui.label(
                     RichText::new(format!("{n} / {}", r.total_devices))
-                        .size(12.)
+                        .size(theme::DATA_SIZE)
                         .monospace()
                         .color(MUTED),
                 );
@@ -539,17 +532,24 @@ pub(crate) fn show(ui: &mut Ui, s: &mut State) {
     let p = &mut s.devices;
     let l = s.lang;
     let short = ui.available_height() < 510.;
-    ui.spacing_mut().item_spacing.y = if short { 6. } else { 10. };
+    ui.spacing_mut().item_spacing.y = 6.;
     controls(ui, p, l, &mut s.actions);
     let Some(report) = p.report.clone() else {
         if let Some(message) = p.error.as_ref() {
-            ui.colored_label(RED, message);
+            ui.horizontal_wrapped(|ui| {
+                let (dot, _) = ui.allocate_exact_size(vec2(6., 12.), Sense::hover());
+                ui.painter().circle_filled(dot.center(), 3., RED);
+                theme::mono(ui, message);
+            });
         } else {
             theme::label(ui, l.t("讀取 PnP 裝置清單", "Reading PnP inventory"));
         }
         return;
     };
     summary(ui, &report, l);
+    if !short {
+        theme::group_gap(ui);
+    }
     filters(ui, p, &report, l);
     if !p.issues.is_empty() && p.mode != View::Drivers {
         card::show(ui, p, &report, l);

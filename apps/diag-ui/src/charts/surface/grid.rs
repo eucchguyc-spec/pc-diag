@@ -3,7 +3,7 @@ use egui::{Mesh, Pos2, Shape, StrokeKind};
 use std::ops::Range;
 use std::time::Duration;
 
-const CURSOR: Color32 = Color32::from_rgb(0xe6, 0xf4, 0xff);
+const CURSOR: Color32 = theme::charts::SCAN_HEAD;
 const GAP: f32 = 2.;
 const MINI_HEIGHT: f32 = 22.;
 const GUTTER: f32 = 8.;
@@ -114,14 +114,14 @@ fn mesh_for(key: &Key, m: &SurfaceMap, fit: &[SurfaceBucket]) -> Shape {
         let rect = key.cell_rect(i);
         let tint = |c| filtered(key.filter, grade, c);
         if grade == CellGrade::Damaged {
-            rounded(&mut mesh, rect, tint(Color32::from_rgb(255, 140, 150)));
+            rounded(&mut mesh, rect, tint(theme::charts::DAMAGED_EDGE));
             rounded(&mut mesh, rect.shrink(0.9), tint(color(grade)));
         } else {
             rounded(&mut mesh, rect, tint(color(grade)));
             if grade == CellGrade::SkippedUnallocated {
                 mesh.add_colored_rect(
                     Rect::from_center_size(rect.center(), vec2(1.5, 1.5)),
-                    tint(Color32::from_rgb(68, 74, 83)),
+                    tint(theme::charts::UNALLOCATED_MARK),
                 );
             }
         }
@@ -159,14 +159,14 @@ impl View {
     pub fn toolbar(&mut self, ui: &mut Ui, l: Lang) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.;
-            ui.selectable_value(&mut self.raw, false, l.t("全盤大方格", "Fit all"));
-            ui.selectable_value(&mut self.raw, true, l.t("1:1 原始格", "1:1 cells"));
-            ui.separator();
+            theme::tab_value(ui, &mut self.raw, false, l.t("全盤大方格", "Fit all"));
+            theme::tab_value(ui, &mut self.raw, true, l.t("1:1 原始格", "1:1 cells"));
+            ui.add_space(theme::GROUP_GAP);
             for (size, label) in [(8., "S  8px"), (12., "M  12px"), (16., "L  16px")] {
-                ui.selectable_value(&mut self.size, size, label);
+                theme::tab_value(ui, &mut self.size, size, label);
             }
             if self.raw {
-                ui.separator();
+                ui.add_space(theme::GROUP_GAP);
                 ui.checkbox(&mut self.follow, l.t("跟隨掃描頭", "Follow head"));
                 if !self.follow && ui.button(l.t("回到掃描頭", "Back to head")).clicked() {
                     self.follow = true;
@@ -278,7 +278,7 @@ impl View {
             let right = (left + (columns * size.rows) as f32 * ratio).min(bar.right());
             let viewport = Rect::from_min_max(pos2(left, bar.top()), pos2(right, bar.bottom()));
             ui.painter()
-                .rect_stroke(viewport, 1., (1.5, CURSOR), StrokeKind::Inside);
+                .rect_stroke(viewport, 0., (1., CURSOR), StrokeKind::Inside);
         } else {
             let (rect, resp) = ui.allocate_exact_size(vec2(width, size.body()), Sense::click());
             self.paint(

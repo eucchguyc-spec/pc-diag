@@ -115,7 +115,7 @@ impl Screens {
         let pages = if self.ram {
             &[Page::Ram; 5][..]
         } else if self.update {
-            &[Page::Overview; 7][..]
+            &[Page::Overview; 10][..]
         } else if self.polish {
             &[
                 Page::Overview,
@@ -166,7 +166,7 @@ impl Screens {
             if self.hvci {
                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("show.hvci"), true));
             }
-            state.lang = if self.small || self.index == 7 {
+            state.lang = if self.small || (!self.update && self.index == 7) {
                 Lang::En
             } else {
                 Lang::Zh
@@ -180,6 +180,7 @@ impl Screens {
                 state.saved = None;
             }
             if self.index == 9
+                && state.page == Page::Timeline
                 && let Some(report) = state.snapshot.as_ref().and_then(|s| s.timeline.as_ref())
             {
                 timeline.inspect_boot(report);
@@ -240,6 +241,9 @@ impl Screens {
             if state.page == Page::Diff {
                 state.send(Action::ListSnapshots);
             }
+        }
+        if self.update && self.index != 6 {
+            state.rules.highlight = None;
         }
         if self.update && self.index == 6 {
             let panel = &mut state.rules;

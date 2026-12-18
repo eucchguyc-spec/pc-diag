@@ -1,7 +1,7 @@
 use super::{divider, fitted, plot::Plot, stat, subheading, value};
 use crate::{
     state::{Action, Job, Lang, State},
-    theme::{self, AMBER, BLUE, GREEN, HOVER, MUTED, RED, TEXT},
+    theme::{self, AMBER, MUTED, RED, TEXT},
 };
 use diag_model::{SessionReport, SessionSpikeEvent};
 use eframe::egui::{self, Align, Align2, FontId, Layout, Rect, RichText, Ui, pos2, vec2};
@@ -27,7 +27,7 @@ pub(crate) use target::WindowGallery;
 
 fn setup(ui: &mut Ui, s: &mut State, search: &mut String, pinned: &mut Option<u64>) {
     let l = s.lang;
-    theme::card().show(ui, |ui| {
+    theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.add_enabled_ui(!s.busy(), |ui| target::show(ui, s, search));
         ui.horizontal(|ui| {
@@ -130,7 +130,7 @@ fn overview(ui: &mut Ui, report: Option<&SessionReport>, active: bool, l: Lang) 
                 l.t("平均 FPS", "Average FPS")
             },
             &value(fps.map(|n| format!("{n:.1}"))),
-            BLUE,
+            TEXT,
         );
         stat(
             &mut c[3],
@@ -143,14 +143,20 @@ fn overview(ui: &mut Ui, report: Option<&SessionReport>, active: bool, l: Lang) 
             &mut c[4],
             l.t("尖峰數", "Spikes"),
             &spikes.to_string(),
-            if spikes == 0 { TEXT } else { AMBER },
+            if spikes == 0 {
+                theme::TEXT_MUTED
+            } else {
+                AMBER
+            },
         );
     });
 }
 
+const SPIKE_ROW: f32 = theme::ROW_HEIGHT;
+
 fn row(ui: &mut Ui, spike: &SessionSpikeEvent, selected: &mut Option<u64>) {
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 35.), egui::Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), SPIKE_ROW), egui::Sense::click());
     let active = *selected == Some(spike.offset_ms);
     if response.clicked() {
         *selected = (!active).then_some(spike.offset_ms);
@@ -177,24 +183,14 @@ fn row(ui: &mut Ui, spike: &SessionSpikeEvent, selected: &mut Option<u64>) {
         )
     });
     let p = ui.painter_at(rect);
-    if active || response.has_focus() || response.hovered() {
-        p.rect_filled(
-            rect,
-            5.,
-            if active {
-                BLUE.gamma_multiply(0.12)
-            } else {
-                HOVER
-            },
-        );
-    }
+    theme::row(ui, rect, response.hovered() || response.has_focus(), active);
     p.circle_filled(pos2(rect.left() + 8., rect.center().y), 3., AMBER);
     p.text(
         pos2(rect.left() + 98., rect.center().y),
         Align2::RIGHT_CENTER,
         offset,
-        FontId::monospace(14.),
-        TEXT,
+        FontId::monospace(theme::DATA_SIZE),
+        MUTED,
     );
     let split = rect.left() + (rect.width() * 0.4).max(306.);
     let section = |x, y| Rect::from_min_max(pos2(x, rect.top()), pos2(y, rect.bottom()));
@@ -202,15 +198,15 @@ fn row(ui: &mut Ui, spike: &SessionSpikeEvent, selected: &mut Option<u64>) {
         &p,
         section(rect.left() + 120., split - 12.),
         &tags,
-        FontId::monospace(13.),
-        AMBER,
+        FontId::monospace(theme::DATA_SIZE),
+        MUTED,
     );
     fitted(
         &p,
         section(split, rect.right() - 8.),
         &metrics,
-        FontId::monospace(13.),
-        MUTED,
+        FontId::monospace(theme::DATA_SIZE),
+        TEXT,
     );
     response.on_hover_ui(|ui| {
         ui.set_max_width(460.);
@@ -234,11 +230,20 @@ fn timeline(
     l: Lang,
     focus_row: Option<usize>,
 ) {
-    theme::card().show(ui, |ui| {
+    theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             subheading(ui, l.t("尖峰時間軸", "Spike timeline"));
-            theme::mono(ui, &spikes.len().to_string());
+            ui.label(
+                RichText::new(spikes.len().to_string())
+                    .monospace()
+                    .size(theme::DATA_SIZE)
+                    .color(if spikes.is_empty() {
+                        theme::TEXT_MUTED
+                    } else {
+                        AMBER
+                    }),
+            );
         });
         if spikes.is_empty() {
             theme::label(ui, l.t("沒有尖峰記錄", "No recorded spikes"));
@@ -269,10 +274,11 @@ fn timeline(
                 .max_height(260.)
                 .auto_shrink([false, true]);
             if let Some(i) = focus_row {
-                area = area.vertical_scroll_offset(i as f32 * 36.);
+                area = area
+                    .vertical_scroll_offset(i as f32 * (SPIKE_ROW + ui.spacing().item_spacing.y));
                 ui.scroll_to_cursor(Some(Align::Center));
             }
-            area.show_rows(ui, 35., spikes.len(), |ui, range| {
+            area.show_rows(ui, SPIKE_ROW, spikes.len(), |ui, range| {
                 for i in range {
                     let e = &spikes[spikes.len() - i - 1];
                     ui.push_id(e.offset_ms, |ui| row(ui, e, selected));
@@ -317,13 +323,13 @@ impl SessionView {
                             AMBER,
                         )
                     } else {
-                        (l.t("錄製中", "Recording"), GREEN)
+                        (l.t("錄製中", "Recording"), theme::OK)
                     }
                 } else if let Some(report) = &s.recording {
                     if report.cancelled {
                         (l.t("已停止", "Stopped"), AMBER)
                     } else {
-                        (l.t("已完成", "Complete"), BLUE)
+                        (l.t("已完成", "Complete"), MUTED)
                     }
                 } else {
                     (l.t("待機", "Idle"), MUTED)
@@ -331,7 +337,7 @@ impl SessionView {
                 theme::badge(ui, text, color);
             });
         });
-        ui.add_space(8.);
+        theme::group_gap(ui);
         setup(ui, s, &mut self.search, &mut self.pinned);
         let report = s.recording.as_deref();
         let config = report.map_or(&s.session_config, |r| &r.config);
@@ -345,11 +351,11 @@ impl SessionView {
                 self.pinned = Some(spikes[index].offset_ms);
                 spikes.len() - index - 1
             });
-        ui.add_space(6.);
-        theme::card().show(ui, |ui| {
+        theme::group_gap(ui);
+        theme::section().show(ui, |ui| {
             ui.set_width(ui.available_width());
             overview(ui, report, active, l);
-            divider(ui);
+            theme::group_gap(ui);
             ui.horizontal(|ui| {
                 subheading(ui, l.t("效能波形", "Performance"));
                 if let Some(t) = self.pinned {
@@ -360,7 +366,7 @@ impl SessionView {
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for (secs, label) in [(0, l.t("全部", "All")), (30, "30 s"), (10, "10 s")] {
-                        ui.selectable_value(&mut self.window, secs, label);
+                        theme::tab_value(ui, &mut self.window, secs, label);
                     }
                 });
             });
@@ -391,7 +397,7 @@ impl SessionView {
                 );
             }
         });
-        ui.add_space(6.);
+        theme::group_gap(ui);
         timeline(ui, spikes, &mut self.pinned, l, focus_row);
     }
 }

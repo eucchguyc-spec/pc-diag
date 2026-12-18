@@ -1,6 +1,6 @@
 use super::*;
 use diag_model::{BenchMetric, BenchProfileResult};
-use egui::{Align2, FontId, Rect, Sense, StrokeKind, pos2};
+use egui::{Align2, FontId, Rect, Sense, pos2};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Unit {
@@ -104,7 +104,11 @@ impl Matrix<'_> {
             metric: m,
             active,
             value,
-            color: if writing { GREEN } else { BLUE },
+            color: if writing {
+                theme::charts::WRITE
+            } else {
+                theme::charts::READ
+            },
         }
     }
 
@@ -113,15 +117,16 @@ impl Matrix<'_> {
             (ui.available_width() - self.key_width - 2. * ui.spacing().item_spacing.x) * 0.5;
         let height = ((ui.ctx().content_rect().height() - 440.) * 0.25).clamp(54., 102.);
         let l = self.lang;
-        let (header, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.), Sense::hover());
+        let (header, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.), Sense::hover());
+        theme::row(ui, header, false, false);
         let p = ui.painter_at(header);
         if let Some(progress) = self.progress {
             p.text(
                 pos2(header.left() + self.key_width * 0.5, header.center().y),
                 Align2::CENTER_CENTER,
                 format!("{:.1}%", progress.progress_pct),
-                FontId::monospace(14.),
-                BLUE,
+                FontId::monospace(12.),
+                TEXT,
             );
         }
         let kinds = self.config.preset.profiles();
@@ -131,7 +136,7 @@ impl Matrix<'_> {
                 .filter_map(|k| self.sample(*k, write).value)
                 .fold(0., f64::max)
         });
-        for (i, (caption, color)) in [(l.t("讀取", "Read"), BLUE), (l.t("寫入", "Write"), GREEN)]
+        for (i, caption) in [l.t("讀取", "Read"), l.t("寫入", "Write")]
             .into_iter()
             .enumerate()
         {
@@ -143,8 +148,8 @@ impl Matrix<'_> {
                 pos2(center, header.center().y),
                 Align2::CENTER_CENTER,
                 format!("{caption}  ·  {}", self.unit.label()),
-                FontId::proportional(14.),
-                color,
+                FontId::proportional(theme::SECTION_SIZE),
+                MUTED,
             );
         }
         let mut chosen = None;
@@ -158,6 +163,7 @@ impl Matrix<'_> {
                         let (rect, response) =
                             ui.allocate_exact_size(vec2(width, height), Sense::hover());
                         let cell = self.sample(kind, writing);
+                        theme::row(ui, rect, response.hovered(), cell.active.is_some());
                         if let Some(m) = cell.metric {
                             response.on_hover_ui(|ui| {
                                 let rows = if self.running {
@@ -188,34 +194,44 @@ impl Matrix<'_> {
             self.ready,
             Button::new("")
                 .min_size(vec2(self.key_width, height))
+                .frame(false)
                 .selected(active),
         );
         button.widget_info(|| {
             egui::WidgetInfo::labeled(egui::WidgetType::Button, self.ready, kind.label())
         });
+        let hover = button.hovered() || button.has_focus();
+        theme::row(ui, button.rect, hover, active);
         let p = ui.painter_at(button.rect);
         let (first, second) = kind.label().split_once(' ').unwrap_or((kind.label(), ""));
         let center = button.rect.center();
         let spacing = (height * 0.14).clamp(10., 13.);
-        let color = if active {
-            BLUE
-        } else if self.ready {
-            TEXT
-        } else {
-            MUTED
-        };
+        if self.ready {
+            let tip = pos2(button.rect.left() + 10., center.y);
+            let ink = if hover {
+                theme::ACCENT
+            } else {
+                theme::TEXT_SECONDARY
+            };
+            p.add(egui::Shape::convex_polygon(
+                vec![tip - vec2(2., 4.), tip + vec2(4., 0.), tip + vec2(-2., 4.)],
+                ink,
+                egui::Stroke::NONE,
+            ));
+        }
+        let color = if self.ready || active { TEXT } else { MUTED };
         p.text(
             center - vec2(0., spacing),
             Align2::CENTER_CENTER,
             first,
-            FontId::monospace(if height >= 80. { 19. } else { 16. }),
+            FontId::monospace(14.),
             color,
         );
         p.text(
             center + vec2(0., spacing),
             Align2::CENTER_CENTER,
             second,
-            FontId::monospace(if height >= 80. { 15. } else { 13. }),
+            FontId::monospace(12.),
             MUTED,
         );
         let tip = format!(
@@ -230,13 +246,6 @@ impl Matrix<'_> {
     fn paint(&self, ui: &Ui, r: Rect, c: Cell<'_>, peak: f64) {
         let p = ui.painter_at(r);
         let active = c.active.is_some();
-        p.rect_filled(r, 7., if active { theme::HOVER } else { theme::CARD });
-        let stroke = if active {
-            (1.5, c.color)
-        } else {
-            (1., theme::BORDER)
-        };
-        p.rect_stroke(r, 7., stroke, StrokeKind::Inside);
         let title = c.value.map_or_else(|| "—".into(), |x| self.unit.format(x));
         let center = r.center();
         p.text(
@@ -251,8 +260,12 @@ impl Matrix<'_> {
                 ),
             Align2::CENTER_CENTER,
             title,
-            FontId::monospace((r.height() * 0.4).clamp(22., 36.)),
-            if c.value.is_some() { TEXT } else { MUTED },
+            FontId::monospace((r.height() * 0.4).clamp(24., 28.)),
+            if c.value.is_some() {
+                TEXT
+            } else {
+                theme::TEXT_MUTED
+            },
         );
         let secondary = if let Some(v) = c.active {
             format!("Pass {}/{}  ·  {:.2} MB/s", v.pass, v.passes, v.mb_per_sec)
@@ -268,32 +281,25 @@ impl Matrix<'_> {
         };
         let text_size = if secondary.chars().count() as f32 * 7.0 > r.width() - 10. {
             11.
-        } else if r.height() >= 80. && r.width() >= 375. {
-            14.
         } else {
-            12.5
+            12.
         };
         p.text(
             center + vec2(0., r.height() * 0.21),
             Align2::CENTER_CENTER,
             secondary,
             FontId::monospace(text_size),
-            if active { c.color } else { MUTED },
+            if active { TEXT } else { MUTED },
         );
         if peak > 0.
             && let Some(value) = c.value
         {
             let ratio = (value / peak).clamp(0., 1.) as f32;
-            let start = pos2(r.left() + 6., r.bottom() - 5.);
-            let width = r.width() - 12.;
+            let start = pos2(r.left(), r.bottom() - 2.);
+            let width = r.width();
             p.rect_filled(
-                Rect::from_min_size(start, vec2(width, 3.)),
-                1.5,
-                theme::BORDER,
-            );
-            p.rect_filled(
-                Rect::from_min_size(start, vec2(width * ratio, 3.)),
-                1.5,
+                Rect::from_min_size(start, vec2(width * ratio, 2.)),
+                0.,
                 c.color,
             );
         }

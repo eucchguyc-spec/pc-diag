@@ -30,8 +30,8 @@ fn verdict(r: &ValorantReadinessReport, l: Lang) -> (String, Color32) {
 }
 fn status(s: ReadinessStatus) -> (&'static str, Color32) {
     match s {
-        ReadinessStatus::Pass => ("PASS", GREEN),
-        ReadinessStatus::Info => ("INFO", BLUE),
+        ReadinessStatus::Pass => ("PASS", MUTED),
+        ReadinessStatus::Info => ("INFO", MUTED),
         ReadinessStatus::Warn => ("WARN", AMBER),
         ReadinessStatus::Fail => ("FAIL", RED),
     }
@@ -51,7 +51,11 @@ fn columns(ui: &Ui, r: &ValorantReadinessReport) -> Columns {
         .filter_map(|c| c.related_code.as_ref())
         .map(|code| {
             ui.painter()
-                .layout_no_wrap(code.clone(), egui::FontId::proportional(13.), BLUE)
+                .layout_no_wrap(
+                    code.clone(),
+                    egui::FontId::proportional(theme::SECTION_SIZE),
+                    BLUE,
+                )
                 .size()
                 .x
                 .ceil()
@@ -71,7 +75,11 @@ fn columns(ui: &Ui, r: &ValorantReadinessReport) -> Columns {
         .find(|c| c.id == "hvci" && c.related_code.is_some())
         .is_some_and(|c| {
             ui.painter()
-                .layout_no_wrap(c.observed_value.clone(), egui::FontId::monospace(14.), TEXT)
+                .layout_no_wrap(
+                    c.observed_value.clone(),
+                    egui::FontId::monospace(theme::DATA_SIZE),
+                    TEXT,
+                )
                 .size()
                 .x
                 .ceil()
@@ -157,7 +165,7 @@ fn item(
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(l.t("檢查位置", "Check"))
-                    .color(color)
+                    .color(MUTED)
                     .size(12.5),
             );
             ui.label(RichText::new(location).monospace().size(12.5).color(MUTED));
@@ -195,14 +203,10 @@ pub fn card(ui: &mut Ui, l: Lang, r: &ValorantReadinessReport, overview: bool) {
     let (caption, color) = verdict(r, l);
     let id = ui.make_persistent_id(("readiness.expanded", overview));
     let mut expanded = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(!overview);
-    theme::card().show(ui, |ui| {
+    theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
-            ui.label(
-                RichText::new("VALORANT / VANGUARD READINESS")
-                    .size(14.)
-                    .strong(),
-            );
+            theme::section_label(ui, "VALORANT / VANGUARD READINESS");
             if theme::badge(ui, &caption, color).clicked() {
                 expanded = !expanded;
             }

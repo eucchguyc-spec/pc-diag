@@ -38,7 +38,6 @@ impl Timeline {
         let w = self.window;
         let x = |t| plot.left() + plot.width() * w.fraction(t);
         let p = ui.painter_at(rect);
-        p.rect_filled(plot.expand2(vec2(5., 0.)), 5., theme::BG);
         let latest = rows.last().map_or(snap.captured_at_utc, |e| {
             e.timestamp_utc.max(snap.captured_at_utc)
         });
@@ -55,7 +54,7 @@ impl Timeline {
             };
             clock.plain(stamp, fmt)
         };
-        let font = FontId::monospace(12.);
+        let font = FontId::monospace(DATA_SIZE);
         p.text(
             rect.min + vec2(0., 10.),
             Align2::LEFT_CENTER,
@@ -71,7 +70,7 @@ impl Timeline {
         for i in 0..=ticks {
             let t = w.start + (w.span * i) / ticks;
             let x = x(t);
-            p.vline(x, plot.y_range(), (1., BORDER));
+            p.vline(x, plot.top() - 4. ..=plot.top(), (1., BORDER_HAIRLINE));
             let align = if i == 0 {
                 Align2::LEFT_CENTER
             } else if i == ticks {
@@ -93,9 +92,18 @@ impl Timeline {
             if a <= b {
                 p.rect_filled(
                     Rect::from_min_max(pos2(a - 2., plot.top()), pos2(b + 2., plot.bottom())),
-                    2,
-                    BLUE.gamma_multiply(0.10),
+                    0,
+                    theme::BG_SUBTLE,
                 );
+            }
+        }
+        // Draw T0 behind the data so it never masks the severity colour.
+        if let Some(row) = self.anchor {
+            let at = ms(&rows[row]);
+            if w.contains(at) {
+                let x = x(at);
+                p.vline(x, plot.y_range(), (1., theme::ACCENT));
+                p.circle_filled(pos2(x, plot.top() + 3.), 3., theme::ACCENT);
             }
         }
         let mut y = plot.top() + lane_h / 2.;
@@ -115,10 +123,14 @@ impl Timeline {
                 pos2(rect.left(), cy),
                 Align2::LEFT_CENTER,
                 lane_label(lane, l),
-                FontId::proportional(12.5),
-                TEXT,
+                FontId::proportional(theme::SECTION_SIZE),
+                MUTED,
             );
-            p.hline(plot.x_range(), cy + lane_h / 2., (1., theme::CARD));
+            p.hline(
+                rect.x_range(),
+                cy + lane_h / 2. - 0.5,
+                (1., BORDER_HAIRLINE),
+            );
             let count =
                 self.index.lanes[key].visit(w, (plot.width() / 5.) as usize, |row, count| {
                     let e = &rows[row];
@@ -131,7 +143,7 @@ impl Timeline {
                     } else {
                         10.
                     };
-                    p.rect_filled(Rect::from_center_size(c, vec2(3., height)), 1., color);
+                    p.rect_filled(Rect::from_center_size(c, vec2(3., height)), 0., color);
                     if self.selected == Some(row) {
                         p.circle_stroke(c, 7., (1., TEXT));
                     }
@@ -148,16 +160,8 @@ impl Timeline {
                 Align2::RIGHT_CENTER,
                 count.to_string(),
                 font.clone(),
-                MUTED,
+                if count == 0 { TEXT_MUTED } else { TEXT },
             );
-        }
-        if let Some(row) = self.anchor {
-            let at = ms(&rows[row]);
-            if w.contains(at) {
-                let x = x(at);
-                p.vline(x, plot.y_range(), (1.5, BLUE));
-                p.circle_filled(pos2(x, plot.top() + 3.), 3., BLUE);
-            }
         }
         if let Some((row, c, count)) = near.filter(|_| !response.dragged()) {
             p.circle_stroke(c, 7., (1.5, TEXT));
@@ -169,7 +173,7 @@ impl Timeline {
                 .on_hover_ui(|ui| {
                     ui.set_max_width(366.);
                     let e = &rows[row];
-                    ui.label(RichText::new(&e.source).monospace().color(tint(e)));
+                    source_label(ui, e);
                     theme::label(ui, &clock.tagged(e.timestamp_utc, "%Y-%m-%d  %H:%M:%S%.3f"));
                     ui.label(&e.summary);
                     if count > 1 {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::AppConfig;
 use diag_model::{KnownErrorsManifest, builtin_known_errors};
 use std::{sync::Barrier, time::Instant};
 
@@ -121,6 +122,48 @@ fn automatic_hot_swap_broadcasts_and_preserves_memory_etag_on_304() {
 }
 
 #[test]
+fn failed_rules_check_retains_safe_code_until_next_success() {
+    use diag_updater::Error;
+    assert_eq!(
+        failure_code(&Error::Io(io::Error::other("private path or signed URL"))),
+        "RulesCheckFailed"
+    );
+    assert_eq!(
+        failure_code(&Error::Rules("untrusted text")),
+        "UpdateManifestInvalid"
+    );
+    assert_eq!(failure_code(&Error::Signature), "UpdateSignatureInvalid");
+    assert_eq!(failure_code(&Error::Hash), "UpdateAssetHashMismatch");
+    let config = UpdateConfig {
+        rules_startup_delay_secs: 0,
+        ..Default::default()
+    };
+    let scheduler = RulesScheduler::new(&config);
+    let shared = &scheduler.shared;
+    let mut attempts = 0;
+    run(shared, &scheduler.rx, &config, None, |_, _, _| {
+        attempts += 1;
+        let status = lock(&shared.status).clone();
+        assert_eq!(status.db_version, builtin_known_errors_index().db_version());
+        if attempts == 3 {
+            assert_eq!(status.last_outcome, "not_modified");
+            assert!(status.last_error.is_none());
+            scheduler.signal_stop();
+            return Err(Error::Cancelled);
+        }
+        shared.pending.store(2, Ordering::Release);
+        scheduler.wake.try_send(()).unwrap();
+        if attempts == 1 {
+            return Err(Error::Http(503));
+        }
+        assert_eq!(status.last_outcome, "failed");
+        assert_eq!(status.last_error.as_deref(), Some("UpdateHTTP 503"));
+        Ok(RulesUpdateOutcome::NotModified)
+    });
+    assert_eq!(attempts, 3);
+}
+
+#[test]
 fn sleeping_worker_and_in_flight_worker_stop_and_join() {
     for enabled in [false, true] {
         let scheduler = RulesScheduler::new(&UpdateConfig {
@@ -186,7 +229,7 @@ fn toggle_preserves_existing_settings_and_rejects_malformed_file() {
     ctrl.set_rules_auto_update(false).unwrap();
     let stored = std::fs::read_to_string(&cfg).unwrap();
     assert!(
-        stored.contains("keep = 42")
+        stored.contains("keep=42")
             && stored.contains("1.2.3")
             && stored.contains("rules_auto_update = false")
     );

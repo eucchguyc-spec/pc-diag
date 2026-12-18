@@ -2,7 +2,7 @@
 //! completed measurements with matching settings can be copied.
 use crate::{
     state::{Action, Job, Lang, State},
-    theme::{self, AMBER, BLUE, GREEN, MUTED, RED, TEXT},
+    theme::{self, AMBER, MUTED, RED, TEXT},
 };
 use diag_model::{
     BenchConfig, BenchDataPattern, BenchMode, BenchPreset, BenchProfileKind, BenchProgress,
@@ -266,11 +266,7 @@ impl BenchView {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 for unit in metrics::Unit::ALL.into_iter().rev() {
-                    ui.selectable_value(
-                        &mut self.unit,
-                        unit,
-                        RichText::new(unit.label()).size(13.),
-                    );
+                    theme::tab_value(ui, &mut self.unit, unit, unit.label());
                 }
             });
         });
@@ -305,14 +301,14 @@ impl BenchView {
             } else {
                 l.t("全部測試", "All")
             };
-            let button = Button::new(RichText::new(caption).size(15.).strong().color(if running {
+            let button = Button::new(RichText::new(caption).size(14.).strong().color(if running {
                 RED
             } else {
-                Color32::WHITE
+                theme::BG_CANVAS
             }))
             .min_size(vec2(key_width, 60.))
             .fill(if running {
-                RED.gamma_multiply(0.12)
+                theme::BG_SUBTLE
             } else {
                 theme::ACCENT
             })
@@ -456,19 +452,20 @@ impl BenchView {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.set_width((ui.available_width() - 132.).max(1.));
-                ui.spacing_mut().item_spacing.y = 2.;
+                ui.spacing_mut().item_spacing.y = 4.;
                 ui.add(Label::new(RichText::new(&info).size(13.).color(TEXT)).truncate())
                     .on_hover_text(info);
-                let color = if live.is_some_and(|p| p.cooling) {
-                    AMBER
-                } else {
-                    MUTED
-                };
-                ui.add(
-                    Label::new(RichText::new(&stats).monospace().size(12.5).color(color))
-                        .truncate(),
-                )
-                .on_hover_text(stats);
+                ui.horizontal(|ui| {
+                    if live.is_some_and(|p| p.cooling) {
+                        let (_, mark) = ui.allocate_space(vec2(6., 14.));
+                        ui.painter().circle_filled(mark.center(), 3., AMBER);
+                    }
+                    ui.add(
+                        Label::new(RichText::new(&stats).monospace().size(12.).color(MUTED))
+                            .truncate(),
+                    )
+                    .on_hover_text(stats);
+                });
             });
             if ui
                 .add_enabled(

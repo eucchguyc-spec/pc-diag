@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     state::{Action, Job, Lang, State},
-    theme::{self, AMBER, BLUE, BORDER, CARD, GREEN, HOVER, MUTED, RED, TEXT},
+    theme::{self, AMBER, MUTED, RED, TEXT},
 };
 
 use diag_model::{DriveMediaKind, DriveStorageReport, HealthGrade, SelfTestRecord};
@@ -56,7 +56,7 @@ fn health(d: &DriveStorageReport) -> (String, Color32) {
         Some((n, grade)) => (
             format!("{n} / 100"),
             match grade {
-                HealthGrade::Excellent | HealthGrade::Good => GREEN,
+                HealthGrade::Excellent | HealthGrade::Good => MUTED,
                 HealthGrade::Caution | HealthGrade::Warning => AMBER,
                 HealthGrade::Danger => RED,
             },
@@ -72,7 +72,7 @@ fn drive_row(ui: &mut Ui, d: &DriveStorageReport, selected: bool, l: Lang) -> eg
         .map(|tag| format!("{tag:?}"))
         .collect::<Vec<_>>()
         .join("  ");
-    let h = if tags.is_empty() { 98. } else { 120. };
+    let h = if tags.is_empty() { 78. } else { 100. };
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), h), egui::Sense::click());
     response.widget_info(|| {
@@ -84,73 +84,58 @@ fn drive_row(ui: &mut Ui, d: &DriveStorageReport, selected: bool, l: Lang) -> eg
         )
     });
     let p = ui.painter_at(rect);
-    let fill = if selected {
-        Color32::from_rgb(19, 30, 48)
-    } else if response.hovered() {
-        HOVER
-    } else {
-        CARD
-    };
-    p.rect_filled(rect, 9., fill);
-    p.rect_stroke(
-        rect,
-        9.,
-        (
-            1.,
-            if response.has_focus() {
-                BLUE
-            } else if selected {
-                BLUE.gamma_multiply(0.58)
-            } else {
-                BORDER
-            },
-        ),
-        egui::StrokeKind::Inside,
-    );
-    let left = rect.left() + 14.;
-    let right = rect.right() - 14.;
-    let head = rect.top() + 19.;
+    theme::row(ui, rect, response.hovered(), selected);
+    if response.has_focus() {
+        p.vline(
+            rect.left() + 1.,
+            rect.shrink(6.).y_range(),
+            (2., theme::ACCENT),
+        );
+    }
+    let left = rect.left() + 10.;
+    let right = rect.right() - 10.;
+    let head = rect.top() + 15.;
     p.text(
         pos2(left, head),
         Align2::LEFT_CENTER,
         format!("{} {:02}", l.t("磁碟", "Disk"), d.device_index),
-        FontId::monospace(13.),
-        if selected { BLUE } else { MUTED },
+        FontId::monospace(12.),
+        if selected { TEXT } else { MUTED },
     );
     p.text(
         pos2(right, head),
         Align2::RIGHT_CENTER,
         media(d),
-        FontId::monospace(13.),
+        FontId::monospace(12.),
         MUTED,
     );
     fitted(
         &p,
-        Rect::from_min_max(pos2(left, head + 15.), pos2(right, head + 35.)),
+        Rect::from_min_max(pos2(left, head + 12.), pos2(right, head + 32.)),
         number(&d.model),
-        FontId::proportional(15.),
+        FontId::proportional(14.),
         TEXT,
     );
-    let y = head + 53.;
+    let y = head + 45.;
     p.text(
         pos2(left, y),
         Align2::LEFT_CENTER,
         capacity(d.capacity_bytes),
-        FontId::monospace(13.),
+        FontId::monospace(12.),
         MUTED,
     );
     p.text(
         pos2((left + right) * 0.5, y),
         Align2::CENTER_CENTER,
         value(temperature(d).map(|t| format!("{t}°C"))),
-        FontId::monospace(13.),
+        FontId::monospace(12.),
         TEXT,
     );
     p.text(
         pos2(right, y),
         Align2::RIGHT_CENTER,
         &score,
-        FontId::monospace(13.),
+        FontId::monospace(12.),
         color,
     );
     if !tags.is_empty() {
@@ -180,6 +165,7 @@ fn drive_list(ui: &mut Ui, s: &mut State, drives: &[DriveStorageReport]) {
         .auto_shrink([false, true])
         .show(ui, |ui| {
             ui.add_enabled_ui(!s.busy(), |ui| {
+                ui.spacing_mut().item_spacing.y = 0.;
                 for d in drives {
                     let selected = s.drive == Some(d.device_index);
                     let response = drive_row(ui, d, selected, l);
@@ -195,55 +181,74 @@ fn drive_list(ui: &mut Ui, s: &mut State, drives: &[DriveStorageReport]) {
 }
 
 fn metrics(ui: &mut Ui, l: Lang, fields: &[(&str, String)]) {
-    for row in fields.chunks(2) {
-        ui.columns(2, |cols| {
-            for (ui, (label, data)) in cols.iter_mut().zip(row) {
-                ui.horizontal(|ui| {
-                    let width = ui.available_width();
-                    let lookup = matches!(*label, "KP41" | "stornvme 129" | "disk 153")
-                        || *label == l.t("嚴重警告", "Critical warning");
-                    let sense = if lookup {
-                        egui::Sense::click()
-                    } else {
-                        egui::Sense::hover()
-                    };
-                    let (rect, response) = ui.allocate_exact_size(vec2(width, 21.), sense);
-                    let painter = ui.painter_at(rect);
-                    let font = FontId::monospace(14.);
-                    let v = painter.layout_no_wrap(data.clone(), font, TEXT);
-                    let split = (rect.right() - v.size().x - 8.).max(rect.left() + width * 0.38);
-                    let mut label_box = rect;
-                    label_box.set_right(split);
-                    fitted(
-                        &painter,
-                        label_box,
-                        label,
-                        FontId::proportional(13.),
-                        if lookup { BLUE } else { MUTED },
-                    );
-                    let mut data_box = rect;
-                    data_box.set_left(split + 5.);
-                    if v.size().x > data_box.width() {
-                        fitted(&painter, data_box, data, FontId::monospace(14.), TEXT);
-                    } else {
-                        painter.galley(
-                            pos2(rect.right() - v.size().x, rect.center().y - v.size().y / 2.),
-                            v,
-                            TEXT,
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = vec2(theme::GROUP_GAP, 0.);
+        for row in fields.chunks(2) {
+            ui.columns(2, |cols| {
+                for (ui, (label, data)) in cols.iter_mut().zip(row) {
+                    ui.horizontal(|ui| {
+                        let width = ui.available_width();
+                        let lookup = matches!(*label, "KP41" | "stornvme 129" | "disk 153")
+                            || *label == l.t("嚴重警告", "Critical warning");
+                        let sense = if lookup {
+                            egui::Sense::click()
+                        } else {
+                            egui::Sense::hover()
+                        };
+                        let (rect, response) =
+                            ui.allocate_exact_size(vec2(width, theme::ROW_HEIGHT), sense);
+                        theme::row(ui, rect, response.hovered() || response.has_focus(), false);
+                        let rect = rect.shrink2(vec2(4., 0.));
+                        let painter = ui.painter_at(rect);
+                        let font = FontId::monospace(theme::DATA_SIZE);
+                        let v = painter.layout_no_wrap(data.clone(), font, TEXT);
+                        let split =
+                            (rect.right() - v.size().x - 8.).max(rect.left() + width * 0.38);
+                        let mut label_box = rect;
+                        label_box.set_right(split);
+                        fitted(
+                            &painter,
+                            label_box,
+                            label,
+                            FontId::proportional(theme::SECTION_SIZE),
+                            if lookup { theme::TEXT_LINK } else { MUTED },
                         );
-                    }
-                    if matches!(*label, "KP41" | "stornvme 129" | "disk 153") {
-                        crate::codes::explain(response, l, label, None);
-                    } else if *label == l.t("嚴重警告", "Critical warning") {
-                        let fields = crate::codes::Fields::from([("mask".into(), data.clone())]);
-                        crate::codes::explain(response, l, "NVMe CriticalWarning", Some(&fields));
-                    } else {
-                        response.on_hover_text(format!("{label}   {data}"));
-                    }
-                });
-            }
-        });
-    }
+                        let mut data_box = rect;
+                        data_box.set_left(split + 5.);
+                        if v.size().x > data_box.width() {
+                            fitted(
+                                &painter,
+                                data_box,
+                                data,
+                                FontId::monospace(theme::DATA_SIZE),
+                                TEXT,
+                            );
+                        } else {
+                            painter.galley(
+                                pos2(rect.right() - v.size().x, rect.center().y - v.size().y / 2.),
+                                v,
+                                TEXT,
+                            );
+                        }
+                        if matches!(*label, "KP41" | "stornvme 129" | "disk 153") {
+                            crate::codes::explain(response, l, label, None);
+                        } else if *label == l.t("嚴重警告", "Critical warning") {
+                            let fields =
+                                crate::codes::Fields::from([("mask".into(), data.clone())]);
+                            crate::codes::explain(
+                                response,
+                                l,
+                                "NVMe CriticalWarning",
+                                Some(&fields),
+                            );
+                        } else {
+                            response.on_hover_text(format!("{label}   {data}"));
+                        }
+                    });
+                }
+            });
+        }
+    });
 }
 fn smart(ui: &mut Ui, d: &DriveStorageReport, l: Lang) {
     let pct = |v: Option<u8>| value(v.map(|n| format!("{n}%")));
@@ -334,12 +339,12 @@ fn test_status(r: Option<&SelfTestRecord>, l: Lang) -> String {
 
 fn details(ui: &mut Ui, s: &mut State, d: &DriveStorageReport) {
     let l = s.lang;
-    theme::card().show(ui, |ui| {
+    theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 6.;
         ui.horizontal_wrapped(|ui| {
             subheading(ui, number(&d.model));
-            theme::badge(ui, media(d), BLUE);
+            theme::label(ui, media(d));
             for tag in &d.tags {
                 theme::badge(ui, &format!("{tag:?}"), AMBER);
             }
@@ -348,7 +353,7 @@ fn details(ui: &mut Ui, s: &mut State, d: &DriveStorageReport) {
             theme::label(ui, l.t("韌體", "Firmware"));
             theme::mono(ui, number(&d.firmware));
             if let Some(p) = &d.pcie_link {
-                ui.separator();
+                ui.add_space(12.);
                 theme::label(ui, l.t("PCIe 目前 / 上限", "PCIe now / max"));
                 theme::mono(
                     ui,
@@ -360,10 +365,11 @@ fn details(ui: &mut Ui, s: &mut State, d: &DriveStorageReport) {
                 );
             }
         });
-        divider(ui);
+        theme::group_gap(ui);
         subheading(ui, "SMART");
-        smart(ui, d, l);
         divider(ui);
+        smart(ui, d, l);
+        theme::group_gap(ui);
         let b = d.linked_event_counts.as_ref();
         let unsafe_count = b
             .and_then(|b| b.smart_unsafe_shutdowns)
@@ -381,7 +387,7 @@ fn details(ui: &mut Ui, s: &mut State, d: &DriveStorageReport) {
         if let Some(binding) = b {
             crate::views::native::linked(ui, l, &binding.event_locations, &[]);
         }
-        divider(ui);
+        theme::group_gap(ui);
         let test = d.self_test.as_ref();
         let status = test_status(test, l);
         let can_start = !s.busy()
@@ -424,7 +430,9 @@ fn details(ui: &mut Ui, s: &mut State, d: &DriveStorageReport) {
                     theme::mono(ui, &format!("{v} h"));
                 }
                 if let Some(err) = &r.error {
-                    ui.label(egui::RichText::new(err).monospace().color(AMBER));
+                    let (_, mark) = ui.allocate_space(vec2(6., 14.));
+                    ui.painter().circle_filled(mark.center(), 3., AMBER);
+                    theme::mono(ui, err);
                 }
             });
         }
@@ -475,9 +483,14 @@ pub(super) fn show(
     ui.horizontal_wrapped(|ui| {
         theme::title(ui, l.t("儲存裝置", "Storage"));
         ui.add_space(6.);
-        ui.selectable_value(&mut s.bench_tab, false, l.t("健康與掃描", "Health & scan"));
+        theme::tab_value(
+            ui,
+            &mut s.bench_tab,
+            false,
+            l.t("健康與掃描", "Health & scan"),
+        );
         ui.add_enabled_ui(!drives.is_empty() && !offline, |ui| {
-            ui.selectable_value(&mut s.bench_tab, true, l.t("速度測試", "Speed test"));
+            theme::tab_value(ui, &mut s.bench_tab, true, l.t("速度測試", "Speed test"));
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if let Some(disk) = drives.iter().find(|d| Some(d.device_index) == s.drive) {
@@ -504,7 +517,7 @@ pub(super) fn show(
             }
         });
     });
-    ui.add_space(6.);
+    theme::group_gap(ui);
     let disk = drives.iter().find(|d| Some(d.device_index) == s.drive);
     if s.bench_tab
         && let Some(d) = disk
@@ -525,10 +538,11 @@ pub(super) fn show(
             .is_some_and(|map| Some(map.drive_index) == s.drive || offline);
     if show_map_first {
         scan_panel(ui, s, texture, disk.is_some());
-        ui.add_space(6.);
+        theme::group_gap(ui);
     }
     if !drives.is_empty() {
         ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = theme::GROUP_GAP;
             let list_width = (ui.available_width() * 0.255).clamp(224., 300.);
             ui.allocate_ui_with_layout(
                 vec2(list_width, 408.),
@@ -539,10 +553,11 @@ pub(super) fn show(
                 },
             );
             ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.;
                 if let Some(d) = drives.iter().find(|d| Some(d.device_index) == s.drive) {
                     ui.push_id(d.device_index, |ui| details(ui, s, d));
                 } else {
-                    theme::card().show(ui, |ui| {
+                    theme::section().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         theme::label(ui, l.t("離線檢查點", "Offline checkpoint"));
                         if let Some(m) = &s.surface {
@@ -564,7 +579,7 @@ pub(super) fn show(
     }
     s.focus = None;
     if !show_map_first {
-        ui.add_space(6.);
+        theme::group_gap(ui);
         scan_panel(
             ui,
             s,

@@ -83,12 +83,18 @@ fn row(ui: &mut Ui, items: &[(&str, String, f32, Color32)]) -> egui::Response {
             pos2(left, top.bottom() + 1.),
             pos2(right - 4., rect.bottom()),
         );
-        fitted(ui.painter(), top, label, FontId::proportional(12.5), MUTED);
+        fitted(
+            ui.painter(),
+            top,
+            label,
+            FontId::proportional(theme::SECTION_SIZE),
+            MUTED,
+        );
         fitted(
             ui.painter(),
             bottom,
             text,
-            FontId::monospace(if rect.width() < 970. { 13. } else { 14. }),
+            FontId::monospace(theme::DATA_SIZE),
             *color,
         );
         left = right;
@@ -108,7 +114,7 @@ pub(super) fn show(
     ui.add(
         egui::ProgressBar::new(progress as f32)
             .desired_height(4.)
-            .fill(BLUE),
+            .fill(theme::DATA_SERIES),
     );
     let running = active && !paused && !m.cooling && m.status == ScanStatus::Scanning;
     let rates = rate.update(m.elapsed_ms, m.bytes_processed, m.bytes_scanned, running);
@@ -143,7 +149,7 @@ pub(super) fn show(
             l.t("進度", "Progress"),
             format!("{:.2}%", progress * 100.),
             81.,
-            BLUE,
+            TEXT,
         ),
         (
             l.t("速度", "Read rate"),

@@ -3,13 +3,16 @@ pub mod apply;
 pub mod download;
 pub mod keys;
 pub mod manifest;
+mod network;
 pub mod rules_updater;
 pub mod service;
 mod verify;
 pub use apply::{cleanup_old_artifacts, spawn_updated_exe};
 pub use service::{AttachedServiceOverwriteDecision, evaluate_attached_service_path};
 
-use diag_model::{UpdateConfig, UpdateManifest, UpdateState};
+use diag_model::{
+    UpdateCheckTrigger, UpdateConfig, UpdateManifest, UpdatePromptDecision, UpdateState,
+};
 use manifest::Verified;
 use std::{fs::File, io, path::Path};
 
@@ -58,6 +61,12 @@ pub enum Error {
     Disabled,
     #[error("UpdateNetworkUnavailable")]
     Network,
+    #[error("UpdateNetworkUnavailable [{code} {target} attempt={attempt}]")]
+    Transport {
+        code: &'static str,
+        target: &'static str,
+        attempt: u8,
+    },
     #[error("UpdateHTTP {0}")]
     Http(u16),
     #[error("UpdateSignatureInvalid")]
@@ -104,14 +113,29 @@ fn decision(
     manual: bool,
     allow_downgrade: bool,
 ) -> Result<UpdateState> {
-    if !manifest::offer(VERSION, &manifest.version, allow_downgrade)? {
+    if !manifest::offer(VERSION, &manifest.version, manual && allow_downgrade)? {
         return Ok(UpdateState::UpToDate {
             checked_at_utc: std::time::SystemTime::now().into(),
         });
     }
-    if !manual && cfg.skipped_version == manifest.version {
+    if !manual
+        && manifest::evaluate_update_prompt(
+            VERSION,
+            &manifest.version,
+            &cfg.skipped_version,
+            UpdateCheckTrigger::StartupAuto,
+            false,
+            false,
+        )? == UpdatePromptDecision::Suppress
+    {
         return Ok(UpdateState::Skipped {
             version: manifest.version,
+        });
+    }
+    if manifest::requires_manual_install(&manifest)? {
+        return Ok(UpdateState::ReadOnlyLocation {
+            manifest,
+            reason: Error::Minimum.to_string(),
         });
     }
     if !apply::is_directory_writable(root) {
@@ -126,10 +150,28 @@ pub fn check(
     manual: bool,
     allow_downgrade: bool,
 ) -> Result<UpdateState> {
+    check_cancellable(cfg, root, manual, allow_downgrade, &|| false)
+}
+
+pub fn check_cancellable(
+    cfg: &UpdateConfig,
+    root: &Path,
+    manual: bool,
+    allow_downgrade: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<UpdateState> {
+    if !manual && (!cfg.enabled || !cfg.check_on_startup) {
+        return Ok(UpdateState::Idle);
+    }
+    let trigger = if manual {
+        UpdateCheckTrigger::Manual
+    } else {
+        UpdateCheckTrigger::StartupAuto
+    };
     decision(
         cfg,
         root,
-        download::fetch_latest_manifest(cfg)?.0,
+        download::fetch_latest_manifest(cfg, trigger, cancelled)?.0,
         manual,
         allow_downgrade,
     )
@@ -146,9 +188,12 @@ pub fn install(
     mut emit: impl FnMut(UpdateState),
     prepare: impl FnOnce(bool) -> io::Result<()>,
 ) -> Result<UpdateState> {
-    let signed = download::fetch_latest_manifest(cfg)?;
+    let signed = download::fetch_latest_manifest(cfg, UpdateCheckTrigger::Manual, &cancelled)?;
     if &signed.0 != displayed || !manifest::offer(VERSION, &signed.0.version, allow_downgrade)? {
         return Err(Error::Changed);
+    }
+    if manifest::requires_manual_install(&signed.0)? {
+        return Err(Error::Minimum);
     }
     if cancelled() {
         return Err(Error::Cancelled);
@@ -186,6 +231,11 @@ fn commit_release(
     cancelled: impl Fn() -> bool,
     prepare: impl FnOnce(bool) -> io::Result<()>,
 ) -> Result<UpdateState> {
+    // A verified manifest can still require manual installation. Enforce
+    // that requirement even for a caller bypassing the UI decision path.
+    if manifest::requires_manual_install(&signed.0)? {
+        return Err(Error::Minimum);
+    }
     let _lock = apply::InstallLock::acquire(root)?;
     apply::prepare_staging(root)?;
     struct Staging<'a>(&'a Path);

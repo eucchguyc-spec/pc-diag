@@ -217,10 +217,7 @@ impl Monitor {
                 (Some(2000), "2 s"),
                 (None, l.t("暫停", "Pause")),
             ] {
-                if ui
-                    .selectable_label(active.then_some(self.interval_ms) == value, name)
-                    .clicked()
-                {
+                if theme::tab(ui, active.then_some(self.interval_ms) == value, name).clicked() {
                     actions.push(Action::SensorPeriod(value));
                 }
             }
@@ -239,11 +236,11 @@ impl Monitor {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(report) = &self.source {
                     let time = crate::clock::get(ui).tagged(report.sampled_at_utc, "%H:%M:%S");
-                    ui.label(RichText::new(time).monospace().size(12.5).color(MUTED));
+                    ui.label(RichText::new(time).monospace().size(12.).color(MUTED));
                     let (rect, _) = ui.allocate_exact_size(vec2(10., 12.), egui::Sense::hover());
                     ui.painter().circle_filled(
                         rect.center(),
-                        3.5,
+                        3.,
                         if active { GREEN } else { AMBER },
                     );
                     if ui.available_width() > 175. {
@@ -422,6 +419,6 @@ pub fn show(ui: &mut Ui, state: &mut State) {
     view.rebuild();
     view.toolbar(ui, state.lang, &state.sensors, &mut state.actions);
     view.rebuild();
-    ui.add_space(4.);
+    ui.add_space(12.);
     table::draw(ui, view, state.lang, state.sensors.live);
 }

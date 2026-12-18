@@ -59,9 +59,9 @@ pub fn index(ui: &Ui) -> KnownErrorsIndex {
 pub fn controls(ui: &mut Ui, l: Lang, p: &Panel, can_save: bool) -> Option<Action> {
     let mut action = None;
     let s = &p.status;
-    let flash = p
-        .highlight
-        .is_some_and(|t| t.elapsed() < Duration::from_secs(10));
+    let flash = s.last_outcome != "failed"
+        && p.highlight
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(10));
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 5.;
         let last = s
@@ -120,9 +120,13 @@ pub fn controls(ui: &mut Ui, l: Lang, p: &Panel, can_save: bool) -> Option<Actio
             } else if p.checking {
                 (l.t("驗證中…", "Verifying…").into(), BLUE)
             } else if s.last_outcome == "failed" {
+                let why = s
+                    .last_error
+                    .as_deref()
+                    .and_then(|code| crate::updates::failure_reason(l, code))
+                    .unwrap_or_else(|| l.t("檢查失敗", "Check failed"));
                 (
-                    l.t("檢查失敗，保留現有規則", "Check failed · retained rules")
-                        .into(),
+                    format!("{why} · {}", l.t("保留現有規則", "Rules retained")),
                     AMBER,
                 )
             } else if s.last_outcome == "incompatible" {

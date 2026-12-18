@@ -93,7 +93,7 @@ fn request(ui: &mut Ui, l: Lang, c: &mut Config) {
                     .suffix(" MiB"),
             );
         } else {
-            ui.label(mono(l.t("安全上限", "Safe maximum"), BLUE));
+            ui.label(mono(l.t("安全上限", "Safe maximum"), MUTED));
         }
     });
 }
@@ -105,7 +105,7 @@ fn passes(ui: &mut Ui, l: Lang, c: &mut Config) {
         ui.spacing_mut().button_padding.x = 6.;
         ui.add(egui::DragValue::new(&mut c.passes).range(1..=999));
         for passes in [1, 3, 5, 10, 20] {
-            ui.selectable_value(&mut c.passes, passes, passes.to_string());
+            theme::tab_value(ui, &mut c.passes, passes, &passes.to_string());
         }
     });
 }
@@ -195,8 +195,8 @@ fn pattern_matrix(ui: &mut Ui, l: Lang, c: &mut Config) {
     let selected = c.patterns();
     ui.horizontal_wrapped(|ui| {
         heading(ui, l.t("測試項目", "Test patterns"));
-        let tint = if selected.is_empty() { AMBER } else { BLUE };
-        theme::badge(ui, &format!("{} / 15", selected.len()), tint);
+        let tint = if selected.is_empty() { AMBER } else { MUTED };
+        ui.label(mono(format!("{} / 15", selected.len()), tint));
         if selected.is_empty() {
             ui.colored_label(AMBER, l.t("請最少選一項", "Select at least one pattern"));
         }
@@ -216,11 +216,12 @@ fn pattern_matrix(ui: &mut Ui, l: Lang, c: &mut Config) {
             }
         });
     });
+    theme::divider(ui);
     let cols = if ui.available_width() < 760. { 2 } else { 3 };
-    let gap = 8.;
+    let gap = theme::GROUP_GAP;
     let width = (ui.available_width() - gap * (cols - 1) as f32) / cols as f32;
     for (row, chunk) in Pattern::ALL.chunks(cols).enumerate() {
-        let (_, line) = ui.allocate_space(vec2(ui.available_width(), 36.));
+        let (_, line) = ui.allocate_space(vec2(ui.available_width(), theme::ROW_HEIGHT));
         for (col, &id) in chunk.iter().enumerate() {
             let n = row * cols + col + 1;
             let active = selected.contains(&id);
@@ -239,37 +240,12 @@ fn pattern_matrix(ui: &mut Ui, l: Lang, c: &mut Config) {
             });
             let hover = response.hovered() || response.has_focus();
             let hammer = id == Pattern::RowHammerBestEffort;
-            let tint = if hammer { AMBER } else { BLUE };
+            let tint = if hammer { AMBER } else { TEXT };
+            theme::row(ui, rect, hover, false);
             let p = ui.painter_at(rect);
-            p.rect_filled(
-                rect,
-                6.,
-                if hover {
-                    HOVER
-                } else if active {
-                    tint.gamma_multiply(0.08)
-                } else {
-                    CONTROL
-                },
-            );
-            p.rect_stroke(
-                rect,
-                6.,
-                (
-                    1.,
-                    if hover {
-                        tint
-                    } else if active {
-                        tint.gamma_multiply(0.4)
-                    } else {
-                        BORDER
-                    },
-                ),
-                StrokeKind::Inside,
-            );
-            let x = rect.left() + 18.;
+            let x = rect.left() + 11.;
             let y = rect.center().y;
-            let mark = Rect::from_center_size(pos2(x, y), vec2(15., 15.));
+            let mark = Rect::from_center_size(pos2(x, y), vec2(14., 14.));
             if active {
                 p.rect_filled(mark, 3., tint);
                 p.line_segment([pos2(x - 4., y), pos2(x - 1., y + 3.)], (1.8, theme::BG));
@@ -289,8 +265,8 @@ fn pattern_matrix(ui: &mut Ui, l: Lang, c: &mut Config) {
                 pos2(x + 16., y),
                 Align2::LEFT_CENTER,
                 format!("{n:02}"),
-                FontId::monospace(12.),
-                if active { tint } else { MUTED },
+                FontId::monospace(theme::DATA_SIZE),
+                TEXT_MUTED,
             );
             let label = if hammer {
                 l.t("Row Hammer 模擬", "Row Hammer simulation")
@@ -301,7 +277,7 @@ fn pattern_matrix(ui: &mut Ui, l: Lang, c: &mut Config) {
                 pos2(x + 39., y),
                 Align2::LEFT_CENTER,
                 label,
-                FontId::monospace(12.4),
+                FontId::monospace(theme::DATA_SIZE),
                 if hammer {
                     AMBER
                 } else if active {
@@ -321,21 +297,20 @@ fn pattern_matrix(ui: &mut Ui, l: Lang, c: &mut Config) {
     if c.enable_row_hammer {
         ui.horizontal_wrapped(|ui| {
             theme::badge(ui, l.t("Row Hammer 模擬", "Row Hammer simulation"), AMBER);
-            ui.colored_label(AMBER, description(l, Pattern::RowHammerBestEffort));
+            ui.label(mono(description(l, Pattern::RowHammerBestEffort), MUTED));
         });
     }
 }
 
 pub(super) fn show(ui: &mut Ui, l: Lang, c: &mut Config, installed: Option<u64>) {
-    card(ui, |ui| {
+    section(ui, |ui| {
         ui.horizontal(|ui| {
             heading(ui, l.t("測試設定", "Test configuration"));
             if let Some(mib) = installed {
-                theme::badge(
-                    ui,
-                    &format!("{:.1} GiB  ·  SMBIOS", mib as f64 / 1024.),
+                ui.label(mono(
+                    format!("{:.1} GiB  ·  SMBIOS", mib as f64 / 1024.),
                     MUTED,
-                );
+                ));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 theme::label(
@@ -347,6 +322,7 @@ pub(super) fn show(ui: &mut Ui, l: Lang, c: &mut Config, installed: Option<u64>)
                 );
             });
         });
+        theme::divider(ui);
         ui.columns(2, |cols| {
             choose(&mut cols[0], l, c);
             passes(&mut cols[1], l, c);
@@ -358,7 +334,8 @@ pub(super) fn show(ui: &mut Ui, l: Lang, c: &mut Config, installed: Option<u64>)
         });
         limits(ui, l, c);
         if c.cache_bypass_mode == Cache::Off {
-            ui.colored_label(
+            theme::notice(
+                ui,
                 AMBER,
                 l.t(
                     "快取繞過已停用 · 對照模式",
@@ -367,7 +344,7 @@ pub(super) fn show(ui: &mut Ui, l: Lang, c: &mut Config, installed: Option<u64>)
             );
         }
     });
-    card(ui, |ui| pattern_matrix(ui, l, c));
+    section(ui, |ui| pattern_matrix(ui, l, c));
 }
 
 #[cfg(test)]

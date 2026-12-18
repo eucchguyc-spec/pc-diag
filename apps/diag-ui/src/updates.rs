@@ -5,29 +5,57 @@ use crate::{
     state::{Action, Lang, State},
     theme::{self, AMBER, BLUE, GREEN, HOVER, MUTED, RED, TEXT},
 };
-use diag_model::{UpdateManifest, UpdateState};
-use eframe::egui::{
-    self, Align, Color32, Context, FontId, Layout, Rect, RichText, Sense, StrokeKind, Ui, pos2,
-    vec2,
-};
+use diag_model::{UpdateCheckTrigger, UpdateManifest, UpdatePromptDecision, UpdateState};
+use eframe::egui::{self, Align, Context, FontId, Layout, Rect, RichText, Sense, Ui, pos2, vec2};
 use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Intent {
-    Check { manual: bool },
+    Check,
     Install,
     Skip,
+    Later,
+    ResetSkip,
+    SetStartup(bool),
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SettingNotice {
+    SessionOnly,
+    Failed,
+}
+
 pub(crate) struct Panel {
     pub visible: bool,
     pub releases: Option<String>,
+    pub enabled: bool,
+    pub check_on_startup: bool,
+    pub skipped_version: String,
+    pub saving: bool,
+    pub notice: Option<SettingNotice>,
     status: UpdateState,
     running: Option<Intent>,
     transfer: Option<Instant>,
     // Retain the verified offer for release notes while streaming an asset.
     details: Option<UpdateManifest>,
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        Self {
+            visible: false,
+            releases: None,
+            enabled: true,
+            check_on_startup: true,
+            skipped_version: String::new(),
+            saving: false,
+            notice: None,
+            status: UpdateState::Idle,
+            running: None,
+            transfer: None,
+            details: None,
+        }
+    }
 }
 
 impl Panel {
@@ -36,7 +64,53 @@ impl Panel {
     }
 
     pub fn writing(&self) -> bool {
-        matches!(self.running, Some(Intent::Install | Intent::Skip))
+        self.installing() || self.saving
+    }
+
+    // Both classes have been authenticated. Only offered() permits installation.
+    pub fn candidate(&self) -> Option<&UpdateManifest> {
+        match &self.status {
+            UpdateState::UpdateAvailable { manifest }
+            | UpdateState::ReadOnlyLocation { manifest, .. } => Some(manifest),
+            _ => None,
+        }
+    }
+
+    pub fn accept_startup(&mut self, status: UpdateState, busy: bool, dismissed: bool) {
+        if !self.enabled
+            || !self.check_on_startup
+            || self.visible
+            || self.running.is_some()
+            || self.saving
+        {
+            return;
+        }
+        let manifest = match &status {
+            UpdateState::UpdateAvailable { manifest }
+            | UpdateState::ReadOnlyLocation { manifest, .. } => manifest,
+            _ => return,
+        };
+        let decision = diag_updater::manifest::evaluate_update_prompt(
+            diag_updater::VERSION,
+            &manifest.version,
+            &self.skipped_version,
+            UpdateCheckTrigger::StartupAuto,
+            busy,
+            dismissed,
+        );
+        match decision {
+            Ok(UpdatePromptDecision::ShowModal) => self.visible = true,
+            Ok(UpdatePromptDecision::BadgeOnly) => {}
+            _ => return,
+        }
+        self.accept(status);
+    }
+
+    pub fn preference_saved(&mut self) -> bool {
+        self.notice = None;
+        self.visible
+            && self.skipped_version.is_empty()
+            && matches!(self.status, UpdateState::Skipped { .. })
     }
 
     pub fn offered(&self) -> Option<&UpdateManifest> {
@@ -62,7 +136,8 @@ impl Panel {
     pub fn begin(&mut self, intent: Intent) {
         self.running = Some(intent);
         self.transfer = None;
-        if matches!(intent, Intent::Check { .. }) {
+        if intent == Intent::Check {
+            self.notice = None;
             self.accept(UpdateState::Checking);
         }
     }
@@ -111,29 +186,24 @@ fn header_button(ui: &mut Ui, rect: Rect, label: &str, tip: &str, badge: bool) -
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
     let p = ui.painter_at(rect);
     let active = response.hovered() || response.has_focus();
-    let tint = if badge {
-        CYAN
-    } else if active {
-        TEXT
-    } else {
-        MUTED
-    };
+    let tint = if badge || active { TEXT } else { MUTED };
+    if active {
+        p.rect_filled(rect, theme::RADIUS_CONTROL, HOVER);
+    }
     if badge {
-        p.rect_filled(
-            rect,
-            6.,
-            CYAN.gamma_multiply(if active { 0.18 } else { 0.1 }),
-        );
-        p.rect_stroke(rect, 6., (1., CYAN.gamma_multiply(0.4)), StrokeKind::Inside);
-    } else if active {
-        p.rect_filled(rect, 6., HOVER);
+        p.circle_filled(rect.left_center() + vec2(5., 0.), 3., theme::DATA_SERIES);
     }
     crate::shell::focus(ui, &response);
     let mut layout =
         egui::text::LayoutJob::simple_singleline(label.to_owned(), FontId::monospace(12.5), tint);
-    layout.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 10.);
+    layout.wrap =
+        egui::text::TextWrapping::truncate_at_width(rect.width() - if badge { 16. } else { 10. });
     let galley = p.layout_job(layout);
-    p.galley(rect.center() - galley.size() * 0.5, galley, tint);
+    p.galley(
+        rect.center() + vec2(if badge { 4. } else { 0. }, 0.) - galley.size() * 0.5,
+        galley,
+        tint,
+    );
     response.on_hover_text(tip).clicked()
 }
 
@@ -168,22 +238,24 @@ pub(crate) fn toolbar(ui: &mut Ui, s: &mut State, right: &mut f32, y: f32) {
     }
     if open && s.picker.is_none() {
         s.updates.visible = true;
-        if manual && s.updates.running.is_none() {
-            s.send(Action::Update(Intent::Check { manual: true }));
+        if manual && s.updates.running.is_none() && !s.updates.saving {
+            s.send(Action::Update(Intent::Check));
         }
     }
 }
 
-fn release_notes(ui: &mut Ui, l: Lang, m: &UpdateManifest, screen_height: f32) {
+fn release_notes(ui: &mut Ui, l: Lang, m: &UpdateManifest, screen_height: f32, link: Option<&str>) {
     ui.horizontal(|ui| {
+        theme::label(ui, l.t("目前版本", "Current"));
         theme::mono(ui, concat!("v", env!("CARGO_PKG_VERSION")));
         ui.label(RichText::new("→").color(MUTED));
+        theme::label(ui, l.t("最新版本", "Latest"));
         ui.label(
             RichText::new(format!("v{}", m.version))
                 .monospace()
                 .strong()
-                .color(CYAN)
-                .size(19.),
+                .color(TEXT)
+                .size(18.),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             theme::badge(
@@ -199,19 +271,24 @@ fn release_notes(ui: &mut Ui, l: Lang, m: &UpdateManifest, screen_height: f32) {
             ui,
             &format!("·  {} UTC", m.published_at_utc.format("%Y-%m-%d %H:%M")),
         );
+        if let Some(url) = link {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                release_button(ui, l, url, false);
+            });
+        }
     });
     theme::label(ui, l.t("版本說明", "Release notes"));
     egui::Frame::new()
         .fill(theme::BG)
         .inner_margin(11)
-        .corner_radius(6)
+        .corner_radius(0)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             // Release notes are text only. They cannot cause remote image loads,
             // register executable links or override the validated Releases URL.
             egui::ScrollArea::vertical()
                 .id_salt(("update-notes", &m.version))
-                .max_height((screen_height - 430.).clamp(65., 170.))
+                .max_height((screen_height - 455.).clamp(60., 170.))
                 .show(ui, |ui| {
                     let notes = m.notes_markdown.trim();
                     ui.add(
@@ -222,7 +299,7 @@ fn release_notes(ui: &mut Ui, l: Lang, m: &UpdateManifest, screen_height: f32) {
                 });
         });
     ui.label(RichText::new(l.t(
-        "保留 config.toml、reports/、snapshots/、logs/。若有 drivers/pawnio/，會先卸載本程式管理的服務再覆寫。共用服務使用本機副本時會中止更新。",
+        "保留 config.toml、reports/、snapshots/、logs/。若更新包含 drivers/pawnio/，會自動停用本程式管理的服務再覆寫。共用服務佔用本機副本時會中止更新。",
         "Keeps config.toml, reports/, snapshots/ and logs/. Bundled drivers/pawnio/ files replace local copies after our managed service stops. A shared service using those files blocks installation."
     )).color(MUTED).size(13.));
 }
@@ -250,6 +327,43 @@ fn progress(downloaded: u64, total: u64, seconds: f64) -> (f32, String) {
     )
 }
 
+/// The application reports a code plus technical details. Rules status
+/// carries just the code. Only return fixed local text for either channel.
+pub(crate) fn failure_reason(l: Lang, message: &str) -> Option<&'static str> {
+    let code = message
+        .strip_prefix("UpdateNetworkUnavailable [")
+        .and_then(|details| details.split([' ', ']']).next())
+        .unwrap_or(message);
+    Some(match code {
+        "DnsTimeout" => l.t("DNS 查詢逾時", "DNS lookup timed out"),
+        "DnsFailure" => l.t("DNS 無法解析主機名稱", "DNS lookup failed"),
+        "ConnectTimeout" => l.t("建立連線逾時", "Connection timed out"),
+        "ResponseTimeout" => l.t("等候伺服器回應逾時", "Response timed out"),
+        "BodyTimeout" => l.t("讀取回應內容逾時", "Response body timed out"),
+        "TotalTimeout" => l.t("已超過整體時限", "Overall time limit reached"),
+        "ConnectionLost" => l.t("網絡連線中斷", "Connection interrupted"),
+        "TlsFailure" => l.t("TLS 安全連線失敗", "TLS handshake failed"),
+        "TransportError" | "UpdateNetworkUnavailable" => {
+            l.t("網絡請求失敗", "Network request failed")
+        }
+        "UpdateHTTP 403" => l.t("HTTP 403 拒絕存取", "HTTP 403 forbidden"),
+        "UpdateHTTP 404" => l.t("HTTP 404 找不到檔案", "HTTP 404 file not found"),
+        "UpdateHTTP 429" => l.t("HTTP 429 請求過多", "HTTP 429 too many requests"),
+        "UpdateHTTP 502" => l.t("HTTP 502 閘道錯誤", "HTTP 502 bad gateway"),
+        "UpdateHTTP 503" => l.t("HTTP 503 服務暫停", "HTTP 503 service unavailable"),
+        "UpdateHTTP 504" => l.t("HTTP 504 閘道逾時", "HTTP 504 gateway timeout"),
+        s if s.starts_with("UpdateHTTP ") => l.t("HTTP 回應異常", "Unexpected HTTP response"),
+        "UpdateSignatureInvalid" => l.t("Ed25519 簽章不符", "Invalid Ed25519 signature"),
+        "UpdateAssetHashMismatch" => l.t("SHA-256 不符", "SHA-256 mismatch"),
+        "UpdateAssetSizeMismatch" => l.t("檔案大小不符", "File size mismatch"),
+        "UpdateManifestInvalid" => l.t("更新資料格式無效", "Invalid update data"),
+        "UpdateVersionInvalid" => l.t("版本驗證失敗", "Version check failed"),
+        "UpdateUrlNotAllowed" => l.t("不允許此更新來源", "Update source not allowed"),
+        "UpdatePublicKeyNotBound" => l.t("未綁定發佈公鑰", "Missing verification key"),
+        _ => return None,
+    })
+}
+
 fn explanation(l: Lang, message: &str) -> Option<&'static str> {
     [
         (
@@ -271,11 +385,6 @@ fn explanation(l: Lang, message: &str) -> Option<&'static str> {
             "UpdateDisabled",
             "已在 config.toml 停用更新。",
             "Updates are disabled in config.toml.",
-        ),
-        (
-            "UpdateNetworkUnavailable",
-            "暫時無法連線至 GitHub Releases。",
-            "GitHub Releases is temporarily unreachable.",
         ),
         (
             "UpdateSignatureInvalid",
@@ -306,6 +415,7 @@ fn explanation(l: Lang, message: &str) -> Option<&'static str> {
     ]
     .into_iter()
     .find_map(|(code, zh, en)| message.contains(code).then(|| l.t(zh, en)))
+    .or_else(|| failure_reason(l, message))
 }
 
 fn status(ui: &mut Ui, l: Lang, panel: &Panel, install_allowed: bool) {
@@ -318,7 +428,7 @@ fn status(ui: &mut Ui, l: Lang, panel: &Panel, install_allowed: bool) {
             });
         }
         UpToDate { checked_at_utc } => {
-            ui.colored_label(GREEN, l.t("已是最新版本", "Up to date"));
+            theme::notice(ui, GREEN, l.t("目前已是最新版本", "Up to date"));
             theme::mono(
                 ui,
                 &format!(
@@ -335,7 +445,8 @@ fn status(ui: &mut Ui, l: Lang, panel: &Panel, install_allowed: bool) {
             });
         }
         UpdateAvailable { .. } if !install_allowed => {
-            ui.colored_label(
+            theme::notice(
+                ui,
                 AMBER,
                 l.t(
                     "待目前工作完成後即可更新。",
@@ -365,24 +476,37 @@ fn status(ui: &mut Ui, l: Lang, panel: &Panel, install_allowed: bool) {
             });
         }
         ReadyToRestart { version } => {
-            ui.colored_label(
+            theme::notice(
+                ui,
                 GREEN,
                 format!("v{version}  ·  {}", l.t("準備重新啟動", "Restarting")),
             );
         }
-        ReadOnlyLocation { reason, .. } => {
-            ui.colored_label(
-                AMBER,
-                l.t(
-                    "安裝位置唯讀，請到 GitHub Releases 下載。",
-                    "Read-only location. Download from GitHub Releases.",
-                ),
-            );
-            theme::label(ui, reason);
+        ReadOnlyLocation { reason, manifest } => {
+            if reason == "UpdateRequiresManualInstall" {
+                let min = manifest.min_supported_from.as_deref().unwrap_or("—");
+                theme::notice(
+                    ui,
+                    AMBER,
+                    match l {
+                        Lang::Zh => format!("原地更新需要 v{min} 或以上，請手動下載。"),
+                        Lang::En => {
+                            format!("In-place update requires v{min} or later. Download manually.")
+                        }
+                    },
+                );
+            } else {
+                theme::notice(
+                    ui,
+                    AMBER,
+                    l.t(
+                        "安裝位置唯讀，請到 GitHub Releases 下載。",
+                        "Read-only location. Download from GitHub Releases.",
+                    ),
+                );
+            }
         }
-        Skipped { version } => {
-            ui.label(format!("{} v{version}", l.t("已跳過", "Skipped")));
-        }
+        Skipped { .. } => {}
         Failed { message } => {
             ui.colored_label(RED, l.t("更新未完成", "Update unsuccessful"));
             if let Some(note) = explanation(l, message) {
@@ -402,94 +526,166 @@ fn status(ui: &mut Ui, l: Lang, panel: &Panel, install_allowed: bool) {
     }
 }
 
+fn preferences(ui: &mut Ui, l: Lang, panel: &Panel, can_save: bool) -> Option<Intent> {
+    let mut action = None;
+    ui.horizontal(|ui| {
+        let mut check = panel.check_on_startup;
+        let toggle = egui::Checkbox::new(
+            &mut check,
+            l.t("啟動時自動檢查更新", "Check for updates at startup"),
+        );
+        if ui.add_enabled(panel.enabled && can_save, toggle).changed() {
+            action = Some(Intent::SetStartup(check));
+        }
+        if !panel.skipped_version.is_empty() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add_enabled(can_save, egui::Button::new(l.t("重設", "Reset")).small())
+                    .clicked()
+                {
+                    action = Some(Intent::ResetSkip);
+                }
+                let label = format!("{} v{}", l.t("已跳過", "Skipped"), panel.skipped_version);
+                ui.add(
+                    egui::Label::new(RichText::new(&label).monospace().size(12.5).color(AMBER))
+                        .truncate(),
+                )
+                .on_hover_text(label);
+            });
+        }
+    });
+    if let Some(notice) = panel.notice {
+        let msg = match notice {
+            SettingNotice::SessionOnly => l.t(
+                "目前目錄唯讀，僅本次啟動略過",
+                "Read-only location. Skipped for this session only.",
+            ),
+            SettingNotice::Failed => l.t(
+                "設定未能儲存，原有設定已保留",
+                "Could not save. Previous settings retained.",
+            ),
+        };
+        theme::notice(ui, AMBER, msg);
+    }
+    action
+}
+
+fn release_button(ui: &mut Ui, l: Lang, url: &str, primary: bool) {
+    let label = l.t("前往 GitHub Releases", "Open GitHub Releases");
+    let button = if primary {
+        theme::primary(ui, label)
+    } else {
+        ui.small_button(label)
+    };
+    // The URL comes only from the validated repository setting.
+    if button.on_hover_text(url).clicked() {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+    }
+}
+
+fn choices(ui: &mut Ui, l: Lang, panel: &Panel, install_allowed: bool) -> Option<Intent> {
+    let mut selected = None;
+    ui.horizontal(|ui| {
+        if panel.candidate().is_some() {
+            if ui.button(l.t("跳過此版本", "Skip version")).clicked() {
+                selected = Some(Intent::Skip);
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if panel.offered().is_some() {
+                    if ui
+                        .add_enabled_ui(install_allowed, |ui| {
+                            theme::primary(ui, l.t("立即更新並重開", "Download and restart"))
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        selected = Some(Intent::Install);
+                    }
+                } else if let Some(url) = &panel.releases {
+                    release_button(ui, l, url, true);
+                }
+                if ui.button(l.t("稍後提醒", "Remind later")).clicked() {
+                    selected = Some(Intent::Later);
+                }
+            });
+        } else {
+            if let Some(url) = &panel.releases {
+                release_button(ui, l, url, false);
+            }
+            if panel.running.is_none() && panel.enabled {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button(l.t("重新檢查", "Check again")).clicked() {
+                        selected = Some(Intent::Check);
+                    }
+                });
+            }
+        }
+    });
+    selected
+}
+
 pub(crate) fn modal(ctx: &Context, s: &mut State, install_allowed: bool, can_save: bool) {
     let p = &s.updates;
     if !p.visible {
         return;
     }
     let l = s.lang;
-    let locked = p.writing() || matches!(p.status, UpdateState::ReadyToRestart { .. });
+    let locked = p.installing() || matches!(p.status, UpdateState::ReadyToRestart { .. });
     let mut close = false;
     let mut selected = None;
     let mut rules_action = None;
     let id = egui::Id::new("update-details");
     let dialog = egui::Modal::new(id)
         .area(egui::Modal::default_area(id).fade_in(false))
-        .frame(theme::card().inner_margin(20.))
-        .backdrop_color(Color32::from_black_alpha(155))
+        .frame(theme::modal_frame().inner_margin(20.))
+        .backdrop_color(theme::MODAL_SCRIM)
         .show(ctx, |ui| {
             let size = ctx.content_rect().size();
-            ui.set_width((size.x - 90.).clamp(400., 570.));
-            ui.spacing_mut().item_spacing.y = 12.;
+            ui.set_width((size.x - 90.).clamp(400., 608.));
+            ui.spacing_mut().item_spacing.y = if size.y < 650. { 7. } else { 10. };
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(l.t("軟件更新", "Software update"))
-                        .size(20.)
-                        .strong(),
-                );
+                let title = if let Some(m) = p.candidate().filter(|_| !locked) {
+                    format!("{} v{}", l.t("發現新版本", "Update available"), m.version)
+                } else {
+                    l.t("軟件更新", "Software update").to_owned()
+                };
+                ui.allocate_ui(vec2(ui.available_width() - 104., 30.), |ui| {
+                    ui.add(egui::Label::new(RichText::new(&title).size(20.).strong()).truncate())
+                        .on_hover_text(title);
+                });
                 if !locked {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         close = ui.button(l.t("關閉  Esc", "Close  Esc")).clicked();
                     });
                 }
             });
-            if !locked {
-                rules_action = crate::rules::controls(ui, l, &s.rules, can_save);
-            }
             if let Some(m) = p.manifest() {
-                release_notes(ui, l, m, size.y - if locked { 0. } else { 62. });
+                let link = if !locked && p.offered().is_some() {
+                    p.releases.as_deref()
+                } else {
+                    None
+                };
+                release_notes(ui, l, m, size.y, link);
             }
             status(ui, l, p, install_allowed);
             if !locked {
                 ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    if let Some(url) = &p.releases {
-                        let title = l.t("前往 GitHub Releases", "Open GitHub Releases");
-                        let response = if matches!(p.status, UpdateState::ReadOnlyLocation { .. }) {
-                            theme::primary(ui, title)
-                        } else {
-                            ui.button(title)
-                        };
-                        if response.on_hover_text(url).clicked() {
-                            ctx.open_url(egui::OpenUrl::new_tab(url));
-                        }
-                    }
-                    if p.running.is_none() {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if p.offered().is_some() {
-                                if ui
-                                    .add_enabled_ui(install_allowed, |ui| {
-                                        theme::primary(
-                                            ui,
-                                            l.t("立即下載並重開更新", "Download and restart"),
-                                        )
-                                    })
-                                    .inner
-                                    .clicked()
-                                {
-                                    selected = Some(Intent::Install);
-                                }
-                                if ui
-                                    .add_enabled(
-                                        can_save,
-                                        egui::Button::new(l.t("跳過此版本", "Skip version")),
-                                    )
-                                    .clicked()
-                                {
-                                    selected = Some(Intent::Skip);
-                                }
-                            } else if !matches!(p.status, UpdateState::ReadOnlyLocation { .. })
-                                && ui.button(l.t("重新檢查", "Check again")).clicked()
-                            {
-                                selected = Some(Intent::Check { manual: true });
-                            }
-                        });
-                    }
-                });
+                selected = preferences(ui, l, p, can_save && !p.saving);
+                rules_action = crate::rules::controls(ui, l, &s.rules, can_save && !p.saving);
+                ui.separator();
+                if p.saving {
+                    theme::label(ui, l.t("儲存設定中…", "Saving settings…"));
+                } else if let Some(intent) = choices(ui, l, p, install_allowed) {
+                    selected = Some(intent);
+                }
             }
         });
-    if !locked && (close || dialog.should_close()) {
+    if !locked && (close || dialog.should_close() || selected == Some(Intent::Later)) {
+        let has_offer = p.candidate().is_some();
         s.updates.visible = false;
+        if has_offer {
+            s.send(Action::Update(Intent::Later));
+        }
     } else if let Some(intent) = selected {
         s.send(Action::Update(intent));
     } else if let Some(action) = rules_action {
@@ -502,13 +698,13 @@ pub(crate) fn fixture(s: &mut State, index: usize) {
     let lang = s.lang;
     let m=UpdateManifest{
         schema_version:1,
-        version:"0.9.1".into(),
+        version:"0.9.2".into(),
         channel:"stable".into(),
         published_at_utc:"2026-12-18T02:30:00Z".parse().unwrap_or_default(),
         size_bytes:12_800_000,
         notes_markdown:lang.t(
-            "• 改善 FPS 視窗選擇器的縮圖更新。\n• 加強磁碟掃描中斷後的復原檢查。\n• 顯示共用感測器服務的使用狀態。",
-            "• Improve FPS window preview refresh.\n• Validate disk scan recovery after interruptions.\n• Show the status of shared sensor services."
+            "• 啟動時在背景檢查更新，測試期間只顯示徽章。\n• 可選擇稍後提醒、跳過此版本或立即更新。\n• 區分 DNS、連線及伺服器回應逾時。",
+            "• Check for updates on startup without interrupting tests.\n• Install now, defer the reminder or skip this version.\n• Distinguish DNS, connection and response timeouts."
         ).into(),
         ..Default::default()
     };
@@ -543,6 +739,22 @@ pub(crate) fn fixture(s: &mut State, index: usize) {
         6 => p.accept(UpdateState::UpToDate {
             checked_at_utc: "2026-12-18T14:45:00Z".parse().unwrap_or_default(),
         }),
+        7 => p.accept(UpdateState::ReadOnlyLocation {
+            manifest: UpdateManifest {
+                min_supported_from: Some("0.9.2".into()),
+                ..m
+            },
+            reason: "UpdateRequiresManualInstall".into(),
+        }),
+        8 => {
+            p.skipped_version.clone_from(&m.version);
+            p.notice = Some(SettingNotice::SessionOnly);
+            p.accept(UpdateState::Skipped { version: m.version });
+        }
+        9 => {
+            p.check_on_startup = false;
+            p.skipped_version = m.version;
+        }
         _ => {}
     }
 }

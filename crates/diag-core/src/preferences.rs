@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use std::fs;
 use std::io;
+use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -31,7 +32,73 @@ impl Default for UiPreferences {
 fn invalid(e: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())
 }
-pub(crate) static SETTINGS_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static SETTINGS_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Hold across both the atomic publish and corresponding in-memory changes.
+/// UI preferences, app updates and rules use the same read/modify/write gate.
+pub(crate) fn writer() -> std::sync::MutexGuard<'static, ()> {
+    SETTINGS_GUARD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn assign(table: &mut dyn TableLike, key: &str, new: impl Into<Value>) {
+    let mut new = new.into();
+    if let Some(old) = table.get_mut(key).and_then(Item::as_value_mut) {
+        // Replacing the entire item would discard the value's trailing comment.
+        *new.decor_mut() = old.decor().clone();
+        *old = new;
+    } else {
+        table.insert(key, Item::Value(new));
+    }
+}
+
+fn edit(
+    _guard: &std::sync::MutexGuard<'_, ()>,
+    paths: &PortablePaths,
+    section: &str,
+    change: impl FnOnce(&mut dyn TableLike),
+) -> io::Result<()> {
+    let raw = match crate::config::read_config(paths.config()) {
+        Ok(text) => text,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            toml::to_string_pretty(&AppConfig::default()).map_err(invalid)?
+        }
+        Err(err) => return Err(err),
+    };
+    // Validate the exact bytes being edited. Never overwrite broken settings.
+    let text = raw.trim_start_matches('\u{feff}');
+    let current: AppConfig = toml::from_str(text).map_err(invalid)?;
+    current.validate()?;
+    if section == "ui" {
+        UiPreferences::from_document(&toml::from_str(text).map_err(invalid)?)?;
+    }
+    let mut document: DocumentMut = text.parse().map_err(invalid)?;
+    let table = document
+        .entry(section)
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()
+        .ok_or_else(|| invalid(section))?;
+    change(table);
+    let mut output = document.to_string();
+    if raw.starts_with('\u{feff}') {
+        output.insert(0, '\u{feff}');
+    }
+    if output.len() as u64 > crate::config::CONFIG_LIMIT {
+        return Err(invalid("ConfigTooLarge"));
+    }
+    paths.save_settings(&output)
+}
+
+pub(crate) fn save_update_field(
+    guard: &std::sync::MutexGuard<'_, ()>,
+    paths: &PortablePaths,
+    key: &str,
+    value: impl Into<Value>,
+) -> io::Result<()> {
+    edit(guard, paths, "update", |section| {
+        assign(section, key, value)
+    })
+}
+
 pub(crate) fn read(paths: &PortablePaths) -> io::Result<toml::Table> {
     match crate::config::read_config(paths.config()) {
         Ok(text) => toml::from_str(text.trim_start_matches('\u{feff}')).map_err(invalid),
@@ -65,31 +132,23 @@ impl UiPreferences {
         Ok(pref)
     }
     fn save(self, paths: &PortablePaths) -> io::Result<()> {
-        let _writer = SETTINGS_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         if !self.valid() {
             return Err(invalid("ui"));
         }
-        // Reread so that edits to unrelated sections made during a recording
-        // survive shutdown. Invalid configuration must never be overwritten.
-        let mut document = read(paths)?;
-        // Validate the same bytes that will be merged. Separate reads can
-        // see different versions if an editor saves between checks.
-        let current: AppConfig = document.clone().try_into().map_err(invalid)?;
-        current.validate()?;
-        Self::from_document(&document)?;
-        let section = document
-            .entry("ui")
-            .or_insert_with(|| toml::Value::Table(Default::default()))
-            .as_table_mut()
-            .ok_or_else(|| invalid("ui"))?;
-        section.remove("x");
-        section.remove("y");
-        section.extend(toml::Table::try_from(self).map_err(invalid)?);
-        let output = toml::to_string_pretty(&document).map_err(invalid)?;
-        if output.len() as u64 > crate::config::CONFIG_LIMIT {
-            return Err(invalid("ConfigTooLarge"));
-        }
-        paths.save_settings(&output)
+        edit(&writer(), paths, "ui", |ui| {
+            assign(ui, "language", self.language);
+            assign(ui, "local_time", self.local_time);
+            assign(ui, "width", f64::from(self.width));
+            assign(ui, "height", f64::from(self.height));
+            assign(ui, "maximized", self.maximized);
+            for (key, position) in [("x", self.x), ("y", self.y)] {
+                if let Some(position) = position {
+                    assign(ui, key, f64::from(position));
+                } else {
+                    ui.remove(key);
+                }
+            }
+        })
     }
 }
 

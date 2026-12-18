@@ -22,7 +22,7 @@ pub(super) struct Events {
 }
 
 const WEIGHTS: [f32; 4] = [29., 22., 18., 31.];
-const HEIGHT: f32 = 31.;
+const HEIGHT: f32 = 28.;
 
 #[derive(Default, Clone, Copy)]
 struct Location<'a> {
@@ -175,9 +175,10 @@ pub(super) fn incident_row(ui: &mut Ui, l: Lang, i: &Incident, selected: bool) -
                         } else {
                             "%m-%d %H:%M:%S%.3f"
                         },
-                    )),
-                    Cell::new(category(l, i.category)).tint(color(i.severity)),
-                    Cell::code(&i.primary_code).tint(BLUE),
+                    ))
+                    .tint(MUTED),
+                    Cell::new(category(l, i.category)),
+                    Cell::code(&i.primary_code),
                     Cell::code(i.device_or_file.as_deref().unwrap_or(NA)).tint(MUTED),
                 ],
                 HEIGHT,
@@ -186,6 +187,18 @@ pub(super) fn incident_row(ui: &mut Ui, l: Lang, i: &Incident, selected: bool) -
         },
         |ui| origin.show(ui, l),
     );
+    // Use the existing cell gutter for a compact severity marker. Keep the
+    // source text and identifiers neutral, with their hit targets unchanged.
+    if i.severity != Severity::Info {
+        ui.painter().circle_filled(
+            pos2(
+                row.rect.left() + row.rect.width() * WEIGHTS[0] / 100.,
+                row.rect.center().y,
+            ),
+            3.,
+            color(i.severity),
+        );
+    }
     let mut bounds = row.rect;
     bounds.min.x += row.rect.width() * (WEIGHTS[0] + WEIGHTS[1]) / 100.;
     bounds.set_width(row.rect.width() * WEIGHTS[2] / 100.);
@@ -299,12 +312,7 @@ impl Events {
             ui.add_enabled_ui(!s.busy(), |ui| {
                 ui.horizontal(|ui| {
                     for days in [7, 14, 30] {
-                        if ui
-                            .selectable_label(
-                                s.days == days,
-                                RichText::new(format!("{days}d")).monospace(),
-                            )
-                            .clicked()
+                        if theme::tab(ui, s.days == days, &format!("{days}d")).clicked()
                             && s.days != days
                         {
                             s.days = days;
@@ -335,44 +343,39 @@ impl Events {
         }
         let mut choice = self.filter;
         ui.horizontal_wrapped(|ui| {
-            let mut chip = |filter, label: &str, count: usize| {
+            let mut tab = |filter, label: &str, count: usize| {
                 let active = filter == self.filter;
-                if theme::badge(
-                    ui,
-                    &format!("{label}   {count}"),
-                    if active { BLUE } else { MUTED },
-                )
-                .clicked()
-                {
+                if theme::count_tab(ui, active, label, count, None).clicked() {
                     choice = if active { Filter::All } else { filter };
                 }
             };
-            chip(Filter::All, l.t("全部", "All"), r.incidents.len());
+            tab(Filter::All, l.t("全部", "All"), r.incidents.len());
             for c in IncidentCategory::ALL {
-                chip(
+                tab(
                     Filter::Type(c),
                     category(l, c),
                     r.summary.by_category.get(&c).copied().unwrap_or(0) as usize,
                 );
             }
             if let Filter::Tag(t) = self.filter {
-                chip(self.filter, tag_text(l, t), self.matching.len());
+                tab(self.filter, tag_text(l, t), self.matching.len());
             }
         });
         if choice != self.filter {
             self.filter = choice;
             self.rebuild(Some(r));
         }
-        ui.add_space(5.);
-        theme::card().show(ui, |ui| {
+        theme::group_gap(ui);
+        theme::section().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                section(ui, l.t("事故時間軸", "Incident timeline"));
+                theme::section_label(ui, l.t("事故時間軸", "Incident timeline"));
                 theme::mono(ui, &self.matching.len().to_string());
             });
+            ui.spacing_mut().item_spacing.y = 0.;
             native::row(
                 ui,
-                30.,
+                HEIGHT,
                 |ui| {
                     line(
                         ui,
@@ -387,7 +390,7 @@ impl Events {
                             Cell::new(l.t("主要代碼", "Primary code")),
                             Cell::new(l.t("裝置 / 檔案", "Device / File")),
                         ],
-                        30.,
+                        HEIGHT,
                         Row::Header,
                     )
                 },
@@ -413,12 +416,13 @@ impl Events {
         if let Some(idx) = self.selected
             && let Some(event) = r.incidents.get(idx)
         {
+            theme::group_gap(ui);
             ui.push_id(("evidence", idx), |ui| {
-                theme::card().show(ui, |ui| {
+                theme::section().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let origin = primary(event);
                     ui.horizontal_wrapped(|ui| {
-                        section(ui, category(l, event.category));
+                        theme::section_label(ui, category(l, event.category));
                         codes::event_badge(
                             ui,
                             l,
@@ -437,6 +441,7 @@ impl Events {
                             }
                         });
                     });
+                    theme::divider(ui);
                     tags(ui, l, &event.tags);
                     if let Some(name) = &event.bugcheck_name {
                         theme::mono(ui, name);
@@ -463,24 +468,37 @@ impl Events {
 
 fn evidence(ui: &mut Ui, l: Lang, event: &Incident) {
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 18.;
         for (kind, n) in [
             ("XML", event.related_events.len()),
             ("Minidump", event.related_dumps.len()),
             ("WER", event.related_wer.len()),
         ] {
-            theme::label(ui, &format!("{kind}  {n}"));
+            let color = if n == 0 { theme::TEXT_MUTED } else { MUTED };
+            ui.label(
+                RichText::new(format!("{kind}  {n}"))
+                    .monospace()
+                    .size(theme::DATA_SIZE)
+                    .color(color),
+            );
         }
     });
     // Render only the expanded payload. Large records stay within an
     // independently scrollable area instead of growing the entire screen.
     for (n, r) in event.related_events.iter().enumerate() {
-        let label = format!(
-            "{}   ·   {}  {}",
-            crate::clock::get(ui).tagged(r.timestamp_utc, "%H:%M:%S%.3f"),
-            r.provider,
-            r.event_id
+        let mut label = egui::text::LayoutJob::default();
+        let font = FontId::monospace(theme::DATA_SIZE);
+        label.append(
+            &crate::clock::get(ui).tagged(r.timestamp_utc, "%H:%M:%S%.3f"),
+            0.,
+            egui::TextFormat::simple(font.clone(), MUTED),
         );
-        egui::CollapsingHeader::new(RichText::new(label).monospace())
+        label.append(
+            &format!("   ·   {}  {}", r.provider, r.event_id),
+            0.,
+            egui::TextFormat::simple(font, TEXT),
+        );
+        egui::CollapsingHeader::new(label)
             .id_salt(("record", n))
             .default_open(n == 0)
             .show(ui, |ui| {
@@ -597,18 +615,19 @@ fn evidence(ui: &mut Ui, l: Lang, event: &Incident) {
 
 fn payload(ui: &mut Ui, l: Lang, text: &str) {
     copy(ui, l, text);
-    egui::Frame::new()
-        .fill(theme::BG)
-        .corner_radius(6)
-        .inner_margin(10)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ScrollArea::vertical().max_height(242.).show(ui, |ui| {
-                ui.add(
-                    egui::Label::new(RichText::new(text).monospace().size(13.))
-                        .wrap()
-                        .selectable(true),
-                );
-            });
+    theme::section().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ScrollArea::vertical().max_height(242.).show(ui, |ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(text)
+                        .monospace()
+                        .size(theme::DATA_SIZE)
+                        .color(MUTED),
+                )
+                .wrap()
+                .selectable(true),
+            );
         });
+    });
 }

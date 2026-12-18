@@ -8,7 +8,7 @@ mod tests;
 
 use crate::{
     state::{Action, Lang, State},
-    theme::{self, AMBER, BLUE, BORDER, HOVER, MUTED, RED, TEXT},
+    theme::{self, AMBER, BORDER_HAIRLINE, DATA_SIZE, MUTED, RED, TEXT, TEXT_MUTED},
 };
 use diag_model::{
     SystemSnapshot, TimelineEntry as Entry, TimelineKind as Kind, TimelineLane as Lane,
@@ -20,8 +20,8 @@ use navigation::{DAY, HOUR, Index, Window};
 use std::sync::Arc;
 
 const N: usize = Lane::ALL.len();
-const ACTIVITY: Color32 = Color32::from_rgb(114, 154, 200);
-const SERVICE: Color32 = Color32::from_rgb(99, 177, 162);
+const ACTIVITY: Color32 = MUTED;
+const SERVICE: Color32 = theme::DATA_SERIES;
 
 fn lane_label(lane: Lane, l: Lang) -> &'static str {
     match lane {
@@ -54,6 +54,14 @@ fn tint(e: &Entry) -> Color32 {
             }
         }
     }
+}
+
+fn source_label(ui: &mut Ui, e: &Entry) {
+    ui.horizontal(|ui| {
+        let (dot, _) = ui.allocate_exact_size(egui::vec2(6., 12.), egui::Sense::hover());
+        ui.painter().circle_filled(dot.center(), 3., tint(e));
+        theme::mono(ui, &e.source);
+    });
 }
 
 #[derive(Default)]
@@ -96,7 +104,11 @@ impl Timeline {
                     (l.t("更新 / 驅動", "Update / Driver"), SERVICE),
                     (l.t("活動", "Activity"), ACTIVITY),
                 ] {
-                    ui.label(RichText::new(format!("●  {label}")).color(color).size(12.5));
+                    theme::label(ui, label);
+                    let (dot, _) =
+                        ui.allocate_exact_size(egui::vec2(6., 12.), egui::Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 3., color);
+                    ui.add_space(5.);
                 }
             });
         });
@@ -105,7 +117,7 @@ impl Timeline {
             .as_ref()
             .and_then(|snap| snap.timeline.as_ref().map(|r| (snap, r)))
         else {
-            theme::card().show(ui, |ui| {
+            theme::section().show(ui, |ui| {
                 if s.busy() {
                     ui.spinner();
                 }
@@ -138,14 +150,16 @@ impl Timeline {
             self.cluster = 0;
             self.rebuild(r);
         }
-        theme::card().inner_margin(13).show(ui, |ui| {
+        theme::group_gap(ui);
+        theme::section().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing = egui::vec2(5., 6.);
             self.controls(ui, s, r);
             self.canvas(ui, l, snap, &r.entries);
             self.footer(ui, l, r);
         });
-        theme::card().inner_margin(12).show(ui, |ui| {
+        theme::group_gap(ui);
+        theme::section().show(ui, |ui| {
             ui.set_width(ui.available_width());
             self.table(ui, l, &r.entries);
         });
@@ -180,11 +194,12 @@ impl Timeline {
                     ("30d", 30 * DAY),
                 ] {
                     let fetch = span > i64::from(r.lookback_days) * DAY;
-                    let button = egui::Button::selectable(
-                        self.window.span == span,
-                        RichText::new(caption).monospace(),
-                    );
-                    if ui.add_enabled(!fetch || !s.busy(), button).clicked() {
+                    let button = ui
+                        .add_enabled_ui(!fetch || !s.busy(), |ui| {
+                            theme::tab(ui, self.window.span == span, caption)
+                        })
+                        .inner;
+                    if button.clicked() {
                         if fetch {
                             s.days = (span / DAY) as u32;
                             s.send(Action::Refresh);
@@ -200,7 +215,7 @@ impl Timeline {
                     (false, l.t("完整記錄", "Full Log")),
                     (true, l.t("僅錯誤", "Errors Only")),
                 ] {
-                    let button = ui.selectable_value(&mut self.errors, errors, label);
+                    let button = theme::tab_value(ui, &mut self.errors, errors, label);
                     changed |= button.changed();
                     if errors {
                         button.on_hover_text(l.t("保留錯誤與警告", "Keep errors and warnings"));
@@ -242,20 +257,39 @@ impl Timeline {
                 }
             });
             ui.horizontal_wrapped(|ui| {
+                // Lanes are independently toggled. Hollow markers show hidden
+                // lanes without turning the row into nine filled buttons.
+                ui.spacing_mut().item_spacing.x = 12.;
                 let single = self.hidden.iter().filter(|&&off| !off).count() == 1;
                 for lane in Lane::ALL {
                     let off = &mut self.hidden[lane as usize];
                     let enabled = *off || !single;
-                    if ui
-                        .add_enabled(
-                            enabled,
-                            egui::Button::selectable(
-                                !*off,
-                                RichText::new(lane_label(lane, l)).size(13.),
-                            ),
-                        )
-                        .clicked()
-                    {
+                    let ink = if *off { TEXT_MUTED } else { TEXT };
+                    let mut label = egui::text::LayoutJob::default();
+                    label.append(
+                        lane_label(lane, l),
+                        12.,
+                        egui::TextFormat::simple(
+                            egui::FontId::proportional(theme::SECTION_SIZE),
+                            ink,
+                        ),
+                    );
+                    let button = ui
+                        .add_enabled(enabled, egui::Button::selectable(!*off, label).frame(false));
+                    let dot = button.rect.left_center() + egui::vec2(3., 0.);
+                    if *off {
+                        ui.painter().circle_stroke(dot, 2.5, (1., TEXT_MUTED));
+                    } else {
+                        ui.painter().circle_filled(dot, 2.5, MUTED);
+                    }
+                    if button.hovered() || button.has_focus() {
+                        ui.painter().hline(
+                            button.rect.x_range(),
+                            button.rect.bottom() - 0.5,
+                            (1., MUTED),
+                        );
+                    }
+                    if button.clicked() {
                         *off = !*off;
                         changed = true;
                     }
@@ -316,7 +350,7 @@ impl Timeline {
                         r.channel_warnings.len()
                     ))
                     .color(AMBER)
-                    .size(12.5),
+                    .size(theme::SECTION_SIZE),
                 )
                 .on_hover_ui(|ui| {
                     ui.set_max_width(360.);

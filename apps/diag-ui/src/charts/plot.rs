@@ -2,7 +2,7 @@
 //! being replaced with a zero or interpolated through a sampling gap.
 use crate::{
     state::Lang,
-    theme::{self, AMBER, BLUE, BORDER, GREEN, MUTED, TEXT},
+    theme::{self, AMBER, BORDER_HAIRLINE, MUTED, TEXT},
 };
 use diag_model::{SessionSample, SessionSpikeEvent};
 use eframe::egui::{
@@ -53,11 +53,11 @@ impl Metric {
 
     fn color(self) -> Color32 {
         match self {
-            Self::Frame => BLUE,
-            Self::Cpu => Color32::from_rgb(121, 213, 221),
-            Self::AdapterVram | Self::LocalVram => Color32::from_rgb(177, 155, 244),
+            Self::Frame => theme::charts::READ,
+            Self::Cpu => theme::charts::CPU,
+            Self::AdapterVram | Self::LocalVram => theme::charts::VRAM,
             Self::DpcTime | Self::DpcPct => AMBER,
-            Self::Disk => GREEN,
+            Self::Disk => theme::charts::WRITE,
         }
     }
     fn percent(self) -> bool {
@@ -191,7 +191,7 @@ fn segment(p: &Painter, points: Vec<Pos2>, bottom: f32, color: Color32) {
     mesh.indices.reserve((points.len() - 1) * 6);
     for pt in &points {
         let n = mesh.vertices.len() as u32;
-        mesh.colored_vertex(*pt, color.gamma_multiply(0.16));
+        mesh.colored_vertex(*pt, color.gamma_multiply(0.08));
         mesh.colored_vertex(pos2(pt.x, bottom), color.gamma_multiply(0.01));
         if n > 0 {
             mesh.add_triangle(n - 2, n - 1, n);
@@ -254,7 +254,11 @@ impl Plot<'_> {
         let ticks = if graph.width() > 600. { 6 } else { 4 };
         for n in 0..=ticks {
             let x = graph.left() + n as f32 / ticks as f32 * graph.width();
-            p.vline(x, graph.y_range(), (1., BORDER));
+            p.vline(
+                x,
+                graph.bottom()..=graph.bottom() + 4.,
+                (1., BORDER_HAIRLINE),
+            );
             let ms = range.time(x, graph);
             let align = if n == 0 {
                 Align2::LEFT_TOP
@@ -288,7 +292,7 @@ impl Plot<'_> {
         for (i, m) in rows.into_iter().enumerate() {
             let top = graph.top() + i as f32 * ROW;
             let row = Rect::from_min_size(pos2(graph.left(), top), vec2(graph.width(), ROW));
-            p.hline(graph.x_range(), row.top(), (1., BORDER));
+            p.hline(rect.x_range(), row.top(), (1., BORDER_HAIRLINE));
             let c = m.color();
             p.circle_filled(pos2(rect.left() + 5., top + 17.), 3., c);
             p.text(
@@ -305,7 +309,7 @@ impl Plot<'_> {
                 pos2(rect.left() + 17., top + 38.),
                 Align2::LEFT_CENTER,
                 value,
-                FontId::monospace(16.),
+                FontId::monospace(14.),
                 TEXT,
             );
             let Some(peak) = samples.iter().filter_map(|s| m.get(s)).reduce(f64::max) else {
@@ -364,11 +368,11 @@ impl Plot<'_> {
                 && let Some(n) = m.get(s)
             {
                 let pt = pos2(range.x(s.offset_ms, graph), y(n));
-                p.circle_filled(pt, 4., theme::CARD);
+                p.circle_filled(pt, 4., theme::BG_CANVAS);
                 p.circle_stroke(pt, 3.1, (1.8, c));
             }
         }
-        p.hline(graph.x_range(), graph.bottom(), (1., BORDER));
+        p.hline(rect.x_range(), graph.bottom(), (1., BORDER_HAIRLINE));
         if let Some(s) = chosen {
             response.on_hover_ui_at_pointer(|ui| {
                 theme::mono(

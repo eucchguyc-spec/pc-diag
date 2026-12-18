@@ -54,7 +54,7 @@ pub(super) fn show(ui: &mut Ui, l: Lang, snapshot: &SystemSnapshot, mut focus: O
                 .correlations
                 .as_ref()
                 .and_then(|c| c.gpus.iter().find(|b| b.adapter_index == a.adapter_index));
-            let response = theme::card()
+            let response = theme::section()
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     adapter(ui, l, a, b);
@@ -66,7 +66,8 @@ pub(super) fn show(ui: &mut Ui, l: Lang, snapshot: &SystemSnapshot, mut focus: O
             }
         });
     }
-    theme::card().show(ui, |ui| {
+    theme::group_gap(ui);
+    theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
             section(ui, l.t("螢幕連接", "Display connections"));
@@ -92,7 +93,7 @@ pub(super) fn show(ui: &mut Ui, l: Lang, snapshot: &SystemSnapshot, mut focus: O
                 Cell::new("VRR"),
                 Cell::new("MPO"),
             ],
-            29.,
+            26.,
             Row::Header,
         );
         for (i, d) in g.displays.iter().enumerate() {
@@ -213,13 +214,13 @@ fn adapter(ui: &mut Ui, l: Lang, a: &GpuAdapterReport, b: Option<&GpuEventBindin
         24.,
         Row::Data,
     );
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.), Sense::hover());
-    ui.painter().rect_filled(r, 3, BORDER);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 3.), Sense::hover());
+    ui.painter().rect_filled(r, 0, BORDER);
     if let Some(v) = ratio {
         ui.painter().rect_filled(
             Rect::from_min_size(r.min, vec2(r.width() * v.min(1.) as f32, r.height())),
-            3,
-            BLUE,
+            0,
+            theme::DATA_SERIES,
         );
     }
     let raw = t
@@ -322,7 +323,7 @@ fn display(ui: &mut Ui, l: Lang, d: &DisplayOutputReport, widths: [f32; 7], targ
             Cell::new(capability(l, d.vrr_supported)),
             Cell::new(capability(l, d.mpo_supported)),
         ],
-        32.,
+        26.,
         if open { Row::Selected } else { Row::Link },
     );
     if r.clicked() {
