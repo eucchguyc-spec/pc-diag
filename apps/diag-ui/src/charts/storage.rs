@@ -270,7 +270,7 @@ fn smart(ui: &mut Ui, d: &DriveStorageReport, l: Lang) {
         theme::notice(ui, AMBER, message);
     }
     let pct = |v: Option<u8>| value(v.map(|n| format!("{n}%")));
-    let writes = |v: Option<f64>| value(v.map(|n| format!("{n:.2} TB")));
+    let terabytes = |v: Option<f64>| value(v.map(|n| format!("{n:.2} TB")));
     let hours = |v: Option<u64>| value(v.map(|n| format!("{n} h")));
     if let Some(a) = &d.nvme_smart {
         metrics(
@@ -278,7 +278,10 @@ fn smart(ui: &mut Ui, d: &DriveStorageReport, l: Lang) {
             l,
             &[
                 (l.t("通電時間", "Power on"), hours(a.power_on_hours)),
-                (l.t("主機寫入量", "Host writes"), writes(a.host_writes_tb)),
+                (
+                    l.t("主機寫入量", "Host writes"),
+                    terabytes(a.host_writes_tb),
+                ),
                 (l.t("已用壽命", "Life used"), pct(a.percentage_used)),
                 (
                     l.t("可用備用空間", "Available spare"),
@@ -304,11 +307,15 @@ fn smart(ui: &mut Ui, d: &DriveStorageReport, l: Lang) {
             ui,
             l,
             &[
-                (l.t("通電時間", "Power on"), hours(a.power_on_hours)),
+                (
+                    l.t("主機讀取量", "Host reads"),
+                    terabytes(a.total_host_reads_tb),
+                ),
                 (
                     l.t("主機寫入量", "Host writes"),
-                    writes(a.total_host_writes_tb),
+                    terabytes(a.total_host_writes_tb),
                 ),
+                (l.t("通電時間", "Power on"), hours(a.power_on_hours)),
                 (
                     l.t("05  重新分配磁區", "05  Reallocated"),
                     value(a.reallocated_sectors),

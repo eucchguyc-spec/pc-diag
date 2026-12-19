@@ -1,7 +1,7 @@
 use super::rows::Rows;
 use diag_model::{
     DiagnosticTag, DriveMediaKind, DriveStorageReport, GpuAdapterReport, HardwareNodeKind,
-    HardwareSensorNode, PcieLinkInfo, SensorCategory::*, SensorSourceTier::UserMode,
+    HardwareSensorNode, PcieLinkInfo, SensorCategory::*, SensorIssue, SensorSourceTier::UserMode,
 };
 
 fn link(info: &PcieLinkInfo) -> Option<String> {
@@ -32,13 +32,21 @@ pub(super) fn gpu(adapter: &GpuAdapterReport, key: String) -> HardwareSensorNode
         pcie.and_then(link),
         UserMode,
     );
-    rows.push(
+    let voltage = rows.push(
         Voltages,
         "voltage.core",
         "GPU Core Voltage",
         "V",
         t.core_voltage_v.filter(|v| (0.1..=2.0).contains(v)),
     );
+    if voltage.value.is_none()
+        && let Some(status) = t.wddm_voltage_status
+    {
+        voltage.issue = Some(SensorIssue::GpuVoltage {
+            status,
+            raw_mv: t.wddm_voltage_mv,
+        });
+    }
     let paired = t.hotspot_probe.as_ref().and_then(|p| p.paired_celsius());
     let core = paired.map(|p| p.0).or_else(|| t.core_temp_c.map(f64::from));
     let hot = paired
@@ -48,12 +56,23 @@ pub(super) fn gpu(adapter: &GpuAdapterReport, key: String) -> HardwareSensorNode
     let hotspot = rows.temp("temp.hotspot", "Hot Spot", hot, 105.);
     hotspot.is_alert |=
         hotspot.value.is_some() && adapter.tags.contains(&DiagnosticTag::ThermalDeltaHigh);
-    rows.temp(
+    let memory = rows.temp(
         "temp.memory",
-        "Memory Junction",
+        if t.provider == diag_model::GpuTelemetryProvider::Nvml {
+            "GPU Memory Temperature"
+        } else {
+            "Memory Junction"
+        },
         t.memory_junction_temp_c.map(f64::from),
         100.,
     );
+    if memory.value.is_none()
+        && let Some(probe) = &t.memory_temp_probe
+    {
+        memory.issue = Some(SensorIssue::GpuMemory {
+            probe: probe.clone(),
+        });
+    }
     if t.provider == diag_model::GpuTelemetryProvider::Adl {
         rows.push(Powers, "power.asic", "ASIC Power", "W", t.power_watts);
     } else {
@@ -188,12 +207,17 @@ pub(super) fn disk(d: &DriveStorageReport, key: String) -> HardwareSensorNode {
         .enumerate()
         {
             let i = n + 1;
-            rows.temp(
+            let row = rows.temp(
                 &format!("temp.sensor.{i}"),
                 &format!("Sensor {i}"),
                 temp.map(f64::from),
                 limit,
             );
+            if row.value.is_none()
+                && let Some(raw) = nvme.and_then(|s| s.temperature_sensors_kelvin)
+            {
+                row.issue = Some(SensorIssue::NvmeProbe { raw_kelvin: raw[n] });
+            }
         }
     }
     if d.media_kind != DriveMediaKind::Hdd {
@@ -215,15 +239,31 @@ pub(super) fn disk(d: &DriveStorageReport, key: String) -> HardwareSensorNode {
     // NVMe counts thousands of 512-byte data units. ATA F2 has no universal
     // unit, so do not invent a read counter from an uncalibrated raw attribute.
     let gb = |v: u128| v as f64 * 512_000. / 1e9;
-    let read = nvme.map(|s| gb(s.data_units_read));
+    let read = nvme
+        .map(|s| gb(s.data_units_read))
+        .or_else(|| ata.and_then(|s| s.total_host_reads_tb).map(|v| v * 1000.));
     let written = nvme
         .map(|s| gb(s.data_units_written))
         .or_else(|| ata.and_then(|s| s.total_host_writes_tb).map(|v| v * 1000.));
     let hours = nvme
         .and_then(|s| s.power_on_hours)
         .or_else(|| ata.and_then(|s| s.power_on_hours));
-    rows.push(Data, "reads", "Total Host Reads", "GB", read);
-    rows.push(Data, "writes", "Total Host Writes", "GB", written);
+    for (key, label, counter) in [
+        ("reads", "Total Host Reads", read),
+        ("writes", "Total Host Writes", written),
+    ] {
+        let row = rows.push(Data, key, label, "GB", counter);
+        if counter.is_none()
+            && let Some(smart) = ata
+        {
+            row.issue = Some(SensorIssue::AtaCounter {
+                statistics_error: smart
+                    .device_statistics
+                    .as_ref()
+                    .and_then(|s| s.error.clone()),
+            });
+        }
+    }
     rows.push(
         Data,
         "hours",

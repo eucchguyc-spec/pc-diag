@@ -52,6 +52,24 @@ fn tree() -> UnifiedSensorTreeReport {
 }
 
 #[test]
+fn missing_reasons_are_optional_and_invalidated_with_their_source() {
+    let mut row: SensorRow = from_str(r#"{"id":"mb.fan.sys1","source_tier":"PawnIo"}"#).unwrap();
+    assert!(row.issue.is_none());
+    row.issue = Some(SensorIssue::FanInput { raw_rpm: 0 });
+    assert_eq!(
+        from_value::<SensorRow>(to_value(&row).unwrap()).unwrap(),
+        row
+    );
+    let mut report = tree();
+    report.nodes[0].groups[0].rows = vec![row];
+    report.invalidate_kernel(PawnioStatus::RequiresElevation);
+    assert_eq!(
+        report.nodes[0].groups[0].rows[0].issue,
+        Some(SensorIssue::RequiresElevation)
+    );
+}
+
+#[test]
 fn legacy_snapshot_and_diff_do_not_require_a_sensor_tree() {
     let old:SystemSnapshot=from_str(r#"{"schema_version":1,"captured_at_utc":"2026-12-16T10:00:00Z","lookback_days":14,"events":null}"#).unwrap();
     assert!(old.sensor_tree.is_none());

@@ -4,6 +4,8 @@
 mod decode;
 mod device;
 mod enumerate;
+mod statistics;
+pub(crate) use statistics::StatisticsCache;
 #[cfg(test)]
 mod tests;
 
@@ -335,7 +337,12 @@ fn read_ata(meta: &Device, report: &mut DriveStorageReport) {
         Ok(((), source)) => smart.threshold_source = Some(source.into()),
         Err(error) => report.warnings.push(error),
     }
-    if smart.total_host_writes_tb.is_some() {
+    statistics::attach(report, &mut smart, None, |page| {
+        meta.query(Request::AtaProperty(page))
+    });
+    if smart.total_host_writes_tb.is_some()
+        && !statistics::has_verified_writes(&smart, report.sector_size)
+    {
         report.warnings.push("ATA:F1:Assumed512ByteLba".into());
     }
     if smart.wear_level_used_pct.is_some() {
@@ -448,10 +455,13 @@ pub(crate) fn duplicate_serial(drive: &DriveStorageReport) -> io::Result<bool> {
     Ok(false)
 }
 
-/// Read identity and a single health page without PCI traversal, error logs,
+/// Read identity, health and ATA counters without PCI traversal, error logs,
 /// self-test history or any request to start a test. Never reuse the previous
 /// sample if access fails or a different drive is now present at this index.
-pub(crate) fn sensor_read(index: u32) -> io::Result<DriveStorageReport> {
+pub(crate) fn sensor_read(
+    index: u32,
+    cache: &mut StatisticsCache,
+) -> io::Result<DriveStorageReport> {
     let meta = Device::metadata(index)?;
     let mut report = empty(index);
     let bus = read_descriptor(&mut report, &meta);
@@ -468,6 +478,9 @@ pub(crate) fn sensor_read(index: u32) -> io::Result<DriveStorageReport> {
             .ok()
             .map(|(mut smart, source)| {
                 smart.source = Some(source.into());
+                statistics::attach(&report, &mut smart, Some(cache), |page| {
+                    meta.query(Request::AtaProperty(page))
+                });
                 smart
             });
     }

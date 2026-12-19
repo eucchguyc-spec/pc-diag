@@ -10,6 +10,7 @@ fn storage_keeps_large_counters_nullable_attributes_and_scan_results() {
             nvme_smart: Some(NvmeSmartData {
                 data_units_read: u128::MAX,
                 data_units_written: 1u128 << 72,
+                temperature_sensors_kelvin: Some([312, 0]),
                 ..Default::default()
             }),
             scan: Some(SurfaceScanSummary {
@@ -26,6 +27,11 @@ fn storage_keeps_large_counters_nullable_attributes_and_scan_results() {
             media_kind: DriveMediaKind::Hdd,
             ata_smart: Some(AtaSmartData {
                 udma_crc_errors: Some(2),
+                total_host_reads_tb: Some(0.512),
+                device_statistics: Some(AtaDeviceStatistics {
+                    logical_sectors_read: Some(1_000_000_000),
+                    ..Default::default()
+                }),
                 raw_attributes: [(199, 2)].into(),
                 ..Default::default()
             }),
@@ -36,6 +42,15 @@ fn storage_keeps_large_counters_nullable_attributes_and_scan_results() {
     let json = serde_json::to_vec(&snapshot).unwrap();
     let parsed: SystemSnapshot = serde_json::from_slice(&json).unwrap();
     assert_eq!(parsed, snapshot);
+}
+
+#[test]
+fn legacy_drive_telemetry_does_not_imply_unimplemented_probes_or_zero_io() {
+    let nvme: NvmeSmartData = serde_json::from_str(r#"{"temperature_sensor_1_c":35}"#).unwrap();
+    let ata: AtaSmartData = serde_json::from_str(r#"{"power_on_hours":123}"#).unwrap();
+    assert_eq!(nvme.temperature_sensors_kelvin, None);
+    assert_eq!(ata.total_host_reads_tb, None);
+    assert_eq!(ata.device_statistics, None);
 }
 
 #[test]

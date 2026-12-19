@@ -1,7 +1,7 @@
 use super::{CpuMemorySample, rows::Rows};
 use diag_model::{
     HardwareNodeKind as Hardware, HardwareSensorNode, KernelSensorSnapshot as Kernel,
-    SensorCategory::*, SensorSourceTier::PawnIo, TempReading,
+    SensorCategory::*, SensorIssue, SensorSourceTier::PawnIo, TempReading,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -100,9 +100,30 @@ pub(super) fn motherboard(name: &str, kernel: Option<&Kernel>) -> HardwareSensor
             95.,
         );
     }
-    for (key, label) in [("0", "CPU_FAN"), ("pump", "AIO_PUMP"), ("sys1", "SYS_FAN1")] {
+    // MS-7D43 has one pump and two system headers. Keep the existing
+    // PUMP_FAN and SYS_FAN2 row IDs even if the tach signal disappears.
+    let msi_b660 = ["PRO B660M-A WIFI DDR4 (MS-7D43)", "PRO B660M-A WIFI DDR4"]
+        .iter()
+        .any(|model| name.trim().eq_ignore_ascii_case(model));
+    let headers: &[(&str, &str)] = if msi_b660 {
+        &[
+            ("0", "CPU_FAN"),
+            ("input.PUMP_FAN", "PUMP_FAN"),
+            ("sys1", "SYS_FAN1"),
+            ("input.SYS_FAN2", "SYS_FAN2"),
+        ]
+    } else {
+        &[("0", "CPU_FAN"), ("pump", "AIO_PUMP"), ("sys1", "SYS_FAN1")]
+    };
+    for &(key, label) in headers {
         let rpm = fans.remove(label);
-        rows.push(Fans, &format!("fan.{key}"), label, "RPM", rpm);
+        let row = rows.push(Fans, &format!("fan.{key}"), label, "RPM", rpm);
+        if rpm.is_none()
+            && let Some(fan) =
+                kernel.and_then(|k| k.rejected_fans.iter().find(|f| f.label == label))
+        {
+            row.issue = Some(SensorIssue::FanInput { raw_rpm: fan.rpm });
+        }
     }
     for (label, rpm) in fans {
         rows.push(
@@ -233,18 +254,40 @@ pub(super) fn memory(
     let temps = kernel
         .map(|k| indexed(&k.dimm_temps, "DIMM #"))
         .unwrap_or_default();
-    // TSOD labels identify bus addresses. Do not renumber the second
-    // reading as slot #1 when the first slot has no thermal probe.
-    for index in (1..=dimms.clamp(1, 256))
-        .chain(temps.keys().copied())
-        .collect::<BTreeSet<_>>()
-    {
-        rows.temp(
+    // Prefer actual bus addresses when all modules are accounted for,
+    // including identified sensors that failed this particular read.
+    let mut indices: BTreeSet<_> = temps.keys().copied().collect();
+    if let Some(k) = kernel {
+        for probe in &k.dimm_probes {
+            if (1..=8).contains(&probe.index)
+                && probe.status != diag_model::DimmThermalStatus::Unknown
+            {
+                indices.insert(usize::from(probe.index));
+            }
+        }
+    }
+    if indices.len() < dimms.clamp(1, 256) {
+        // Anonymous placeholders carry no claim about physical slot order.
+        for index in 1..=dimms.clamp(1, 256) {
+            indices.insert(index);
+            if indices.len() >= dimms.clamp(1, 256) {
+                break;
+            }
+        }
+    }
+    for index in indices {
+        let row = rows.temp(
             &format!("temp.dimm.{index}"),
             &format!("DIMM #{index}"),
             temps.get(&index).copied(),
             85.,
         );
+        if row.value.is_none()
+            && let Some(probe) =
+                kernel.and_then(|k| k.dimm_probes.iter().find(|p| usize::from(p.index) == index))
+        {
+            row.issue = Some(SensorIssue::Dimm { probe: *probe });
+        }
     }
     rows.user_mode();
     rows.push(Utilization, "load", "Memory Load", "%", c.load_pct);

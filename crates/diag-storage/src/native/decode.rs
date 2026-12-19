@@ -46,16 +46,21 @@ pub(super) fn nvme_smart(bytes: &[u8]) -> io::Result<NvmeSmartData> {
     let kelvin = u16::from_le_bytes(field(page, 1)?);
     // NVME_HEALTH_INFO_LOG puts the auxiliary sensors after the two
     // 32-bit composite temperature time counters, in little-endian Kelvin.
-    let auxiliary = |offset| -> io::Result<Option<i32>> {
-        let c = i32::from(u16::from_le_bytes(field(page, offset)?)) - 273;
-        Ok(((1..=135).contains(&c) && c != 127).then_some(c))
+    let sensors = [
+        u16::from_le_bytes(field(page, 200)?),
+        u16::from_le_bytes(field(page, 202)?),
+    ];
+    let auxiliary = |raw| {
+        let c = i32::from(raw) - 273;
+        ((1..=135).contains(&c) && c != 127).then_some(c)
     };
     let written = u128::from_le_bytes(field(page, 48)?);
     Ok(NvmeSmartData {
         critical_warning: page[0],
         temperature_c: (!matches!(kelvin, 0 | u16::MAX)).then_some(i32::from(kelvin) - 273),
-        temperature_sensor_1_c: auxiliary(200)?,
-        temperature_sensor_2_c: auxiliary(202)?,
+        temperature_sensor_1_c: auxiliary(sensors[0]),
+        temperature_sensor_2_c: auxiliary(sensors[1]),
+        temperature_sensors_kelvin: Some(sensors),
         available_spare_pct: (page[3] <= 100).then_some(page[3]),
         available_spare_threshold_pct: (page[4] <= 100).then_some(page[4]),
         // Unlike spare, percentage used may legitimately exceed 100.

@@ -29,6 +29,7 @@ mod scan;
 pub struct SensorDrives {
     indices: Vec<u32>,
     discovery: Option<std::time::Instant>,
+    ata_stats: native::StatisticsCache,
 }
 #[cfg(windows)]
 impl SensorDrives {
@@ -38,6 +39,7 @@ impl SensorDrives {
             .is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(10))
         {
             if let Ok(indices) = native::sensor_indices() {
+                self.ata_stats.retain(&indices);
                 self.indices = indices;
             }
             self.discovery = Some(std::time::Instant::now());
@@ -45,12 +47,11 @@ impl SensorDrives {
         self.indices
             .iter()
             .map(|&device_index| {
-                let mut disk = native::sensor_read(device_index).unwrap_or_else(|_| {
-                    diag_model::DriveStorageReport {
+                let mut disk = native::sensor_read(device_index, &mut self.ata_stats)
+                    .unwrap_or_else(|_| diag_model::DriveStorageReport {
                         device_index,
                         ..Default::default()
-                    }
-                });
+                    });
                 health::evaluate(&mut disk);
                 disk
             })

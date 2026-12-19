@@ -148,7 +148,7 @@ fn permitted(file: &str, name: &str, input: &[i64], out: usize) -> bool {
                 "ioctl_smbus_xfer",
                 [0x18..=0x1f, 1, 5..=7, 3]
                     | [0x50..=0x57, 1, 0 | 3 | 0x31, 3]
-                    | [0x50..=0x57, 1, 5 | 0x1a, 2],
+                    | [0x50..=0x57, 1, 0..=2 | 5 | 14 | 0x1a, 2],
                 1
             )
     )
@@ -337,6 +337,32 @@ impl Drop for Modules {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ddr4_spd_evidence_is_limited_to_fixed_byte_reads() {
+        for module in ["SmbusI801.bin", "SmbusPIIX4.bin"] {
+            for register in [0, 1, 2, 14] {
+                let allowed = |addr, direction, protocol, size| {
+                    permitted(
+                        module,
+                        "ioctl_smbus_xfer",
+                        &[addr, direction, register, protocol],
+                        size,
+                    )
+                };
+                assert!(allowed(0x50, 1, 2, 1));
+                assert!(allowed(0x57, 1, 2, 1));
+                assert!(!allowed(0x50, 0, 2, 1));
+                // Offset 0 already supports the read-only, two-byte
+                // DDR5 hub identifier. The DDR4 fallback adds no word reads.
+                assert_eq!(allowed(0x50, 1, 3, 1), register == 0);
+                assert!(!allowed(0x50, 0, 3, 1));
+                assert!(!allowed(0x50, 1, 2, 2));
+                assert!(!allowed(0x58, 1, 2, 1));
+                assert!(!allowed(0x36, 1, 2, 1));
+            }
+        }
+    }
 
     #[test]
     fn ffi_rejects_unknown_and_wrong_sized_calls() {

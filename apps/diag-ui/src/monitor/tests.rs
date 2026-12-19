@@ -48,6 +48,42 @@ fn report(status: PawnioStatus) -> Arc<Report> {
 }
 
 #[test]
+fn missing_filter_preserves_counts_search_and_original_readings() {
+    let mut monitor = Monitor::default();
+    let mut panel = Panel::default();
+    panel.transition(PawnioStatus::ActiveAttached, &mut None);
+    let mut sample = (*report(panel.status.clone())).clone();
+    sample.nodes[1].groups[0].rows[0].value = None;
+    monitor.accept(Arc::new(sample), &panel);
+    monitor.set_all(false);
+    monitor.toggle_missing();
+    monitor.rebuild();
+    assert_eq!(monitor.counts, (2, 3));
+    assert_eq!(monitor.lines.len(), 3);
+    assert_eq!(monitor.filtered.as_ref().unwrap().nodes[0].id, "gpu");
+    monitor.query = "溫度".into();
+    monitor.search_changed();
+    monitor.rebuild();
+    assert_eq!(monitor.counts, (1, 2));
+    assert_eq!(monitor.sample().unwrap().nodes.len(), 3);
+    monitor.accept(report(panel.status.clone()), &panel);
+    monitor.rebuild();
+    assert_eq!(monitor.counts, (2, 2));
+    assert!(monitor.lines.is_empty());
+    monitor.toggle_missing();
+    monitor.query.clear();
+    monitor.search_changed();
+    monitor.rebuild();
+    assert_eq!(monitor.lines.len(), 3);
+    assert!(
+        monitor
+            .lines
+            .iter()
+            .all(|l| matches!(l, Line::Device(_, false)))
+    );
+}
+
+#[test]
 fn search_opens_matching_parents_without_changing_previous_expansion() {
     let mut view = Monitor::default();
     let status = PawnioStatus::ActiveManaged;
@@ -318,6 +354,10 @@ fn narrow_toolbar_clicks_apply_to_the_intended_control_in_both_languages() {
             s.actions.pop(),
             Some(Action::SensorPeriod(Some(500)))
         ));
+        click(&mut s, lang.t("缺值 0", "Missing 0"));
+        assert!(s.monitor.missing_only && s.monitor.lines.is_empty());
+        click(&mut s, lang.t("缺值 0", "Missing 0"));
+        assert!(!s.monitor.missing_only);
         click(&mut s, lang.t("暫停", "Pause"));
         assert!(matches!(s.actions.pop(), Some(Action::SensorPeriod(None))));
         click(&mut s, lang.t("重設 Min/Max", "Reset Min/Max"));

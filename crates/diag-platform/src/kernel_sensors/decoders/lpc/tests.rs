@@ -106,7 +106,7 @@ impl Transport for Fake {
             },
             ("ioctl_pio_inb", [0x296]) => match (self.bank, self.register) {
                 (_, _) if self.fail_read => return None,
-                (_, 0x4e) => self.bank,
+                (_, 0x4e) if self.id != 0xd592 => self.bank,
                 (0x80, 0x4f) => 0x5c,
                 (0, 0x4f) => 0xa3,
                 (4, 0xb0) => 42,
@@ -127,6 +127,8 @@ impl Transport for Fake {
                 (1, 0x31) => 0x40,
                 (1, 0x40) => 3,
                 (1, 0x41) => 232,
+                (1, 0x44..=0x46) => 0,
+                (1, 0x47) => 30,
                 _ => 0xff,
             },
             _ => panic!("unexpected monitor operation {function} {input:?}"),
@@ -234,7 +236,16 @@ fn esio_validates_board_never_forces_page_and_releases_after_error() {
     channels::sample(&mut io, device, routing, &mut out);
     assert_eq!(out.cpu_vcore_v, Some(1.2));
     check_rails(&out);
+    assert_eq!(out.fans.len(), 1);
     assert_eq!((&*out.fans[0].label, out.fans[0].rpm), ("CPU_FAN", 1000));
+    assert_eq!(
+        out.rejected_fans
+            .iter()
+            .take(3)
+            .map(|f| (f.label.as_str(), f.rpm))
+            .collect::<Vec<_>>(),
+        [("PUMP_FAN", 0xffff), ("SYS_FAN1", 0), ("SYS_FAN2", 30)]
+    );
     assert_eq!(
         (&*out.board_temps[0].label, out.board_temps[0].celsius),
         ("VRM MOS", 47.5)

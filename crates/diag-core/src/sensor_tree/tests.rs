@@ -3,6 +3,176 @@ use diag_model::{
     DriveMediaKind, FanReading, GpuTelemetry, NvmeSmartData, SensorRow, VoltageReading,
 };
 
+#[test]
+fn confirmed_sparse_memory_addresses_do_not_create_phantom_placeholders() {
+    use diag_model::{DimmThermalProbe, DimmThermalStatus, TempReading};
+    let cpu = CpuMemorySample::default();
+    let kernel = KernelSensorSnapshot {
+        status: PawnioStatus::ActiveAttached,
+        dimm_temps: vec![TempReading {
+            label: "DIMM #2".into(),
+            celsius: 42.,
+        }],
+        dimm_probes: vec![DimmThermalProbe {
+            index: 4,
+            status: DimmThermalStatus::ReadFailed,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let tree = SensorTreeCollector::default().collect(input(&cpu, Some(&kernel)));
+    assert!(tree.filtered("ram.temp.dimm.1").nodes.is_empty());
+    assert_eq!(row(&tree, "ram.temp.dimm.2").value, Some(42.));
+    assert!(matches!(
+        row(&tree, "ram.temp.dimm.4").issue,
+        Some(SensorIssue::Dimm { .. })
+    ));
+}
+
+#[test]
+fn missing_sensors_explain_the_query_without_calling_it_a_hardware_fault() {
+    use diag_model::{DimmThermalProbe, DimmThermalStatus, MemoryTempProbe, WddmVoltageStatus};
+    let cpu = CpuMemorySample::default();
+    let kernel = KernelSensorSnapshot {
+        status: PawnioStatus::ActiveAttached,
+        dimm_probes: vec![DimmThermalProbe {
+            index: 1,
+            status: DimmThermalStatus::NotAdvertised,
+            ..Default::default()
+        }],
+        rejected_fans: vec![FanReading {
+            label: "SYS_FAN1".into(),
+            rpm: 0,
+        }],
+        ..Default::default()
+    };
+    let gpu = GpuAdapterReport {
+        telemetry: Some(GpuTelemetry {
+            memory_temp_probe: Some(MemoryTempProbe {
+                nvml_query_status: Some(0),
+                nvml_field_status: Some(3),
+                ..Default::default()
+            }),
+            wddm_voltage_status: Some(WddmVoltageStatus::ZeroReported),
+            wddm_voltage_mv: Some(0),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let disk = DriveStorageReport {
+        media_kind: DriveMediaKind::Nvme,
+        nvme_smart: Some(NvmeSmartData {
+            temperature_sensors_kelvin: Some([0, 65535]),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let report = SensorTreeCollector::default().collect(SensorInputs {
+        gpus: &[gpu],
+        disks: &[disk],
+        ..input(&cpu, Some(&kernel))
+    });
+    let text = crate::sensor_tree_text(&report);
+    for (id, evidence) in [
+        ("mb.fan.sys1", "Super I/O 0x0000"),
+        ("ram.temp.dimm.1", "DDR4 SPD byte 14"),
+        ("gpu.0.voltage.core", "0 mV"),
+        ("gpu.0.temp.memory", "field 82=3 (NOT_SUPPORTED)"),
+        ("disk.0.temp.sensor.1", "0 K"),
+        ("disk.0.temp.sensor.2", "65535 K"),
+    ] {
+        let r = row(&report, id);
+        assert_eq!(
+            (r.min, r.value, r.max, r.is_alert),
+            (None, None, None, false)
+        );
+        let issue = r.issue.as_ref().unwrap();
+        assert!(!crate::sensor_issue_detail(issue, true).is_empty());
+        assert!(text.contains(evidence), "{id} {text}");
+    }
+}
+
+#[test]
+fn ata_totals_use_decimal_gigabytes_and_unknown_is_not_a_zero() {
+    let cpu = CpuMemorySample::default();
+    let mut monitor = SensorTreeCollector::default();
+    let mut drive = DriveStorageReport {
+        media_kind: DriveMediaKind::Hdd,
+        ata_smart: Some(diag_model::AtaSmartData {
+            total_host_reads_tb: Some(2.7),
+            total_host_writes_tb: Some(0.),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut sample = |disk: &DriveStorageReport| {
+        monitor.collect(SensorInputs {
+            disks: std::slice::from_ref(disk),
+            ..input(&cpu, None)
+        })
+    };
+    let first = sample(&drive);
+    assert_eq!(row(&first, "disk.0.reads").value, Some(2700.));
+    assert_eq!(row(&first, "disk.0.writes").value, Some(0.));
+    drive.ata_smart.as_mut().unwrap().total_host_reads_tb = None;
+    let second = sample(&drive);
+    let r = row(&second, "disk.0.reads");
+    assert_eq!((r.value, r.min), (None, Some(2700.)));
+    assert!(matches!(r.issue, Some(SensorIssue::AtaCounter { .. })));
+}
+
+#[test]
+fn reported_gpu_zero_rpm_survives_without_inferring_it_from_duty_cycle() {
+    let cpu = CpuMemorySample::default();
+    let mut monitor = SensorTreeCollector::default();
+    let mut sample = |rpm| {
+        let gpu = GpuAdapterReport {
+            telemetry: Some(GpuTelemetry {
+                provider: diag_model::GpuTelemetryProvider::Nvml,
+                fan_rpms: vec![rpm],
+                fan_percents: vec![Some(0)],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let tree = monitor.collect(SensorInputs {
+            gpus: &[gpu],
+            ..input(&cpu, None)
+        });
+        let rpm = row(&tree, "gpu.0.fan.0.rpm");
+        (rpm.value, rpm.min, rpm.max)
+    };
+    assert_eq!(sample(None), (None, None, None));
+    assert_eq!(sample(Some(0)), (Some(0.), Some(0.), Some(0.)));
+    assert_eq!(sample(Some(944)), (Some(944.), Some(0.), Some(944.)));
+    assert_eq!(sample(Some(65535)), (None, Some(0.), Some(944.)));
+}
+
+#[test]
+fn single_msi_pump_header_has_one_stable_row_and_asus_keeps_its_own_header() {
+    let cpu = CpuMemorySample::default();
+    let mut monitor = SensorTreeCollector::default();
+    let mut k = KernelSensorSnapshot {
+        status: PawnioStatus::ActiveAttached,
+        fans: vec![FanReading {
+            label: "PUMP_FAN".into(),
+            rpm: 2056,
+        }],
+        ..Default::default()
+    };
+    let report = monitor.collect(SensorInputs {
+        board: "PRO B660M-A WIFI DDR4 (MS-7D43)",
+        ..input(&cpu, Some(&k))
+    });
+    assert_eq!(row(&report, "mb.fan.input.PUMP_FAN").value, Some(2056.));
+    assert!(report.filtered("AIO_PUMP").nodes.is_empty());
+    k.fans[0].label = "AIO_PUMP".into();
+    assert_eq!(
+        row(&monitor.collect(input(&cpu, Some(&k))), "mb.fan.pump").value,
+        Some(2056.)
+    );
+}
+
 fn input<'a>(
     cpu: &'a CpuMemorySample,
     kernel: Option<&'a KernelSensorSnapshot>,

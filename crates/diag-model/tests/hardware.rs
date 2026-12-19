@@ -73,6 +73,28 @@ fn change(rows: &[HardwareChange], field: &str, old: Value, new: Value) {
 }
 
 #[test]
+fn gpu_probe_data_is_optional_and_preserves_explicit_zero() {
+    let mut t: GpuTelemetry =
+        serde_json::from_value(json!({"provider":"Nvml","fan_rpm":0})).unwrap();
+    assert_eq!(t.memory_temp_probe, None);
+    assert_eq!(t.wddm_voltage_status, None);
+    assert_eq!(t.wddm_voltage_mv, None);
+    assert_eq!(t.fan_rpm, Some(0));
+
+    t.wddm_voltage_mv = Some(0);
+    t.wddm_voltage_status = Some(WddmVoltageStatus::ZeroReported);
+    t.memory_temp_probe = Some(MemoryTempProbe {
+        nvml_query_status: Some(0),
+        nvml_field_status: Some(3),
+        nvml_thermal_status: Some(0),
+        thermal_targets: vec![1],
+        ..Default::default()
+    });
+    let bytes = serde_json::to_vec(&t).unwrap();
+    assert_eq!(serde_json::from_slice::<GpuTelemetry>(&bytes).unwrap(), t);
+}
+
+#[test]
 fn driver_link_and_tags_are_separate_from_live_readings() {
     let old = snap();
     let mut new = old.clone();

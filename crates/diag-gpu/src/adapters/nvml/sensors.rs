@@ -1,11 +1,16 @@
 //! Device-wide counters for the monitor. Recording keeps its short NVML path.
 //! Layout and field IDs: NVIDIA/go-nvml pkg/nvml/nvml.h.
 use super::{Device, FanSpeedV1, GpuTelemetry, Query, Reader, sample};
+use diag_model::MemoryTempProbe;
 
 type Indexed = unsafe extern "C" fn(Device, u32, *mut u32) -> i32;
 type Clock = unsafe extern "C" fn(Device, i32, *mut u32) -> i32;
 type Fields = unsafe extern "C" fn(Device, i32, *mut FieldValue) -> i32;
+type GetThermalSettings = unsafe extern "C" fn(Device, u32, *mut ThermalSettings) -> i32;
 const MEMORY_TEMP: u32 = 82;
+const THERMAL_TARGET_ALL: u32 = 15;
+const THERMAL_TARGET_MEMORY: i32 = 2;
+const NOT_SUPPORTED: i32 = 3;
 const GRAPHICS_CLOCK: i32 = 0;
 const MEMORY_CLOCK: i32 = 2;
 
@@ -47,11 +52,36 @@ struct FieldValue {
     // decode only the bytes selected by the validated nvmlValueType_t.
     bits: u64,
 }
+
+// NVML_MAX_THERMAL_SENSORS_PER_GPU is 3. Use signed integers for C enums
+// so future driver values and UNKNOWN (-1) are always valid representations.
+#[repr(C)]
+#[derive(Default)]
+struct ThermalSensor {
+    controller: i32,
+    minimum: i32,
+    maximum: i32,
+    current: i32,
+    target: i32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct ThermalSettings {
+    count: u32,
+    sensors: [ThermalSensor; 3],
+}
+
 const _: () = {
     assert!(size_of::<FieldValue>() == 40);
     assert!(std::mem::offset_of!(FieldValue, bits) == 32);
     assert!(size_of::<Utilization>() == 8);
     assert!(size_of::<Memory>() == 24);
+    assert!(size_of::<ThermalSensor>() == 20);
+    assert!(std::mem::offset_of!(ThermalSensor, current) == 12);
+    assert!(std::mem::offset_of!(ThermalSensor, target) == 16);
+    assert!(size_of::<ThermalSettings>() == 64);
+    assert!(std::mem::offset_of!(ThermalSettings, sensors) == 4);
 };
 
 impl FieldValue {
@@ -70,6 +100,55 @@ impl FieldValue {
         };
         ((1.0..=135.0).contains(&c) && c.round() != 127.).then_some(c.round() as i32)
     }
+}
+
+fn memory_temperature(
+    query: impl FnOnce(&mut FieldValue) -> Option<i32>,
+    thermal: impl FnOnce(&mut ThermalSettings) -> Option<i32>,
+) -> (Option<i32>, MemoryTempProbe) {
+    let mut field = FieldValue {
+        id: MEMORY_TEMP,
+        status: -1,
+        ..Default::default()
+    };
+    let mut probe = MemoryTempProbe {
+        nvml_query_status: query(&mut field),
+        ..Default::default()
+    };
+    // A successful batch can still contain a per-field error. Never
+    // interpret untouched output bytes as a measured zero or status.
+    if probe.nvml_query_status == Some(0) {
+        if field.id != MEMORY_TEMP || field.status == -1 {
+            return (None, probe);
+        }
+        probe.nvml_field_status = Some(field.status);
+        if let Some(temp) = field.temperature() {
+            return (Some(temp), probe);
+        }
+    }
+    // One optional public query for missing/unsupported or sentinel values.
+    // Don't retry a lost GPU, a permissions error or an invalid request.
+    if !matches!(
+        probe.nvml_field_status.or(probe.nvml_query_status),
+        None | Some(0 | NOT_SUPPORTED)
+    ) {
+        return (None, probe);
+    }
+    let mut packet = ThermalSettings::default();
+    probe.nvml_thermal_status = thermal(&mut packet);
+    if probe.nvml_thermal_status == Some(0)
+        && let Some(sensors) = packet.sensors.get(..packet.count as usize)
+    {
+        probe.thermal_targets = sensors.iter().map(|s| s.target).collect();
+        let mut matches = sensors.iter().filter(|s| s.target == THERMAL_TARGET_MEMORY);
+        if let (Some(sensor), None) = (matches.next(), matches.next()) {
+            probe.memory_target_c = Some(sensor.current);
+        }
+    }
+    let temp = probe
+        .memory_target_c
+        .filter(|&c| (1..=135).contains(&c) && c != 127);
+    (temp, probe)
 }
 
 impl Reader {
@@ -104,17 +183,22 @@ impl Reader {
             };
             t.graphics_clock_mhz = clock(GRAPHICS_CLOCK);
             t.memory_clock_mhz = clock(MEMORY_CLOCK);
-            let field = FieldValue {
-                id: MEMORY_TEMP,
-                status: -1,
-                ..Default::default()
-            };
-            t.memory_junction_temp_c = sample(field, |out| {
-                Some(dll.get::<Fields>(b"nvmlDeviceGetFieldValues\0").ok()?(
-                    device, 1, out,
-                ))
-            })
-            .and_then(FieldValue::temperature);
+            let (temp, probe) = memory_temperature(
+                |out| {
+                    Some(dll.get::<Fields>(b"nvmlDeviceGetFieldValues\0").ok()?(
+                        device, 1, out,
+                    ))
+                },
+                |out| {
+                    Some(dll
+                        .get::<GetThermalSettings>(b"nvmlDeviceGetThermalSettings\0")
+                        .ok()?(
+                        device, THERMAL_TARGET_ALL, out
+                    ))
+                },
+            );
+            t.memory_junction_temp_c = temp;
+            t.memory_temp_probe = Some(probe);
             let count = sample(0, |out| {
                 Some(dll.get::<Query<u32>>(b"nvmlDeviceGetNumFans\0").ok()?(
                     device, out,
@@ -152,6 +236,72 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn memory_probe_records_api_and_field_results_independently() {
+        for (query_status, field_status, temp) in [(0, 0, Some(61)), (0, 4, None), (4, 0, None)] {
+            let (got, probe) = memory_temperature(
+                |field| {
+                    assert_eq!(field.id, 82);
+                    field.bits = 61;
+                    field.value_type = 1;
+                    field.status = field_status;
+                    Some(query_status)
+                },
+                |_| panic!("No fallback on successful field or denied query"),
+            );
+            assert_eq!(got, temp);
+            assert_eq!(probe.nvml_query_status, Some(query_status));
+            assert_eq!(
+                probe.nvml_field_status,
+                (query_status == 0).then_some(field_status)
+            );
+            assert_eq!(probe.nvml_thermal_status, None);
+        }
+    }
+
+    #[test]
+    fn only_accept_explicit_memory_target_and_bounded_packet() {
+        for (count, kind, raw, expected) in [
+            (2, 2, 64, Some(64)),
+            (1, 2, 64, None),
+            (2, 2, 0, None),
+            (2, 2, 127, None),
+            (2, 8, 64, None),
+            (4, 2, 64, None),
+        ] {
+            let (temp, probe) = memory_temperature(
+                |field| {
+                    field.status = 3;
+                    Some(0)
+                },
+                |packet| {
+                    packet.count = count;
+                    packet.sensors[0].target = 1;
+                    packet.sensors[0].current = 51;
+                    packet.sensors[1].target = kind;
+                    packet.sensors[1].current = raw;
+                    Some(0)
+                },
+            );
+            assert_eq!(temp, expected);
+            assert_eq!(probe.nvml_field_status, Some(3));
+            assert_eq!(probe.nvml_thermal_status, Some(0));
+            if count == 1 {
+                assert_eq!(probe.thermal_targets, [1]);
+            }
+        }
+    }
+
+    #[test]
+    fn missing_symbol_and_failed_fallback_leave_no_temperature() {
+        let (temp, probe) = memory_temperature(|_| None, |_| Some(3));
+        assert_eq!(temp, None);
+        assert_eq!(probe.nvml_query_status, None);
+        assert_eq!(probe.nvml_field_status, None);
+        assert_eq!(probe.nvml_thermal_status, Some(3));
+        assert!(probe.thermal_targets.is_empty());
+    }
+
     #[test]
     fn field_requires_matching_id_valid_type_and_per_field_status() {
         let field = |id, status, value_type, bits| {

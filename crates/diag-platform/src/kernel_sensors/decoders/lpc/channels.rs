@@ -264,6 +264,13 @@ impl<T: Transport> Access<'_, T> {
             };
             if let Some(speed) = counter(Layout::Esio, hi, lo) {
                 fan(out, routing.fan(n), speed);
+            } else {
+                // These registers are direct tachometer words. Keep invalid
+                // values separate from live RPMs, including 0 and 0xffff.
+                out.rejected_fans.push(FanReading {
+                    label: routing.fan(n),
+                    rpm: u16::from_be_bytes([hi, lo]).into(),
+                });
             }
         }
     }

@@ -87,7 +87,7 @@ mod sensor_tree;
 #[cfg(windows)]
 pub use sensor_tree::{CoreSample, CpuMemorySample, SensorInputs, SensorTreeCollector};
 mod sensor_format;
-pub use sensor_format::sensor_tree_text;
+pub use sensor_format::{sensor_issue_detail, sensor_issue_label, sensor_tree_text};
 #[cfg(windows)]
 #[doc(hidden)]
 pub fn load_sensor_preview() -> std::io::Result<diag_model::UnifiedSensorTreeReport> {

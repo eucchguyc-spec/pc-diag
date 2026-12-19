@@ -77,6 +77,10 @@ pub struct NvmeSmartData {
     pub temperature_sensor_1_c: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub temperature_sensor_2_c: Option<i32>,
+    /// Raw NVMe SMART log 02h Sensor 1 and 2. Zero denotes an unimplemented
+    /// sensor, unlike a nonzero rejected value or an older snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature_sensors_kelvin: Option<[u16; 2]>,
     pub available_spare_pct: Option<u8>,
     pub available_spare_threshold_pct: Option<u8>,
     pub percentage_used: Option<u8>,
@@ -103,6 +107,16 @@ pub struct NvmeErrorEntry {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct AtaDeviceStatistics {
+    /// Device Statistics 04h, General Statistics page 01h, logical sectors.
+    pub logical_sectors_read: Option<u64>,
+    pub logical_sectors_written: Option<u64>,
+    pub source: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AtaSmartData {
     pub source: Option<String>,
     pub threshold_source: Option<String>,
@@ -114,6 +128,10 @@ pub struct AtaSmartData {
     pub temperature_c: Option<i32>,
     pub power_on_hours: Option<u64>,
     pub wear_level_used_pct: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_statistics: Option<AtaDeviceStatistics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_host_reads_tb: Option<f64>,
     pub total_host_writes_tb: Option<f64>,
     pub thresholds: BTreeMap<u8, u8>,
     pub normalized: BTreeMap<u8, u8>,

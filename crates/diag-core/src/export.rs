@@ -820,11 +820,7 @@ fn sensor_tree(
                 let fmt = |v| r.format_value(if blocked { None } else { v });
                 [
                     format!("{} / {}", g.category.label(), r.label),
-                    if blocked {
-                        "N/A (needs PawnIO)".into()
-                    } else {
-                        fmt(r.value)
-                    },
+                    crate::sensor_format::current_text(r, &report.pawnio_status),
                     fmt(r.min),
                     fmt(r.max),
                 ]

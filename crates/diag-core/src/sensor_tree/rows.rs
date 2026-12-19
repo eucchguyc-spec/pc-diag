@@ -1,5 +1,6 @@
 use diag_model::{
-    HardwareNodeKind, HardwareSensorNode, SensorCategory, SensorGroup, SensorRow, SensorSourceTier,
+    HardwareNodeKind, HardwareSensorNode, SensorCategory, SensorGroup, SensorIssue, SensorRow,
+    SensorSourceTier,
 };
 
 pub(super) struct Rows {
@@ -56,11 +57,17 @@ impl Rows {
             });
         let rows = &mut groups[i].rows;
         let index = rows.len();
+        let supplied = value.is_some();
         let value = value.filter(|v| {
             v.is_finite()
                 && match unit {
                     "°C" => (1.0..=135.).contains(v) && *v != 127.,
-                    "RPM" => (100.0..=15000.).contains(v),
+                    // A successful GPU tachometer query can explicitly return
+                    // zero. A bare Super I/O register at zero is ambiguous.
+                    "RPM" => {
+                        (self.node.kind == HardwareNodeKind::Gpu && *v == 0.)
+                            || (100.0..=15000.).contains(v)
+                    }
                     "MHz" | "V" => *v > 0.,
                     "%" if key != "load.performance" => (0.0..=100.).contains(v),
                     _ => *v >= 0.,
@@ -71,6 +78,7 @@ impl Rows {
             label: label.into(),
             unit: unit.into(),
             value,
+            issue: (supplied && value.is_none()).then_some(SensorIssue::InvalidReading),
             min: None,
             max: None,
             decimals: match unit {

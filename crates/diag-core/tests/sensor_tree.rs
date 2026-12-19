@@ -21,6 +21,7 @@ fn clipboard_and_markdown_preserve_units_and_hide_revoked_readings() {
                     decimals: 3,
                     source_tier: SensorSourceTier::PawnIo,
                     value: Some(12.033),
+                    issue: None,
                     min: Some(11.913),
                     max: Some(12.145),
                     is_alert: false,

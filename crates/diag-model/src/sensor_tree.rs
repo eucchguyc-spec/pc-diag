@@ -53,6 +53,37 @@ pub enum HardwareNodeKind {
     System,
 }
 
+/// Evidence for an unavailable reading. A missing field on older reports
+/// means unknown, never an assertion that the physical sensor is absent.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum SensorIssue {
+    RequiresElevation,
+    PawnIoInactive,
+    AwaitingSample,
+    InvalidReading,
+    FanInput {
+        raw_rpm: u32,
+    },
+    Dimm {
+        probe: crate::DimmThermalProbe,
+    },
+    GpuVoltage {
+        status: crate::WddmVoltageStatus,
+        raw_mv: Option<u32>,
+    },
+    GpuMemory {
+        probe: crate::MemoryTempProbe,
+    },
+    NvmeProbe {
+        raw_kelvin: u16,
+    },
+    AtaCounter {
+        statistics_error: Option<String>,
+    },
+    NoTelemetry,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SensorRow {
@@ -61,6 +92,8 @@ pub struct SensorRow {
     pub unit: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<SensorIssue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -83,6 +116,7 @@ impl SensorRow {
     }
     pub fn clear(&mut self) {
         self.value = None;
+        self.issue = None;
         self.min = None;
         self.max = None;
         self.is_alert = false;
@@ -160,12 +194,24 @@ impl UnifiedSensorTreeReport {
 
     /// Never show a previous connection's readings after a safety transition.
     pub fn invalidate_kernel(&mut self, status: PawnioStatus) {
+        let issue = SensorIssue::from_pawnio(&status);
         self.pawnio_status = status;
         for r in self
             .rows_mut()
             .filter(|r| r.source_tier == SensorSourceTier::PawnIo)
         {
-            r.clear()
+            r.clear();
+            r.issue = Some(issue.clone());
+        }
+    }
+}
+
+impl SensorIssue {
+    pub fn from_pawnio(status: &PawnioStatus) -> Self {
+        match status {
+            PawnioStatus::RequiresElevation => Self::RequiresElevation,
+            s if s.is_active() => Self::AwaitingSample,
+            _ => Self::PawnIoInactive,
         }
     }
 }

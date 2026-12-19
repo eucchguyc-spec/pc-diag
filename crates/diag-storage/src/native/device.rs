@@ -53,6 +53,25 @@ pub(super) enum Nvme {
     TestLog,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum AtaPage {
+    Identify,
+    LogDirectory,
+    SupportedStatistics,
+    GeneralStatistics,
+}
+
+impl AtaPage {
+    fn parameters(self) -> (STORAGE_PROTOCOL_ATA_DATA_TYPE, u32, u32) {
+        match self {
+            Self::Identify => (AtaDataTypeIdentify, 0, 0),
+            Self::LogDirectory => (AtaDataTypeLogPage, 0, 0),
+            Self::SupportedStatistics => (AtaDataTypeLogPage, 4, 0),
+            Self::GeneralStatistics => (AtaDataTypeLogPage, 4, 1),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Request {
     Number,
@@ -64,6 +83,7 @@ pub(super) enum Request {
     Temperature,
     PredictFailure,
     Nvme(Nvme, bool),
+    AtaProperty(AtaPage),
     Receive(Ata),
     Ata(Ata),
     AtaShortTest,
@@ -74,7 +94,7 @@ const ATA_HEADER: usize = size_of::<ATA_PASS_THROUGH_EX>();
 const ATA_REGS: usize = offset_of!(ATA_PASS_THROUGH_EX, CurrentTaskFile);
 const SMART_IN: usize = offset_of!(SENDCMDINPARAMS, bBuffer);
 const SMART_OUT: usize = offset_of!(SENDCMDOUTPARAMS, bBuffer);
-const NVME_HEADER: usize = size_of::<STORAGE_PROTOCOL_DATA_DESCRIPTOR>();
+const PROTOCOL_HEADER: usize = size_of::<STORAGE_PROTOCOL_DATA_DESCRIPTOR>();
 const NVME_COMMAND: usize = offset_of!(STORAGE_PROTOCOL_COMMAND, Command);
 
 fn put_u32(buffer: &mut [u8], at: usize, value: u32) {
@@ -97,15 +117,27 @@ fn nvme_query(page: Nvme, adapter: bool) -> Vec<u8> {
         // StorNVMe can reject a partial 512-byte request with ERROR_INVALID_FUNCTION.
         Nvme::TestLog => (NVMeDataTypeLogPage, 6, super::decode::TEST_LOG_BYTES),
     };
+    protocol_query(ProtocolTypeNvme, kind.0 as u32, id, 0, length, adapter)
+}
+
+fn protocol_query(
+    protocol: STORAGE_PROTOCOL_TYPE,
+    kind: u32,
+    id: u32,
+    subvalue: u32,
+    length: usize,
+    adapter: bool,
+) -> Vec<u8> {
     let mut q = property(if adapter {
         StorageAdapterProtocolSpecificProperty
     } else {
         StorageDeviceProtocolSpecificProperty
     });
-    q.resize(NVME_HEADER + length, 0);
-    put_u32(&mut q, 8, ProtocolTypeNvme.0 as u32);
-    put_u32(&mut q, 12, kind.0 as u32);
+    q.resize(PROTOCOL_HEADER + length, 0);
+    put_u32(&mut q, 8, protocol.0 as u32);
+    put_u32(&mut q, 12, kind);
     put_u32(&mut q, 16, id);
+    put_u32(&mut q, 20, subvalue);
     put_u32(
         &mut q,
         24,
@@ -177,6 +209,13 @@ impl Request {
             Self::Nvme(page, adapter) => {
                 same(IOCTL_STORAGE_QUERY_PROPERTY, nvme_query(page, adapter))
             }
+            Self::AtaProperty(page) => {
+                let (kind, log, number) = page.parameters();
+                same(
+                    IOCTL_STORAGE_QUERY_PROPERTY,
+                    protocol_query(ProtocolTypeAta, kind.0 as u32, log, number, 512, false),
+                )
+            }
             Self::Receive(op) => {
                 let mut input = vec![0; SMART_IN];
                 put_u32(&mut input, 0, 512);
@@ -212,16 +251,20 @@ impl Request {
     }
 }
 
-fn decode_protocol(bytes: &[u8], page: Nvme) -> io::Result<&[u8]> {
-    let expected_kind = if matches!(page, Nvme::Identify) {
-        NVMeDataTypeIdentify
-    } else {
-        NVMeDataTypeLogPage
+fn decode_protocol(bytes: &[u8], request: Request) -> io::Result<&[u8]> {
+    let (protocol, kind) = match request {
+        Request::Nvme(Nvme::Identify, _) => (ProtocolTypeNvme, NVMeDataTypeIdentify.0),
+        Request::Nvme(_, _) => (ProtocolTypeNvme, NVMeDataTypeLogPage.0),
+        Request::AtaProperty(page) => {
+            let (kind, _, _) = page.parameters();
+            (ProtocolTypeAta, kind.0)
+        }
+        _ => return Err(invalid()),
     };
-    if dword(bytes, 0)? as usize != NVME_HEADER
-        || dword(bytes, 4)? as usize != NVME_HEADER
-        || dword(bytes, 8)? != ProtocolTypeNvme.0 as u32
-        || dword(bytes, 12)? != expected_kind.0 as u32
+    if dword(bytes, 0)? as usize != PROTOCOL_HEADER
+        || dword(bytes, 4)? as usize != PROTOCOL_HEADER
+        || dword(bytes, 8)? != protocol.0 as u32
+        || dword(bytes, 12)? != kind as u32
     {
         return Err(invalid());
     }
@@ -231,7 +274,7 @@ fn decode_protocol(bytes: &[u8], page: Nvme) -> io::Result<&[u8]> {
         .checked_add(8)
         .ok_or_else(invalid)?;
     let length = dword(bytes, 28)? as usize;
-    if start < NVME_HEADER || length == 0 {
+    if start < PROTOCOL_HEADER || length == 0 {
         return Err(invalid());
     }
     bytes
@@ -321,7 +364,9 @@ impl Device {
                     return Err(io::Error::other("NvmeCommandRejected"));
                 }
             }
-            Request::Nvme(page, _) => return Ok(decode_protocol(&output, page)?.to_vec()),
+            Request::Nvme(..) | Request::AtaProperty(_) => {
+                return Ok(decode_protocol(&output, request)?.to_vec());
+            }
             _ => {}
         }
         Ok(output)
@@ -356,7 +401,7 @@ mod tests {
             let (_, input, capacity) = Request::Nvme(Nvme::TestLog, adapter).packet();
             assert_eq!(dword(&input, 16).unwrap(), 6);
             assert_eq!(dword(&input, 28).unwrap(), 4 + 20 * 28);
-            assert_eq!(capacity, NVME_HEADER + 564);
+            assert_eq!(capacity, PROTOCOL_HEADER + 564);
             assert_eq!(input.len(), capacity);
         }
     }
@@ -444,12 +489,41 @@ mod tests {
             StorageDeviceProtocolSpecificProperty.0 as u32
         );
         assert_eq!(dword(&packet, 16).unwrap(), 2);
-        put_u32(&mut packet, 0, NVME_HEADER as u32);
-        put_u32(&mut packet, 4, NVME_HEADER as u32);
-        assert_eq!(decode_protocol(&packet, Nvme::Smart).unwrap().len(), 512);
+        put_u32(&mut packet, 0, PROTOCOL_HEADER as u32);
+        put_u32(&mut packet, 4, PROTOCOL_HEADER as u32);
+        let request = Request::Nvme(Nvme::Smart, false);
+        assert_eq!(decode_protocol(&packet, request).unwrap().len(), 512);
         for bad in [0, 39, 41, u32::MAX] {
             put_u32(&mut packet, 24, bad);
-            assert!(decode_protocol(&packet, Nvme::Smart).is_err());
+            assert!(decode_protocol(&packet, request).is_err());
+        }
+    }
+
+    #[test]
+    fn ata_statistics_only_use_fixed_device_scoped_queries() {
+        for (page, kind, log, number) in [
+            (AtaPage::Identify, 1, 0, 0),
+            (AtaPage::LogDirectory, 2, 0, 0),
+            (AtaPage::SupportedStatistics, 2, 4, 0),
+            (AtaPage::GeneralStatistics, 2, 4, 1),
+        ] {
+            let request = Request::AtaProperty(page);
+            let (code, mut packet, capacity) = request.packet();
+            assert_eq!(code, IOCTL_STORAGE_QUERY_PROPERTY);
+            assert_eq!(
+                dword(&packet, 0).unwrap(),
+                StorageDeviceProtocolSpecificProperty.0 as u32
+            );
+            assert_eq!(dword(&packet, 8).unwrap(), ProtocolTypeAta.0 as u32);
+            assert_eq!(dword(&packet, 12).unwrap(), kind);
+            assert_eq!(dword(&packet, 16).unwrap(), log);
+            assert_eq!(dword(&packet, 20).unwrap(), number);
+            assert_eq!(dword(&packet, 28).unwrap(), 512);
+            assert_eq!(capacity, PROTOCOL_HEADER + 512);
+            put_u32(&mut packet, 0, PROTOCOL_HEADER as u32);
+            put_u32(&mut packet, 4, PROTOCOL_HEADER as u32);
+            assert_eq!(decode_protocol(&packet, request).unwrap().len(), 512);
+            assert!(decode_protocol(&packet, Request::Nvme(Nvme::Smart, false)).is_err());
         }
     }
 }

@@ -15,8 +15,8 @@ mod rows;
 mod tests;
 
 use diag_model::{
-    DriveStorageReport, GpuAdapterReport, KernelSensorSnapshot, PawnioStatus, SensorSourceTier,
-    UnifiedSensorTreeReport,
+    DriveStorageReport, GpuAdapterReport, KernelSensorSnapshot, PawnioStatus, SensorIssue,
+    SensorSourceTier, UnifiedSensorTreeReport,
 };
 use std::{collections::BTreeMap, time::SystemTime};
 
@@ -122,11 +122,13 @@ impl SensorTreeCollector {
                 if row.source_tier == SensorSourceTier::PawnIo && !report.pawnio_status.is_active()
                 {
                     row.value = None;
+                    row.issue = Some(SensorIssue::from_pawnio(&report.pawnio_status));
                     row.is_alert = false;
                     self.ranges.remove(&row.id);
                 }
                 row.value = row.value.filter(|v| v.is_finite());
                 if let Some(value) = row.value {
+                    row.issue = None;
                     let range = self.ranges.entry(row.id.clone()).or_insert(Range {
                         source: row.source_tier,
                         min: value,
@@ -134,6 +136,8 @@ impl SensorTreeCollector {
                     });
                     range.min = range.min.min(value);
                     range.max = range.max.max(value);
+                } else if row.issue.is_none() {
+                    row.issue = Some(SensorIssue::NoTelemetry);
                 }
                 let range = self.ranges.get(&row.id);
                 row.min = range.map(|r| r.min);

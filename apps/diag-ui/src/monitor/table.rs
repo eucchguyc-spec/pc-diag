@@ -169,6 +169,13 @@ fn category(
             && group
                 .rows
                 .iter()
+                .all(|r| r.issue == Some(diag_model::SensorIssue::RequiresElevation))
+        {
+            l.t("需管理員權限", "Needs admin")
+        } else if disabled
+            && group
+                .rows
+                .iter()
                 .all(|r| r.source_tier == SensorSourceTier::PawnIo)
         {
             unavailable(l)
@@ -218,7 +225,12 @@ fn reading(p: &Painter, row: Rect, cols: Columns, r: &SensorRow, disabled: bool,
         false,
     );
     let requires = missing && disabled && r.source_tier == SensorSourceTier::PawnIo;
-    let value = if requires {
+    let value = if missing && let Some(issue) = &r.issue {
+        format!(
+            "N/A · {}",
+            diag_core::sensor_issue_label(issue, l == Lang::Zh)
+        )
+    } else if requires {
         unavailable(l).into()
     } else {
         r.format_value(r.value)
@@ -291,7 +303,11 @@ pub(super) fn draw(ui: &mut Ui, view: &mut Monitor, l: Lang, live: bool) {
         p.text(
             bounds.center(),
             Align2::CENTER_CENTER,
-            l.t("沒有符合的感測器", "No matching sensors"),
+            if view.missing_only && view.counts.1 > 0 {
+                l.t("全部項目都有讀數", "All matching rows have readings")
+            } else {
+                l.t("沒有符合的感測器", "No matching sensors")
+            },
             FontId::proportional(14.),
             MUTED,
         );
@@ -364,7 +380,12 @@ pub(super) fn draw(ui: &mut Ui, view: &mut Monitor, l: Lang, live: bool) {
                         } else {
                             "User-Mode"
                         };
-                        resp.on_hover_text(format!("{}   ·   {source}\n{}", value.label, value.id));
+                        let mut tip = format!("{}   ·   {source}\n{}", value.label, value.id);
+                        if let Some(issue) = &value.issue {
+                            tip.push('\n');
+                            tip.push_str(&diag_core::sensor_issue_detail(issue, l == Lang::Zh));
+                        }
+                        resp.on_hover_text(tip);
                     }
                 }
             }

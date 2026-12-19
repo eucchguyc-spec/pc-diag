@@ -39,12 +39,43 @@ impl HotspotProbe {
     }
 }
 
+/// Results of the public NVML field and thermal queries. Missing status
+/// means no result was available, e.g. a missing symbol or a skipped call.
+/// Field 82 reports GPU memory temperature without specifying the sensor
+/// placement. Only target 2 from thermal settings is a memory reading.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MemoryTempProbe {
+    pub nvml_query_status: Option<i32>,
+    pub nvml_field_status: Option<i32>,
+    pub nvml_thermal_status: Option<i32>,
+    pub thermal_targets: Vec<i32>,
+    pub memory_target_c: Option<i32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WddmVoltageStatus {
+    NodeMetadataUnavailable,
+    Not3dNode,
+    QueryFailed,
+    ZeroReported,
+    OutOfRange,
+    Valid,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GpuTelemetry {
     pub provider: GpuTelemetryProvider,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub core_voltage_v: Option<f64>,
+    /// Raw WDDM 3D engine value, including zero or out-of-range readings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wddm_voltage_mv: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wddm_voltage_status: Option<WddmVoltageStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_temp_probe: Option<MemoryTempProbe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_junction_temp_c: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

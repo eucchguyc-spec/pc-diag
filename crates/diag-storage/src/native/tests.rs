@@ -7,6 +7,7 @@ fn nvme_auxiliary_temperatures_use_their_own_fields() {
     page[200..202].copy_from_slice(&312u16.to_le_bytes());
     page[202..204].copy_from_slice(&324u16.to_le_bytes());
     let s = decode::nvme_smart(&page).unwrap();
+    assert_eq!(s.temperature_sensors_kelvin, Some([312, 324]));
     assert_eq!(
         (
             s.temperature_c,
@@ -17,10 +18,9 @@ fn nvme_auxiliary_temperatures_use_their_own_fields() {
     );
     for raw in [0, 273, 400, 528, u16::MAX] {
         page[200..202].copy_from_slice(&raw.to_le_bytes());
-        assert_eq!(
-            decode::nvme_smart(&page).unwrap().temperature_sensor_1_c,
-            None
-        );
+        let smart = decode::nvme_smart(&page).unwrap();
+        assert_eq!(smart.temperature_sensor_1_c, None);
+        assert_eq!(smart.temperature_sensors_kelvin, Some([raw, 324]));
     }
 }
 

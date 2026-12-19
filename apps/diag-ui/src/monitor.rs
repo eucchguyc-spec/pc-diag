@@ -28,6 +28,7 @@ pub(crate) struct Monitor {
     received_at: Option<Instant>,
     filtered: Option<Arc<Report>>,
     query: String,
+    missing_only: bool,
     browsing: Expansion,
     searching: Expansion,
     lines: Vec<Line>,
@@ -134,7 +135,12 @@ impl Monitor {
     }
 
     fn searching(&self) -> bool {
-        !self.query.trim().is_empty()
+        self.missing_only || !self.query.trim().is_empty()
+    }
+
+    fn toggle_missing(&mut self) {
+        self.missing_only = !self.missing_only;
+        self.search_changed();
     }
 
     fn delayed(&self, live: bool, now: Instant) -> bool {
@@ -180,11 +186,26 @@ impl Monitor {
         let Some(source) = self.source.as_ref() else {
             return;
         };
-        let data = if filtering {
+        let mut data = if !self.query.trim().is_empty() {
             Arc::new(source.filtered(search_key(&self.query)))
         } else {
             source.clone()
         };
+        // Keep the denominator for the current search when showing gaps.
+        // Collapsing a group or a recovering sensor must not skew it.
+        for g in data.nodes.iter().flat_map(|d| &d.groups) {
+            self.counts.0 += g.rows.iter().filter(|r| r.value.is_some()).count();
+            self.counts.1 += g.rows.len();
+        }
+        if self.missing_only {
+            Arc::make_mut(&mut data).nodes.retain_mut(|node| {
+                node.groups.retain_mut(|group| {
+                    group.rows.retain(|r| r.value.is_none());
+                    !group.rows.is_empty()
+                });
+                !node.groups.is_empty()
+            });
+        }
         let state = if filtering {
             &self.searching
         } else {
@@ -194,9 +215,7 @@ impl Monitor {
             let open = state.open(&(device.id.clone(), None), true);
             self.lines.push(Line::Device(n, open));
             for (g, group) in device.groups.iter().enumerate() {
-                let live = group.rows.iter().filter(|r| r.value.is_some()).count();
-                self.counts.0 += live;
-                self.counts.1 += group.rows.len();
+                let live = group.rows.iter().any(|r| r.value.is_some());
                 if !open {
                     continue;
                 }
@@ -204,9 +223,9 @@ impl Monitor {
                 // reveal matching descendants even when their value is absent.
                 let expanded = state.open(
                     &(device.id.clone(), Some(group.category)),
-                    filtering || live != 0,
+                    filtering || live,
                 );
-                self.lines.push(Line::Group(n, g, expanded, live != 0));
+                self.lines.push(Line::Group(n, g, expanded, live));
                 if expanded {
                     self.lines
                         .extend((0..group.rows.len()).map(|r| Line::Reading(n, g, r)));
@@ -268,7 +287,19 @@ impl Monitor {
                         3.,
                         if active && !delayed { GREEN } else { AMBER },
                     );
-                    if ui.available_width() > 175. {
+                    if ui.available_width() >= 92. || self.missing_only {
+                        let gaps = self.counts.1 - self.counts.0;
+                        if theme::count_tab(ui, self.missing_only, l.t("缺值", "Missing"), gaps, None)
+                            .on_hover_text(l.t(
+                                "切換只顯示未有讀數的項目。移至該行可查看原因。項目包括計算值及選配探頭。",
+                                "Toggle unavailable rows. Hover a row for evidence. Counts include derived values and optional sensors.",
+                            ))
+                            .clicked()
+                        {
+                            self.toggle_missing();
+                        }
+                    }
+                    if ui.available_width() > 126. {
                         ui.add_space(8.);
                         ui.label(
                             RichText::new(format!(

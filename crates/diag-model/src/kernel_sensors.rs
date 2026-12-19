@@ -125,6 +125,38 @@ pub struct FanReading {
     pub label: String,
     pub rpm: u32,
 }
+
+/// Evidence for one SMBus address. A missing reply alone does not establish
+/// whether the DIMM has a thermal sensor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DimmThermalStatus {
+    #[default]
+    Unknown,
+    /// DDR4 SPD does not advertise a thermal sensor.
+    NotAdvertised,
+    /// DDR4 SPD advertises a thermal sensor but its identity was not confirmed.
+    Advertised,
+    /// A TSOD responded with an unrecognized manufacturer / device ID.
+    Unrecognized,
+    ReadFailed,
+    InvalidValue,
+    Disabled,
+    Valid,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DimmThermalProbe {
+    /// One-based SMBus index, independent of firmware slot order.
+    pub index: u8,
+    pub spd_header: Option<u16>,
+    pub spd_memory_type: Option<u8>,
+    pub ddr4_spd_thermal: Option<bool>,
+    pub tsod_manufacturer: Option<u16>,
+    pub tsod_device: Option<u16>,
+    pub status: DimmThermalStatus,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VoltageReading {
@@ -153,7 +185,12 @@ pub struct KernelSensorSnapshot {
     pub superio_chip: Option<String>,
     pub board_temps: Vec<TempReading>,
     pub fans: Vec<FanReading>,
+    /// Rejected raw EC tachometer words. Never include in RPM statistics.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejected_fans: Vec<FanReading>,
     pub dimm_temps: Vec<TempReading>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dimm_probes: Vec<DimmThermalProbe>,
     pub voltages: Vec<VoltageReading>,
 }
 
@@ -172,7 +209,9 @@ impl Default for KernelSensorSnapshot {
             superio_chip: None,
             board_temps: Vec::new(),
             fans: Vec::new(),
+            rejected_fans: Vec::new(),
             dimm_temps: Vec::new(),
+            dimm_probes: Vec::new(),
             voltages: Vec::new(),
         }
     }

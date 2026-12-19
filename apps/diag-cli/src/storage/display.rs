@@ -186,11 +186,22 @@ pub(super) fn details(out: &mut dyn Write, d: &DriveStorageReport) -> io::Result
         )?;
         writeln!(
             out,
-            "PowerOnHours={} WearUsed%={} HostWritesTB={}",
+            "PowerOnHours={} WearUsed%={} HostWritesTB={} HostReadsTB={}",
             number(a.power_on_hours),
             number(a.wear_level_used_pct),
-            decimal(a.total_host_writes_tb)
+            decimal(a.total_host_writes_tb),
+            decimal(a.total_host_reads_tb)
         )?;
+        if let Some(stats) = &a.device_statistics {
+            writeln!(
+                out,
+                "DeviceStatistics={} LogicalSectorsRead={} LogicalSectorsWritten={} Error={}",
+                optional_field(&stats.source),
+                number(stats.logical_sectors_read),
+                number(stats.logical_sectors_written),
+                optional_field(&stats.error)
+            )?;
+        }
         writeln!(out, "ID | Raw | Normalized | Worst | Threshold")?;
         for (id, value) in &a.raw_attributes {
             writeln!(
