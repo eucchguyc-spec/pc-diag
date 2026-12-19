@@ -20,12 +20,25 @@ pub enum Consent {
     Elevate,
 }
 
+impl Consent {
+    pub fn instruction(self, l: Lang) -> &'static str {
+        match self {
+            Self::Install => l.t(
+                "請在 PawnIO Setup 完成安裝。成功後關閉安裝視窗，pc-diag 會自動連接。",
+                "Finish installing in PawnIO Setup, then close its window. pc-diag will connect automatically.",
+            ),
+            Self::Elevate => l.t("等待系統管理員授權", "Waiting for administrator consent"),
+        }
+    }
+}
+
 pub struct Panel {
     pub status: PawnioStatus,
     pub pending: Option<bool>,
     pub checking: bool,
     pub importing: bool,
     pub consent: Option<Consent>,
+    pub consent_feedback: Option<String>,
     pub consent_available: bool,
     pub advisory: PawnioAdvisory,
     pub auto_enable: bool,
@@ -36,6 +49,7 @@ pub struct Panel {
     // File inventory must never become a live controller status or a snapshot.
     pub discovered: Option<PawnioStatus>,
     pub show_setup: bool,
+    pub installer_dismissed: bool,
     pub review: Option<Vec<PawnioModuleInfo>>,
     pub review_summary: Option<String>,
     pub live: bool,
@@ -51,6 +65,7 @@ impl Default for Panel {
             checking: false,
             importing: false,
             consent: None,
+            consent_feedback: None,
             consent_available: true,
             advisory: PawnioAdvisory::default(),
             auto_enable: true,
@@ -60,6 +75,7 @@ impl Default for Panel {
             session_only: false,
             discovered: None,
             show_setup: false,
+            installer_dismissed: false,
             review: None,
             review_summary: None,
             live: true,
@@ -80,6 +96,12 @@ impl Panel {
 
     pub fn can_toggle(&self) -> bool {
         self.pending.is_none() && !self.checking && !self.importing && self.consent.is_none()
+    }
+    pub fn dismiss_setup(&mut self) {
+        self.show_setup = false;
+        if self.display_status() == &PawnioStatus::BundledInstallerReady {
+            self.installer_dismissed = true;
+        }
     }
     pub fn safe_status(&self) -> PawnioStatus {
         if self.pending.is_some() {
@@ -119,7 +141,7 @@ impl Panel {
         self.show_setup = Self::needs_setup(&status)
             && (!self.starting
                 || status != PawnioStatus::BundledInstallerReady
-                || (self.auto_enable && self.auto_prompt));
+                || (self.auto_enable && self.auto_prompt && !self.installer_dismissed));
         self.starting = false;
         if status == PawnioStatus::Disabled {
             self.advisory = PawnioAdvisory::default();
@@ -140,19 +162,43 @@ impl Panel {
             self.status.is_active() && self.pending.is_none() && s.status == self.status
         })
     }
-    pub fn label(&self, l: Lang) -> (String, Color32) {
+    /// Short second line of the toolbar switch. The full technical status
+    /// remains available in its tooltip and on the diagnostics page.
+    pub fn compact_label(&self, l: Lang) -> (String, Color32) {
         use PawnioStatus::*;
         if let Some(action) = self.consent {
             return (
                 match action {
-                    Consent::Install => l.t("等待官方安裝程式完成", "Waiting for PawnIO Setup"),
-                    Consent::Elevate => {
-                        l.t("等待系統管理員授權", "Waiting for administrator consent")
-                    }
+                    Consent::Install => l.t("等待安裝視窗關閉", "Waiting for Setup to close"),
+                    Consent::Elevate => l.t("等待授權", "Awaiting consent"),
                 }
                 .into(),
                 MUTED,
             );
+        }
+        if !self.can_toggle() {
+            return self.label(l);
+        }
+        let source = match self.display_status() {
+            ActiveAttachedSystem {
+                detected_version, ..
+            } => format!("{} v{detected_version}", l.t("系統版", "System")),
+            ActiveManaged => l.t("免安裝", "Portable").into(),
+            ActiveAttached => l.t("共用服務", "Attached").into(),
+            BundledInstallerReady => return (l.t("可安裝", "Setup available").into(), CYAN),
+            _ => return self.label(l),
+        };
+        if self.advisory.custom_modules.is_empty() {
+            (format!("{source} · {}", l.t("已驗證", "Verified")), CYAN)
+        } else {
+            (format!("{source} · {}", l.t("自訂模組", "Custom")), AMBER)
+        }
+    }
+
+    pub fn label(&self, l: Lang) -> (String, Color32) {
+        use PawnioStatus::*;
+        if let Some(action) = self.consent {
+            return (action.instruction(l).into(), MUTED);
         }
         if self.importing {
             return (l.t("匯入微模組中", "Importing modules").into(), MUTED);
@@ -173,7 +219,7 @@ impl Panel {
         }
         let (mut text, color): (String, Color32) = match self.display_status() {
             Disabled => (
-                l.t("未載入 (純 User-Mode)", "Off · User mode").into(),
+                l.t("未連接 (純 User-Mode)", "Off · User mode").into(),
                 MUTED,
             ),
             ActiveManaged => (

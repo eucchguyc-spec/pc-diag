@@ -3,9 +3,20 @@ use super::*;
 use OverallReadiness::{NotReady, Ready, ReadyWithWarnings};
 
 fn service(start: &'static str) -> Service {
+    service_in_state(start, "Running")
+}
+
+fn service_in_state(start: &'static str, state: &'static str) -> Service {
     Service::Present {
-        state: Ok("Running"),
+        state: Ok(state),
         start: Ok(start),
+    }
+}
+
+fn runtime(vgk: Service, vgc: Service) -> ValorantRuntimeEvidence {
+    ValorantRuntimeEvidence {
+        vanguard: services::vanguard_state(&vgk, &vgc),
+        ..Default::default()
     }
 }
 
@@ -25,8 +36,7 @@ fn baseline() -> Evidence {
         ci: Ok(CI_ENABLED | HVCI),
         debugger: Ok(false),
         dma: Ok(true),
-        vgk: service("System"),
-        vgc: service("Automatic"),
+        runtime: runtime(service("System"), service("Automatic")),
     }
 }
 
@@ -40,6 +50,8 @@ fn evaluate_fixture(e: &Evidence) -> ValorantReadinessReport {
         },
     );
     assert_eq!(report.checks.len(), 10);
+    assert_eq!(report.runtime.as_ref(), Some(&e.runtime));
+    assert_eq!(report.vanguard_services, e.runtime.vanguard);
     let mut ids = std::collections::HashSet::new();
     let mut tags = Vec::new();
     for c in &report.checks {
@@ -343,27 +355,96 @@ fn unknown_integrity_never_hides_positive_debug_signal() {
 #[test]
 fn missing_vanguard_is_info_partial_or_unreadable_warns() {
     let mut e = Evidence {
-        vgk: Service::Missing,
-        vgc: Service::Missing,
+        runtime: runtime(Service::Missing, Service::Missing),
         ..baseline()
     };
     single(&e, "vanguard", Info, None, None);
     let r = evaluate_fixture(&e);
     assert!(!r.vanguard_services.installed);
     assert_eq!(item(&r, "vanguard").observed_value, "Not Installed");
-    e.vgk = service("Boot");
+    e.runtime = runtime(service("Boot"), Service::Missing);
     single(&e, "vanguard", Warn, None, None);
     assert!(evaluate_fixture(&e).vanguard_services.installed);
-    e.vgc = Service::Present {
-        state: Ok("Stopped"),
-        start: Ok("Manual"),
-    };
-    single(&e, "vanguard", Pass, None, None);
-    e.vgc = Service::Present {
-        state: Ok("Running"),
-        start: Err("Unavailable".into()),
-    };
+    e.runtime = runtime(
+        service("Boot"),
+        Service::Present {
+            state: Ok("Running"),
+            start: Err("Unavailable".into()),
+        },
+    );
     single(&e, "vanguard", Warn, None, None);
+    let v = evaluate_fixture(&e).vanguard_services;
+    assert_eq!(v.vgc_status, "Running");
+    assert_eq!(v.vgc_start_type, "Unavailable");
+    assert!(v.installed);
+}
+
+#[test]
+fn vanguard_status_is_distinct_from_service_registration_and_start_mode() {
+    for (vgk, vgc, expected) in [
+        (service("Boot"), service("Manual"), Pass),
+        (service("Boot"), service_in_state("Manual", "Stopped"), Info),
+        (
+            service_in_state("Manual", "Stopped"),
+            service_in_state("Manual", "Stopped"),
+            Info,
+        ),
+        (
+            service_in_state("Boot", "Stopped"),
+            service("Automatic"),
+            Warn,
+        ),
+        (
+            service("Boot"),
+            service_in_state("Automatic", "Stopped"),
+            Warn,
+        ),
+        (
+            service("Boot"),
+            service_in_state("Automatic", "Paused"),
+            Warn,
+        ),
+        (
+            service("Boot"),
+            service_in_state("Manual", "StartPending"),
+            Warn,
+        ),
+        (
+            service_in_state("Boot", "StopPending"),
+            service("Automatic"),
+            Warn,
+        ),
+        (
+            Service::Unknown("Unavailable".into()),
+            Service::Missing,
+            Warn,
+        ),
+    ] {
+        single(
+            &Evidence {
+                runtime: runtime(vgk, vgc),
+                ..baseline()
+            },
+            "vanguard",
+            expected,
+            None,
+            None,
+        );
+    }
+}
+
+#[test]
+fn concurrent_pawnio_runtime_is_evidence_only_and_does_not_change_readiness() {
+    let mut e = baseline();
+    let before = evaluate_fixture(&e);
+    e.runtime.pawnio_service = "Running".into();
+    e.runtime.managed_pawnio_service = "Not Installed".into();
+    e.runtime.riot_client_running = Some(true);
+    e.runtime.valorant_game_running = Some(true);
+    let after = evaluate_fixture(&e);
+    assert_eq!(before.overall, after.overall);
+    assert_eq!(before.checks, after.checks);
+    assert!(after.tags.is_empty());
 }
 
 #[test]
@@ -382,8 +463,7 @@ fn disabled_start_type_blocks_on_either_service_even_if_peer_unreadable() {
     ] {
         single(
             &Evidence {
-                vgk,
-                vgc,
+                runtime: runtime(vgk, vgc),
                 ..baseline()
             },
             "vanguard",
@@ -407,8 +487,7 @@ fn no_evidence_results_in_nine_warnings_and_no_guessed_failures() {
         ci: Err(why.into()),
         debugger: Err(why.into()),
         dma: Err(why.into()),
-        vgk: Service::Unknown(why.into()),
-        vgc: Service::Unknown(why.into()),
+        runtime: runtime(Service::Unknown(why.into()), Service::Unknown(why.into())),
     });
     assert_eq!(
         (r.overall, r.blocker_count, r.warning_count),

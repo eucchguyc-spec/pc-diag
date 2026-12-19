@@ -58,6 +58,56 @@ fn snapshot() -> SystemSnapshot {
 }
 
 #[test]
+fn compact_lanes_do_not_reflow_when_the_window_moves() {
+    let r = sample();
+    let mut page = Timeline {
+        window: Window::new(&r, DAY),
+        compact_lanes: Some(true),
+        ..Default::default()
+    };
+    page.rebuild(&r);
+    let count = page.displayed_lanes();
+    assert!(count > 0 && count < N);
+    page.window.place(HOUR, 1000);
+    assert_eq!(page.displayed_lanes(), count);
+    page.compact_lanes = Some(false);
+    assert_eq!(page.displayed_lanes(), N);
+}
+
+#[test]
+fn timeline_context_reveals_hidden_anchor_and_search_keeps_neighbours() {
+    let mut r = sample();
+    r.entries[0].event_record_id = Some(6947);
+    r.entries[0].channel = Some("System".into());
+    r.entries[1].event_record_id = Some(69470);
+    let mut page = Timeline {
+        window: Window::new(&r, DAY),
+        ..Default::default()
+    };
+    page.hidden[r.entries[0].lane as usize] = true;
+    page.errors = true;
+    page.rebuild(&r);
+    assert!(!page.index.rows.contains(&0));
+    page.reveal_context(&r, 0);
+    assert_eq!(page.anchor, Some(0));
+    assert_eq!(page.scroll, Some(0));
+    assert!(page.window.contains(ms(&r.entries[0])));
+    assert_eq!(page.index.rows.len(), r.entries.len());
+    page.search.text = "SYSTEM kernel #6947".into();
+    page.refresh_hits(&r);
+    assert_eq!(page.hits, [0]);
+    assert_eq!(page.index.rows.len(), r.entries.len());
+    page.hidden[r.entries[0].lane as usize] = true;
+    page.rebuild(&r);
+    assert!(page.hits.is_empty());
+    page.reveal_anchor(&r, 0, HOUR);
+    assert_eq!(page.selected, Some(0));
+    assert_eq!(page.hits, [0]);
+    page.reveal_context(&r, usize::MAX);
+    assert_eq!(page.anchor, Some(0));
+}
+
+#[test]
 fn navigation_tracks_visible_groups_without_moving_a_hidden_anchor() {
     let r = sample();
     let mut page = Timeline {

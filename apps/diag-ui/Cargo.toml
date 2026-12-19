@@ -19,4 +19,5 @@ diag-updater.workspace = true
 crossbeam-channel.workspace = true
 diag-core.workspace = true
 diag-model.workspace = true
+serde_json.workspace = true
 eframe = { version = "=0.33.3", default-features = false, features = ["default_fonts", "glow"] }

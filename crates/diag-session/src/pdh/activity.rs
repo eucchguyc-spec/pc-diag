@@ -250,9 +250,13 @@ impl Activity {
         foreground: Option<u32>,
         own_pid: u32,
         limits: &SessionThresholds,
-    ) {
+    ) -> Option<BackgroundProcessPeak> {
         let mut matched: Option<(u32, &Process)> = None;
         let mut background: Option<(u32, &Process)> = None;
+        // Without a foreground PID, the winning ETW stream may turn out
+        // to be the busiest process. Only then do we need a second choice.
+        let fallback = matches!(target, Target::Foreground) && foreground.is_none();
+        let mut runner_up: Option<(u32, &Process)> = None;
         for (&pid, process) in &self.processes {
             if target.matches(pid, &process.name, foreground) {
                 let priority = |id, p: &Process| {
@@ -270,6 +274,7 @@ impl Activity {
             }
             if matches!(pid, 0 | 4)
                 || pid == own_pid
+                || matches!(target, Target::Selected(id, _) if *id == pid)
                 || ["Idle", "_Total", "System", "pc-diag", "diag-cli", "diag-ui"]
                     .iter()
                     .any(|name| same_name(stem(&process.name), name))
@@ -277,10 +282,13 @@ impl Activity {
             {
                 continue;
             }
-            if background.is_none_or(|(id, p)| {
+            let beats = |(id, p): (u32, &Process)| {
                 process.background_priority(pid, limits) > p.background_priority(id, limits)
-            }) {
-                background = Some((pid, process));
+            };
+            if background.is_none_or(beats) {
+                runner_up = background.replace((pid, process));
+            } else if fallback && runner_up.is_none_or(beats) {
+                runner_up = Some((pid, process));
             }
         }
         sample.target_pid = match target {
@@ -290,14 +298,16 @@ impl Activity {
         sample.target_missing = !matches!(target, Target::Foreground) && matched.is_none();
         sample.gpu_3d_pct = matched.and_then(|(_, p)| p.engines.three_d);
         sample.gpu_copy_pct = matched.and_then(|(_, p)| p.engines.copy);
-        sample.top_background_process = background.map(|(pid, p)| BackgroundProcessPeak {
+        let peak = |(pid, p): (u32, &Process)| BackgroundProcessPeak {
             pid,
             name: p.name.clone(),
             cpu_pct: p.cpu.unwrap_or_default(),
             gpu_pct: p.engines.peak(),
             cpu_available: p.cpu.is_some(),
             gpu_available: p.engines.three_d.is_some() || p.engines.copy.is_some(),
-        });
+        };
+        sample.top_background_process = background.map(peak);
+        runner_up.filter(|_| fallback).map(peak)
     }
 }
 #[cfg(test)]

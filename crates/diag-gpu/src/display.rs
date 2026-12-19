@@ -35,14 +35,6 @@ pub(crate) fn collect(report: &mut GpuAndDisplayReport) {
     report.displays_complete = Some(true);
     let outputs = capabilities::Outputs::open();
     for path in &topology.paths {
-        let mut display = describe(path, &topology.modes, &mut report.warnings);
-        if display.display_name.is_empty()
-            || display.width == 0
-            || display.height == 0
-            || display.current_refresh_hz == 0.0
-        {
-            report.displays_complete = Some(false);
-        }
         let unique = topology
             .paths
             .iter()
@@ -53,6 +45,14 @@ pub(crate) fn collect(report: &mut GpuAndDisplayReport) {
             .take(2)
             .count()
             == 1;
+        let mut display = describe(path, &topology.modes, unique, &mut report.warnings);
+        if display.display_name.is_empty()
+            || display.width == 0
+            || display.height == 0
+            || display.current_refresh_hz == 0.0
+        {
+            report.displays_complete = Some(false);
+        }
         outputs.query(&mut display, path.targetInfo, unique);
         display.vrr.edid = display.monitor_device_path.as_deref().and_then(edid::vrr);
         if display.vrr.edid == Some(true) {
@@ -258,9 +258,29 @@ fn highest_hz(
     exact.or(native).map(f64::from)
 }
 
+fn output_rates(
+    target_hz: Option<f64>,
+    unique_source: bool,
+    source_hz: Option<u32>,
+    source_max: impl FnOnce() -> Option<f64>,
+) -> (f64, Option<f64>) {
+    // Clone targets share one desktop, but not necessarily a scan-out
+    // frequency. Never attribute a shared GDI mode list to either panel.
+    if !unique_source {
+        return (target_hz.unwrap_or_default(), None);
+    }
+    (
+        target_hz
+            .or_else(|| source_hz.filter(|&hz| hz > 1).map(f64::from))
+            .unwrap_or_default(),
+        source_max(),
+    )
+}
+
 fn describe(
     path: &DISPLAYCONFIG_PATH_INFO,
     modes: &[DISPLAYCONFIG_MODE_INFO],
+    unique_source: bool,
     warnings: &mut Vec<String>,
 ) -> DisplayOutputReport {
     let mut display = DisplayOutputReport {
@@ -297,21 +317,23 @@ fn describe(
         display.width = mode.dmPelsWidth;
         display.height = mode.dmPelsHeight;
     }
-    display.current_refresh_hz = refresh_rate(path.targetInfo, modes)
-        .or_else(|| {
-            current
-                .map(|m| m.dmDisplayFrequency)
-                .filter(|&f| f > 1)
-                .map(f64::from)
-        })
-        .unwrap_or_default();
+    (
+        display.current_refresh_hz,
+        display.max_refresh_hz_at_current_res,
+    ) = output_rates(
+        refresh_rate(path.targetInfo, modes),
+        unique_source,
+        current.map(|m| m.dmDisplayFrequency),
+        || {
+            if name.is_empty() || display.width == 0 || display.height == 0 {
+                return None;
+            }
+            let modes = (0..65536).map_while(|i| settings(&name, ENUM_DISPLAY_SETTINGS_MODE(i)));
+            highest_hz(modes, display.width, display.height, rotated)
+        },
+    );
     if display.width == 0 || display.height == 0 || display.current_refresh_hz == 0.0 {
         warnings.push(format!("DisplayMode[{}]=Unavailable", path.targetInfo.id));
-    }
-    if !name.is_empty() && display.width > 0 && display.height > 0 {
-        let modes = (0..65536).map_while(|i| settings(&name, ENUM_DISPLAY_SETTINGS_MODE(i)));
-        display.max_refresh_hz_at_current_res =
-            highest_hz(modes, display.width, display.height, rotated);
     }
     display
 }

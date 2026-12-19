@@ -39,6 +39,26 @@ fn sample() -> State {
 }
 
 #[test]
+fn changing_target_preserves_the_completed_recordings_identity() {
+    let mut s = sample();
+    s.session_config.target_pid = Some(42);
+    s.session_config.target_window_title = Some("Arena\n競技場".into());
+    s.recording = Some(std::sync::Arc::new(diag_model::SessionReport {
+        config: s.session_config.clone(),
+        ..Default::default()
+    }));
+    assert!(previous_settings(&s).is_none());
+    s.select_auto();
+    for lang in [Lang::En, Lang::Zh] {
+        s.lang = lang;
+        let line = previous_settings(&s).unwrap();
+        assert!(line.contains("PID 42") && line.contains("Arena 競技場"));
+        assert!(!line.contains(char::is_control));
+        assert!(!line.contains(automatic(lang)));
+    }
+}
+
+#[test]
 fn search_matches_title_executable_and_pid_only_in_the_selected_list() {
     let mut s = sample();
     for query in [

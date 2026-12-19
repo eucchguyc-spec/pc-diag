@@ -19,6 +19,8 @@ pub(super) struct Events {
     matching: Vec<usize>,
     selected: Option<usize>,
     jump: Option<usize>,
+    search: crate::find::Search,
+    scroll_to: Option<usize>,
 }
 
 const WEIGHTS: [f32; 4] = [29., 22., 18., 31.];
@@ -29,6 +31,41 @@ struct Location<'a> {
     channel: Option<&'a str>,
     record: Option<u64>,
     file: Option<&'a str>,
+}
+
+// Prefer the precise channel + record pair. Fallbacks must belong to the
+// same incident; a timestamp by itself cannot identify a Windows record.
+fn timeline_row(i: &Incident, rows: &[diag_model::TimelineEntry]) -> Option<usize> {
+    let origin = primary(i);
+    rows.iter()
+        .enumerate()
+        .filter_map(|(index, e)| {
+            let exact = origin
+                .channel
+                .zip(origin.record)
+                .is_some_and(|(channel, id)| {
+                    id != 0
+                        && e.event_record_id == Some(id)
+                        && e.channel
+                            .as_deref()
+                            .is_some_and(|c| c.eq_ignore_ascii_case(channel))
+                });
+            let linked = !i.id.is_empty() && e.incident_id.as_deref() == Some(i.id.as_str());
+            if !exact && !linked {
+                return None;
+            }
+            let artifact = origin
+                .file
+                .is_some_and(|file| e.details.get("FilePath").is_some_and(|path| path == file));
+            Some((
+                !exact,
+                !artifact,
+                (e.timestamp_utc - i.timestamp_utc).abs(),
+                index,
+            ))
+        })
+        .min()
+        .map(|(_, _, _, idx)| idx)
 }
 
 impl Location<'_> {
@@ -274,12 +311,69 @@ fn incident_context(event: &Incident) -> Fields {
     Fields::new()
 }
 
+fn matches_incident(i: &Incident, query: &crate::find::Tokens) -> bool {
+    if query.empty() {
+        return true;
+    }
+    use std::fmt::Write;
+    let mut summary = format!(
+        "{} {} {} {} {} {} {:?} ",
+        i.id,
+        i.primary_code,
+        i.bugcheck_name.as_deref().unwrap_or_default(),
+        i.device_or_file.as_deref().unwrap_or_default(),
+        category(Lang::Zh, i.category),
+        category(Lang::En, i.category),
+        i.severity
+    );
+    for &tag in &i.tags {
+        let _ = write!(
+            summary,
+            "{} {} ",
+            tag_text(Lang::Zh, tag),
+            tag_text(Lang::En, tag)
+        );
+    }
+    if query.matches(None, || summary.clone()) {
+        return true;
+    }
+    // Match words and a native ID on the same row. In a grouped incident
+    // another provider can have a different record number or channel.
+    i.related_events.iter().any(|e| {
+        query.matches(e.event_record_id, || {
+            format!(
+                "{summary} {} {} {}",
+                e.provider,
+                e.event_id,
+                e.channel.as_deref().unwrap_or_default()
+            )
+        })
+    }) || i.related_wer.iter().any(|e| {
+        query.matches(e.event_record_id, || {
+            format!(
+                "{summary} {} {} {} {} {}",
+                e.archive_name,
+                e.event_type,
+                e.channel.as_deref().unwrap_or_default(),
+                e.code.as_deref().unwrap_or_default(),
+                e.file_path.as_deref().unwrap_or_default()
+            )
+        })
+    }) || i.related_dumps.iter().any(|d| {
+        query.matches(None, || {
+            format!("{summary} {} {}", d.file_name, d.file_path)
+        })
+    })
+}
+
 impl Events {
     pub(super) fn rebuild(&mut self, events: Option<&EventsReport>) {
         self.matching.clear();
         self.selected = None;
         self.jump = None;
+        self.scroll_to = Some(0);
         if let Some(events) = events {
+            let query = self.search.tokens();
             self.matching
                 .extend(
                     events
@@ -292,7 +386,7 @@ impl Events {
                                 Filter::Type(c) => incident.category == c,
                                 Filter::Tag(t) => incident.tags.contains(&t),
                             };
-                            hit.then_some(i)
+                            (hit && matches_incident(incident, &query)).then_some(i)
                         }),
                 );
             self.matching
@@ -331,15 +425,21 @@ impl Events {
             empty(ui, l);
             return;
         };
+        if let Some(idx) = s.take_link(Page::Events) {
+            self.open(idx);
+        }
         if let Some(tag) = s.focus.take() {
+            self.search.text.clear();
             self.filter = Filter::Tag(tag);
             self.rebuild(Some(r));
             self.selected = self.matching.first().copied();
         }
-        if let Some(idx) = self.jump.take() {
+        if let Some(idx) = self.jump.take().filter(|&n| n < r.incidents.len()) {
+            self.search.text.clear();
             self.filter = Filter::All;
             self.rebuild(Some(r));
             self.selected = Some(idx);
+            self.scroll_to = self.matching.iter().position(|&n| n == idx);
         }
         let mut choice = self.filter;
         ui.horizontal_wrapped(|ui| {
@@ -368,9 +468,24 @@ impl Events {
         theme::group_gap(ui);
         theme::section().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 theme::section_label(ui, l.t("事故時間軸", "Incident timeline"));
-                theme::mono(ui, &self.matching.len().to_string());
+                if self.search.show(
+                    ui,
+                    Page::Events,
+                    l,
+                    l.t(
+                        "代碼、來源、裝置、#記錄號   Ctrl+F",
+                        "Code, source, device, #RecordID   Ctrl+F",
+                    ),
+                    (ui.available_width() - 130.).clamp(160., 330.),
+                ) {
+                    self.rebuild(Some(r));
+                }
+                theme::mono(
+                    ui,
+                    &format!("{} / {}", self.matching.len(), r.incidents.len()),
+                );
             });
             ui.spacing_mut().item_spacing.y = 0.;
             native::row(
@@ -400,18 +515,21 @@ impl Events {
                 theme::label(ui, l.t("沒有相符的事故記錄", "No matching incidents"));
                 return;
             }
-            ScrollArea::vertical()
-                .id_salt(("timeline", format!("{:?}", self.filter)))
+            let mut area = ScrollArea::vertical()
+                .id_salt("event-incidents")
                 .auto_shrink([false, true])
-                .max_height(305.)
-                .show_rows(ui, HEIGHT, self.matching.len(), |ui, range| {
-                    for &idx in &self.matching[range] {
-                        let selected = self.selected == Some(idx);
-                        if incident_row(ui, l, &r.incidents[idx], selected).clicked() {
-                            self.selected = (!selected).then_some(idx);
-                        }
+                .max_height(305.);
+            if let Some(pos) = self.scroll_to.take() {
+                area = area.vertical_scroll_offset(pos.saturating_sub(3) as f32 * HEIGHT);
+            }
+            area.show_rows(ui, HEIGHT, self.matching.len(), |ui, range| {
+                for &idx in &self.matching[range] {
+                    let selected = self.selected == Some(idx);
+                    if incident_row(ui, l, &r.incidents[idx], selected).clicked() {
+                        self.selected = (!selected).then_some(idx);
                     }
-                });
+                }
+            });
         });
         if let Some(idx) = self.selected
             && let Some(event) = r.incidents.get(idx)
@@ -432,12 +550,27 @@ impl Events {
                             origin.record,
                         );
                         origin.show(ui, l);
+                        if let Some(report)=s.snapshot.as_ref().and_then(|snap|snap.timeline.as_ref())
+                            && !report.entries.is_empty()
+                            && ui.button(l.t("時間軸定位 T0","Timeline · T0")).on_hover_text(l.t(
+                              "將這宗事故設為時間軸錨點，查看前後記錄","Anchor this incident in the timeline and inspect nearby events"
+                            )).clicked() {
+                            if let Some(index)=timeline_row(event,&report.entries){
+                                s.reveal(Page::Timeline,index);
+                            }else{
+                                s.error=Some(l.t("此快照沒有對應的時間軸記錄","No linked timeline record in this snapshot").into());
+                            }
+                        }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui.button(l.t("收起", "Collapse")).clicked() {
                                 self.selected = None;
                             }
-                            if ui.button(l.t("複製全部", "Copy all")).clicked() {
-                                ui.ctx().copy_text(format!("{event:#?}"));
+                            if ui.button(l.t("複製 JSON", "Copy JSON"))
+                                .on_hover_text(l.t("包含這宗事故的原始資料和路徑，分享前請檢查","Includes this incident's evidence and paths. Review before sharing.")).clicked() {
+                                match serde_json::to_string_pretty(event) {
+                                    Ok(text)=>ui.ctx().copy_text(text),
+                                    Err(_)=>s.error=Some(l.t("無法複製事故資料","Could not copy incident data").into()),
+                                }
                             }
                         });
                     });
@@ -630,4 +763,80 @@ fn payload(ui: &mut Ui, l: Lang, text: &str) {
             );
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::find::Tokens;
+    use diag_model::{IncidentCategory, Severity, TimelineEntry};
+
+    fn fixture() -> Incident {
+        let raw = |provider: &str, event_id, record| RawEventRecord {
+            provider: provider.into(),
+            event_id,
+            event_record_id: Some(record),
+            channel: Some("System".into()),
+            timestamp_utc: Default::default(),
+            fields: Default::default(),
+            raw_xml: None,
+            level: 1,
+        };
+        Incident {
+            id: "group-1".into(),
+            timestamp_utc: Default::default(),
+            category: IncidentCategory::ForcedPowerOff,
+            severity: Severity::Fail,
+            tags: vec![],
+            primary_code: "KP41".into(),
+            bugcheck_name: None,
+            device_or_file: Some("測試裝置".into()),
+            related_events: vec![
+                raw("EventLog", 6008, 6938),
+                raw("Microsoft-Windows-Kernel-Power", 41, 6947),
+            ],
+            related_dumps: vec![],
+            related_wer: vec![],
+        }
+    }
+    #[test]
+    fn incident_search_respects_source_and_exact_record_pairs() {
+        let e = fixture();
+        for q in [
+            "kernel-power #6947",
+            "KP41 裝置",
+            "EVENTLOG 6008 #6938",
+            "system #6947",
+        ] {
+            assert!(matches_incident(&e, &Tokens::parse(q)), "{q}");
+        }
+        for q in [
+            "EVENTLOG #6947",
+            "kernel-power #6938",
+            "system #694",
+            "gpu #6947",
+        ] {
+            assert!(!matches_incident(&e, &Tokens::parse(q)), "{q}");
+        }
+    }
+    #[test]
+    fn locating_a_group_prefers_exact_primary_channel_and_id() {
+        let e = fixture();
+        let row = |name: &str, id| TimelineEntry {
+            channel: Some(name.into()),
+            event_record_id: Some(id),
+            ..Default::default()
+        };
+        let wrong = row("Application", 6947);
+        let linked = TimelineEntry {
+            incident_id: Some(e.id.clone()),
+            ..row("System", 6938)
+        };
+        assert_eq!(timeline_row(&e, std::slice::from_ref(&wrong)), None);
+        assert_eq!(timeline_row(&e, std::slice::from_ref(&linked)), Some(0));
+        assert_eq!(
+            timeline_row(&e, &[wrong, linked, row("SYSTEM", 6947)]),
+            Some(2)
+        );
+    }
 }

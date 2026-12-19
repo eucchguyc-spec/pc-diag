@@ -173,6 +173,27 @@ notes!(
     ]
 );
 notes!(
+    VAN_INCOMPATIBLE,
+    [
+        "Vanguard 提示中指名的驅動或程式不相容",
+        "更新或移除軟件後，舊版本檔案仍可能載入"
+    ],
+    [
+        "A driver or application named by Vanguard is incompatible",
+        "An older component may remain loaded after an update or removal"
+    ],
+    [
+        "Vanguard 訊息 > 記錄完整檔名、路徑和時間",
+        "檔案內容 > 數位簽章及產品版本",
+        "Windows 事件檢視器 > CodeIntegrity / Operational，按檔名及時間交叉核對"
+    ],
+    [
+        "Vanguard dialog > Record the exact filename, path and time",
+        "File properties > Digital signatures and product version",
+        "Event Viewer > CodeIntegrity / Operational, correlate filename and time"
+    ]
+);
+notes!(
     VGC,
     ["Vanguard 服務停用或啟動失敗", "Vanguard 安裝不完整"],
     [
@@ -480,6 +501,18 @@ pub(super) const VAN: &[Entry] = &[
         VGC
     ),
 ];
+
+pub(super) const VAN_COMPATIBILITY: &[Entry] = &[row!(
+    Vanguard,
+    "VAN: INCOMPATIBLE SOFTWARE",
+    "VAN_INCOMPATIBLE_SOFTWARE",
+    "Vanguard / Driver compatibility",
+    false,
+    None,
+    "核對 Vanguard 指名的檔案。只有服務運行或 HVCI 關閉不足以判定是哪個驅動。",
+    "Identify the file named by Vanguard. Service activity or an inactive HVCI setting alone cannot identify the driver.",
+    VAN_INCOMPATIBLE
+)];
 
 pub(super) const VAN_RESTRICTION: &[Entry] = &[row!(
     Vanguard,

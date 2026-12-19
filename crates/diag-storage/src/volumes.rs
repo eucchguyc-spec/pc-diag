@@ -15,7 +15,7 @@ use windows::{
     core::{HSTRING, Owned},
 };
 
-const RESERVE: u64 = 512 << 20;
+const RESERVE: u64 = BenchConfig::WRITE_RESERVE_BYTES;
 const INVALID: io::ErrorKind = io::ErrorKind::InvalidData;
 
 struct Search(HANDLE);
@@ -152,8 +152,9 @@ pub fn enumerate_drive_volumes(index: u32) -> io::Result<Vec<DriveVolume>> {
     Ok(volumes)
 }
 
-fn check_space(size: u64, available: u64) -> io::Result<()> {
-    let required = size.checked_add(RESERVE).ok_or(INVALID)?;
+fn check_space(config: &BenchConfig, available: u64) -> io::Result<()> {
+    let size = config.size_bytes();
+    let required = config.required_free_bytes();
     if available < required {
         return Err(io::Error::new(
             io::ErrorKind::StorageFull,
@@ -200,7 +201,7 @@ pub(crate) fn prepare_target(config: &BenchConfig) -> io::Result<PathBuf> {
                 ),
             ));
         }
-        check_space(config.size_bytes(), capacity(&root)?.1)?;
+        check_space(config, capacity(&root)?.1)?;
         // Keep the verified GUID even if mount aliases are reassigned later.
         target = Some(PathBuf::from(format!(
             "{guid}.pc-diag-bench-{}.tmp",
@@ -217,13 +218,26 @@ mod tests {
 
     #[test]
     fn reserve_is_exact_inclusive_and_failure_carries_counts() {
-        let size = 256 << 20;
-        check_space(size, size + RESERVE).unwrap();
-        let err = check_space(size, size + RESERVE - 1)
+        let mut config = BenchConfig {
+            mode: BenchMode::ReadWrite,
+            test_size_mib: 256,
+            ..Default::default()
+        };
+        let size = config.size_bytes();
+        check_space(&config, size + RESERVE).unwrap();
+        let err = check_space(&config, size + RESERVE - 1)
             .unwrap_err()
             .to_string();
         assert!(err.contains("available=805306367 required=805306368"));
-        assert!(check_space(u64::MAX, u64::MAX).is_err());
+        // Even an invalid, not-yet-validated configuration cannot overflow.
+        config.test_size_mib = u32::MAX;
+        assert_eq!(
+            config.required_free_bytes(),
+            (u64::from(u32::MAX) << 20) + RESERVE
+        );
+        assert!(check_space(&config, u64::from(u32::MAX) << 20).is_err());
+        config.mode = BenchMode::ReadOnlyRaw;
+        assert_eq!(config.required_free_bytes(), 0);
     }
 
     #[test]

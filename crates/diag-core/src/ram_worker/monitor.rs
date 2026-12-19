@@ -20,6 +20,9 @@ use std::{
 };
 
 const TICK: Duration = Duration::from_millis(500);
+// Manual requests are issued at least every other tick when polling is
+// available. A delayed provider must not keep a stale reading on screen.
+const TEMPERATURE_TTL: Duration = Duration::from_secs(3);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -37,6 +40,15 @@ pub(super) struct Health {
 }
 
 impl Health {
+    fn invalidate_temperature(&mut self) {
+        if !self.current.is_empty() {
+            self.current.clear();
+            self.warnings.insert("RAM:TemperatureInterrupted");
+        }
+        // Keep the warning history and the latch. Only an observed drop
+        // below the re-arm threshold is evidence that the sensor cooled.
+    }
+
     pub(super) fn copy_to(&self, report: &mut RamTestReport) {
         report.whea19_delta_count = self.whea;
         report.suspected_cpu_or_imc_flag = self.saw_whea19
@@ -70,6 +82,7 @@ impl Health {
 
     fn temperature(&mut self, s: &KernelSensorSnapshot, limit: f32) {
         if !s.status.is_active() {
+            self.invalidate_temperature();
             return;
         }
         let mut readings = BTreeMap::<String, f32>::new();
@@ -100,6 +113,7 @@ impl Health {
             }
         }
         if readings.is_empty() {
+            self.invalidate_temperature();
             return;
         }
         for (name, &temp) in &readings {
@@ -284,10 +298,34 @@ fn observe(start: DateTime<Utc>, wake: Receiver<()>, out: Arc<Mutex<Reading>>) {
 #[derive(Default)]
 struct Temperatures {
     source: Option<Receiver<DiagEvent>>,
+    generation: Option<u64>,
     pending: bool,
+    received: Option<Instant>,
 }
 
 impl Temperatures {
+    fn update_session(&mut self, generation: Option<u64>, live: &Mutex<Health>) {
+        if self.generation != generation {
+            // Re-subscribing discards samples queued before a stop/restart,
+            // even when both sessions have the same driver status.
+            *self = Self {
+                generation,
+                ..Self::default()
+            };
+            lock(live).invalidate_temperature();
+        }
+    }
+
+    fn expire(&mut self, now: Instant, live: &Mutex<Health>) {
+        if self
+            .received
+            .is_some_and(|at| now.saturating_duration_since(at) >= TEMPERATURE_TTL)
+        {
+            self.received = None;
+            lock(live).invalidate_temperature();
+        }
+    }
+
     fn sample(
         &mut self,
         controller: &DiagController,
@@ -295,8 +333,9 @@ impl Temperatures {
         limit: f32,
         final_tick: bool,
     ) {
-        if !controller.pawnio_status().is_active() {
-            self.pending = false;
+        let (generation, status) = controller.sensors.identity();
+        self.update_session(status.is_active().then_some(generation), live);
+        if !status.is_active() {
             return;
         }
         let source = self
@@ -307,14 +346,23 @@ impl Temperatures {
             match event {
                 DiagEvent::KernelSensorSample(sample) => {
                     self.pending = false;
+                    if sample.status != status {
+                        continue;
+                    }
                     fresh = true;
+                    self.received = Some(Instant::now());
                     lock(live).temperature(&sample, limit);
                 }
                 DiagEvent::KernelSensorStatusChanged(s) if !s.is_active() => self.pending = false,
                 _ => {}
             }
         }
-        if !fresh && !self.pending && !final_tick && controller.pawnio_status().is_active() {
+        if controller.sensors.identity().0 != generation {
+            self.update_session(None, live);
+            return;
+        }
+        self.expire(Instant::now(), live);
+        if !fresh && !self.pending && !final_tick {
             self.pending = controller.request_kernel_sensor_poll().is_ok();
         }
     }
@@ -407,6 +455,59 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn lost_or_empty_telemetry_cannot_leave_current_values_or_rearm_a_hot_dimm() {
+        let mut h = Health::default();
+        let hot = dimms(&[96.]);
+        h.temperature(&hot, 95.);
+        for unavailable in [
+            KernelSensorSnapshot {
+                status: PawnioStatus::ActiveAttached,
+                ..Default::default()
+            },
+            KernelSensorSnapshot {
+                status: PawnioStatus::Disabled,
+                ..hot.clone()
+            },
+        ] {
+            h.temperature(&unavailable, 95.);
+            let mut report = RamTestReport::default();
+            h.copy_to(&mut report);
+            assert!(report.latest_temperatures.is_empty());
+            assert_eq!(report.warnings, ["RAM:TemperatureInterrupted"]);
+            assert_eq!(report.total_errors, 0);
+            h.temperature(&hot, 95.);
+            assert_eq!(h.thermal.len(), 1);
+        }
+        h.temperature(&dimms(&[91.]), 95.);
+        h.temperature(&hot, 95.);
+        assert_eq!(h.thermal.len(), 2);
+    }
+
+    #[test]
+    fn stalled_and_restarted_sessions_clear_only_live_sensor_state() {
+        let live = Mutex::new(Health::default());
+        let mut input = Temperatures::default();
+        input.update_session(Some(1), &live);
+        let start = Instant::now();
+        input.received = Some(start);
+        input.pending = true;
+        lock(&live).temperature(&dimms(&[95.]), 95.);
+        input.expire(start + TICK, &live);
+        assert_eq!(lock(&live).current.len(), 1);
+        input.expire(start + TEMPERATURE_TTL, &live);
+        assert!(lock(&live).current.is_empty());
+        assert!(input.pending); // Never queue more requests behind a stalled provider.
+        let (tx, rx) = bounded(1);
+        input.source = Some(rx);
+        lock(&live).temperature(&dimms(&[92.]), 95.);
+        input.update_session(Some(3), &live);
+        assert!(tx.try_send(DiagEvent::Done).is_err());
+        assert!(!input.pending);
+        assert!(lock(&live).current.is_empty());
+        assert_eq!(lock(&live).thermal.len(), 1);
+    }
+
     #[test]
     fn thermal_hysteresis_rearms_strictly_below_92_without_counting_errors() {
         let mut h = Health::default();

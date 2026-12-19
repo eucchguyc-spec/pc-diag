@@ -4,7 +4,7 @@ mod query;
 
 use std::collections::HashMap;
 
-use diag_model::{SessionConfig, SessionSample, SessionThresholds};
+use diag_model::{BackgroundProcessPeak, SessionConfig, SessionSample, SessionThresholds};
 use windows::Win32::System::Threading::{ALL_PROCESSOR_GROUPS, GetActiveProcessorCount};
 
 pub(crate) use activity::verify_selection;
@@ -56,7 +56,11 @@ impl Sampler {
         }
     }
 
-    pub(crate) fn sample(&mut self, sample: &mut SessionSample, reasons: &mut Vec<String>) {
+    pub(crate) fn sample(
+        &mut self,
+        sample: &mut SessionSample,
+        reasons: &mut Vec<String>,
+    ) -> Option<BackgroundProcessPeak> {
         sample.cpu_available = false;
         sample.paging_available = false;
         let mut activity = Activity::default();
@@ -81,7 +85,7 @@ impl Sampler {
             Target::Pid(_) | Target::Selected(_, _) => None,
             _ => activity.foreground_pid(),
         };
-        activity.populate(
+        let runner_up = activity.populate(
             sample,
             &self.target,
             foreground,
@@ -89,6 +93,7 @@ impl Sampler {
             &self.thresholds,
         );
         self.previous = activity.ids;
+        runner_up
     }
 }
 

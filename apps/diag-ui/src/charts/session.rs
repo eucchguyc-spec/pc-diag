@@ -354,6 +354,11 @@ impl SessionView {
         theme::group_gap(ui);
         theme::section().show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if !active && let Some(context) = target::previous_settings(s) {
+                ui.add(egui::Label::new(RichText::new(&context).size(13.).color(AMBER)).truncate())
+                    .on_hover_text(context);
+                ui.add_space(4.);
+            }
             overview(ui, report, active, l);
             theme::group_gap(ui);
             ui.horizontal(|ui| {

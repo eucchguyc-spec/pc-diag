@@ -61,9 +61,9 @@ fn state(handle: &Sc) -> Result<SERVICE_STATUS_CURRENT_STATE, String> {
     Ok(status.dwCurrentState)
 }
 
-pub(super) fn detect_active_anticheat() -> Result<Vec<String>, String> {
+pub(super) fn detect_active_anticheat() -> Result<diag_model::PawnioAdvisory, String> {
     let scm = manager(SC_MANAGER_CONNECT)?;
-    detect(|name| {
+    Ok(detect(|name| {
         let Some(service) = query(&scm, name, 0)? else {
             return Ok(false);
         };
@@ -71,9 +71,9 @@ pub(super) fn detect_active_anticheat() -> Result<Vec<String>, String> {
             SERVICE_STOPPED => Ok(false),
             SERVICE_RUNNING => Ok(true),
             // A pending transition or paused service is not evidence of absence.
-            s => Err(format!("PawnIO:Gate:{name}:state={}", s.0)),
+            s => Err(format!("state={}", s.0)),
         }
-    })
+    }))
 }
 
 pub(super) fn attached_driver() -> Result<Option<PathBuf>, String> {

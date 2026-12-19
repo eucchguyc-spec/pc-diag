@@ -117,6 +117,110 @@ fn late_driver_data_never_restores_its_values_or_extrema_during_teardown() {
 }
 
 #[test]
+fn active_rebind_never_keeps_a_previous_connections_readings() {
+    let mut view = Monitor::default();
+    let mut panel = Panel::default();
+    panel.transition(PawnioStatus::ActiveManaged, &mut None);
+    let old = report(panel.status.clone());
+    view.accept(old.clone(), &panel);
+    panel.transition(PawnioStatus::ActiveAttached, &mut None);
+    // Even an identical Arc must be revalidated on a changed connection.
+    view.accept(old, &panel);
+    let tree = view.sample().unwrap();
+    let r = &tree.nodes[0].groups[0].rows[0];
+    assert_eq!((r.value, r.min, r.max), (None, None, None));
+    assert_eq!(tree.nodes[1].groups[0].rows[0].value, Some(45.));
+    view.accept(report(panel.status.clone()), &panel);
+    assert_eq!(
+        view.sample().unwrap().nodes[0].groups[0].rows[0].value,
+        Some(45.)
+    );
+}
+
+#[test]
+fn freshness_uses_new_samples_not_repaints_or_extrema_resets() {
+    let mut view = Monitor {
+        interval_ms: 2000,
+        ..Default::default()
+    };
+    let panel = Panel::default();
+    let original = report(panel.status.clone());
+    view.accept(original.clone(), &panel);
+    let start = view.received_at.unwrap();
+    view.accept(original.clone(), &panel);
+    let mut reset = (*original).clone();
+    reset.nodes[1].groups[0].rows[0].min = Some(45.);
+    view.accept(Arc::new(reset), &panel);
+    assert_eq!(view.received_at, Some(start));
+    assert!(!view.delayed(true, start + Duration::from_millis(5999)));
+    assert!(view.delayed(true, start + Duration::from_secs(6)));
+    assert!(!view.delayed(false, start + Duration::from_secs(10)));
+    view.interval_ms = 500;
+    assert!(!view.delayed(true, start + Duration::from_secs(2)));
+    assert!(view.delayed(true, start + Duration::from_secs(3)));
+}
+
+#[test]
+fn find_shortcut_focuses_the_sensor_query_without_a_click() {
+    let ctx = egui::Context::default();
+    theme::install(&ctx);
+    let mut s = State::default();
+    s.monitor.accept(report(PawnioStatus::Disabled), &s.sensors);
+    crate::find::request(&ctx, crate::state::Page::Sensors);
+    for events in [vec![], vec![egui::Event::Text("Hot Spot".into())]] {
+        let _ = ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| show(ui, &mut s));
+            },
+        );
+    }
+    assert_eq!(s.monitor.query, "Hot Spot");
+    let matches = &s.monitor.filtered.as_ref().unwrap().nodes;
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].id, "gpu");
+}
+
+#[test]
+fn delayed_and_paused_measurements_are_visibly_marked_in_both_languages() {
+    use egui::{Pos2, RawInput, Rect, Shape};
+    let ctx = egui::Context::default();
+    theme::install(&ctx);
+    for lang in [Lang::Zh, Lang::En] {
+        let mut s = State {
+            lang,
+            ..Default::default()
+        };
+        s.monitor.interval_ms = 1000;
+        s.monitor.accept(report(PawnioStatus::Disabled), &s.sensors);
+        s.monitor.received_at = Some(Instant::now() - Duration::from_secs(8));
+        for live in [true, false] {
+            s.sensors.live = live;
+            let output = ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(760., 555.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| show(ui, &mut s));
+                },
+            );
+            let visible = |label: &str| {
+                output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, Shape::Text(t)
+                        if t.galley.text().contains(label) && !t.galley.elided)
+                })
+            };
+            assert!(visible(lang.t("上次讀數", "Last value")));
+            assert_eq!(visible(lang.t("延遲", "Delayed")), live);
+        }
+    }
+}
+
+#[test]
 fn virtual_table_handles_narrow_and_desktop_layouts() {
     let ctx = egui::Context::default();
     theme::install(&ctx);

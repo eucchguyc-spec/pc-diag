@@ -6,6 +6,7 @@ mod clock;
 mod codes;
 mod cpu_diag;
 mod devices;
+mod find;
 mod jump;
 mod monitor;
 mod ram;

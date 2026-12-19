@@ -1,13 +1,19 @@
 use super::*;
 use diag_model::PlatformReport;
 
-pub(super) fn show(ui: &mut Ui, l: Lang, report: Option<&PlatformReport>, focus: Option<Tag>) {
+pub(super) fn show(
+    ui: &mut Ui,
+    l: Lang,
+    report: Option<&PlatformReport>,
+    focus: Option<Tag>,
+    sensors: &crate::sensors::Panel,
+) {
     let Some(p) = report else {
         empty(ui, l);
         return;
     };
     if let Some(readiness) = &p.valorant_readiness {
-        crate::readiness::card(ui, l, readiness, false);
+        crate::readiness::card(ui, l, readiness, false, sensors);
         theme::group_gap(ui);
     }
     ui.columns(2, |cols| {

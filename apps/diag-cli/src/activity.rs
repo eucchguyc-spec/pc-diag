@@ -349,32 +349,49 @@ fn write_definition(out: &mut dyn Write, d: &CodeDefinition) -> Result<(), Error
 pub(super) struct ReadinessArgs {
     #[arg(long, value_enum, default_value = "table")]
     format: View,
+    /// Observe service and process changes once per second. Never starts the game or a driver.
+    #[arg(long, value_name="SECONDS",value_parser=clap::value_parser!(u32).range(1..=600))]
+    watch: Option<u32>,
 }
+mod valorant;
 #[cfg(windows)]
 pub(super) fn readiness(opts: ReadinessArgs, out: &mut dyn Write) -> Result<(), Error> {
-    write_readiness(&diag_platform::collect_readiness(), opts.format, out)
+    let report = diag_platform::collect_readiness();
+    if let Some(seconds) = opts.watch {
+        return valorant::observe(&report, seconds, opts.format, out);
+    }
+    write_readiness(&report, opts.format, out)
 }
+fn readiness_json(r: &ValorantReadinessReport) -> Result<serde_json::Value, Error> {
+    let mut doc = serde_json::to_value(r)?;
+    doc["launch_observation"] = serde_json::to_value(r.launch_observation())?;
+    doc["launch_summary"] = r.launch_summary(false).into();
+    doc["vanguard_condition"] = serde_json::to_value(r.vanguard_services.condition())?;
+    doc["overall_scope"] = "platform_preflight".into();
+    doc["related_codes_are_references"] = true.into();
+    for (check, row) in r
+        .checks
+        .iter()
+        .zip(doc["checks"].as_array_mut().into_iter().flatten())
+    {
+        if matches!(check.status, ReadinessStatus::Fail | ReadinessStatus::Warn)
+            && let Some(guide) = r.guide_for(check, false)
+        {
+            row["spec"] = guide.spec.into();
+            row["causes"] = serde_json::to_value(guide.causes)?;
+            row["check_locations"] = serde_json::to_value(guide.check_locations)?;
+        }
+    }
+    Ok(doc)
+}
+
 fn write_readiness(
     r: &ValorantReadinessReport,
     format: View,
     out: &mut dyn Write,
 ) -> Result<(), Error> {
     if format == View::Json {
-        let mut doc = serde_json::to_value(r)?;
-        for (check, row) in r
-            .checks
-            .iter()
-            .zip(doc["checks"].as_array_mut().into_iter().flatten())
-        {
-            if matches!(check.status, ReadinessStatus::Fail | ReadinessStatus::Warn)
-                && let Some(guide) = r.guide_for(check, false)
-            {
-                row["spec"] = guide.spec.into();
-                row["causes"] = serde_json::to_value(guide.causes)?;
-                row["check_locations"] = serde_json::to_value(guide.check_locations)?;
-            }
-        }
-        serde_json::to_writer_pretty(&mut *out, &doc)?;
+        serde_json::to_writer_pretty(&mut *out, &readiness_json(r)?)?;
         writeln!(out)?;
         return Ok(());
     }
@@ -391,17 +408,18 @@ fn write_readiness(
             if r.blocker_count == 1 { "" } else { "s" }
         ),
     };
-    writeln!(out, "Status: {verdict}")?;
+    writeln!(out, "Launch evidence   {}", r.launch_summary(true))?;
+    writeln!(out, "Platform checks   {verdict}")?;
     let code_width = r
         .checks
         .iter()
         .filter_map(|item| item.related_code.as_deref())
         .map(|code| code.chars().count())
-        .fold(9, usize::max);
+        .fold(14, usize::max);
     writeln!(
         out,
         "{:<7} | {:<28} | {:<code_width$} | Observed",
-        "State", "Check", "Code"
+        "State", "Check", "Reference code"
     )?;
     for item in &r.checks {
         let status = match item.status {
@@ -434,6 +452,16 @@ fn write_readiness(
         cell(&v.vgc_status, false),
         cell(&v.vgc_start_type, false)
     )?;
+    if let Some(sample) = &r.runtime {
+        writeln!(out, "\nLaunch snapshot")?;
+        for (label, value) in sample.rows(true) {
+            writeln!(out, "{label:<28} | {}", cell(&value, false))?;
+        }
+        writeln!(
+            out,
+            "Reference codes describe possible restrictions. No in-game error was read."
+        )?;
+    }
     if let Some(h) = &r.hvci {
         writeln!(out, "\nHVCI evidence")?;
         for (label, value) in h.rows(false) {

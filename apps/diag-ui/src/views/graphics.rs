@@ -1,6 +1,8 @@
 use super::*;
 use diag_model::{DisplayOutputReport, GpuAdapterReport, GpuEventBinding, PcieLinkInfo};
 
+const WIDTHS: [f32; 7] = [19., 13., 16., 20., 10., 13., 9.];
+
 fn link(p: Option<&PcieLinkInfo>) -> String {
     p.map_or_else(
         || NA.into(),
@@ -21,7 +23,82 @@ fn watts(v: Option<f64>) -> String {
 }
 
 fn hz(v: Option<f64>) -> String {
-    v.map_or_else(|| NA.into(), |n| format!("{n:.2}"))
+    v.filter(|n| n.is_finite() && *n > 0.)
+        .map_or_else(|| NA.into(), |n| format!("{n:.2}"))
+}
+
+fn yes_no(l: Lang, flag: Option<bool>) -> &'static str {
+    match flag {
+        Some(true) => l.t("是", "Yes"),
+        Some(false) => l.t("否", "No"),
+        None => NA,
+    }
+}
+
+fn vrr_pair(l: Lang, d: &DisplayOutputReport) -> String {
+    if d.vrr.source.as_deref() == Some("Conflict") {
+        return l.t("資料矛盾", "Conflict").into();
+    }
+    format!(
+        "{} / {}",
+        yes_no(l, d.vrr_supported),
+        yes_no(l, d.vrr.currently_capable)
+    )
+}
+
+fn vrr_details(ui: &mut Ui, l: Lang, d: &DisplayOutputReport) {
+    pair(
+        ui,
+        l.t("VRR 螢幕支援", "VRR support"),
+        capability(l, d.vrr_supported),
+    );
+    let available = match d.vrr.currently_capable {
+        Some(true) => l.t("可用", "Available"),
+        Some(false) => l.t("不可用", "Unavailable"),
+        None => NA,
+    };
+    pair(
+        ui,
+        l.t("目前模式可用性", "Available in this mode"),
+        available,
+    );
+    pair(
+        ui,
+        l.t("VRR 判定來源", "VRR source"),
+        d.vrr.source.as_deref().unwrap_or(NA),
+    );
+    pair(
+        ui,
+        l.t("EDID 聲明 VRR", "EDID declares VRR"),
+        yes_no(l, d.vrr.edid),
+    );
+    for (label, status, flags) in [
+        (
+            "NVAPI MonitorCaps",
+            d.vrr.capabilities_status,
+            d.vrr.capabilities_flags.map(u32::from),
+        ),
+        ("NVAPI VRR", d.vrr.state_status, d.vrr.state_flags),
+    ] {
+        if status.is_some() || flags.is_some() {
+            pair(
+                ui,
+                label,
+                format!(
+                    "status {}  ·  flags {}",
+                    value(status, ""),
+                    flags.map_or_else(|| NA.to_owned(), |n| format!("0x{n:X}"))
+                ),
+            );
+        }
+    }
+    theme::label(
+        ui,
+        l.t(
+            "模式可用性不代表遊戲正在使用 VRR。— 表示未能確認。",
+            "Mode availability cannot confirm in-game VRR use. — means unknown.",
+        ),
+    );
 }
 
 fn capability(l: Lang, flag: Option<bool>) -> &'static str {
@@ -71,16 +148,51 @@ pub(super) fn show(ui: &mut Ui, l: Lang, snapshot: &SystemSnapshot, mut focus: O
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
             section(ui, l.t("螢幕連接", "Display connections"));
-            theme::mono(ui, &g.displays.len().to_string());
+            if g.displays_complete == Some(false) {
+                let count = if g.displays.is_empty() {
+                    NA.to_owned()
+                } else {
+                    g.displays.len().to_string()
+                };
+                theme::badge(
+                    ui,
+                    &format!("{count} · {}", l.t("資料不完整", "Partial data")),
+                    AMBER,
+                );
+            } else {
+                theme::mono(ui, &g.displays.len().to_string());
+            }
             ui.separator();
             theme::label(ui, l.t("登錄檔停用 MPO", "MPO disabled by registry"));
-            theme::mono(ui, state_text(l, g.mpo_registry_disabled));
+            theme::mono(ui, yes_no(l, g.mpo_registry_disabled));
+            if !g.displays.is_empty() {
+                ui.separator();
+                theme::label(
+                    ui,
+                    l.t(
+                        "VRR · 支援 / 目前模式可用",
+                        "VRR · Support / Available in mode",
+                    ),
+                );
+            }
         });
         if g.displays.is_empty() {
             empty(ui, l);
             return;
         }
-        const WIDTHS: [f32; 7] = [22., 15., 16., 19., 9., 10., 9.];
+        let mut sources = std::collections::BTreeSet::new();
+        if g.displays
+            .iter()
+            .any(|d| !d.display_name.is_empty() && !sources.insert(d.display_name.as_str()))
+        {
+            theme::label(
+                ui,
+                l.t(
+                    "複製模式共用顯示來源，無法分別確認各螢幕的最高更新率。",
+                    "Cloned displays share a source. Individual maximum refresh rates are unknown.",
+                ),
+            );
+        }
         line(
             ui,
             WIDTHS,
@@ -98,9 +210,12 @@ pub(super) fn show(ui: &mut Ui, l: Lang, snapshot: &SystemSnapshot, mut focus: O
         );
         for (i, d) in g.displays.iter().enumerate() {
             let selected = focus.is_some_and(|t| d.tags.contains(&t));
-            ui.push_id(("display", i), |ui| {
-                display(ui, l, d, WIDTHS, selected);
-            });
+            ui.push_id(
+                ("display", i, &d.monitor_device_path, &d.display_name),
+                |ui| {
+                    display(ui, l, d, WIDTHS, selected);
+                },
+            );
             if selected {
                 focus = None;
             }
@@ -287,7 +402,12 @@ fn adapter(ui: &mut Ui, l: Lang, a: &GpuAdapterReport, b: Option<&GpuEventBindin
 fn display(ui: &mut Ui, l: Lang, d: &DisplayOutputReport, widths: [f32; 7], targeted: bool) {
     let id = ui.make_persistent_id("details");
     let mut open = targeted || ui.data(|m| m.get_temp::<bool>(id)).unwrap_or_default();
-    let name = d.monitor_name.as_deref().unwrap_or(&d.display_name);
+    let name = d
+        .monitor_name
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| (!d.display_name.trim().is_empty()).then_some(d.display_name.as_str()))
+        .unwrap_or(NA);
     let label = if d.is_primary {
         l.t("主", "Main")
     } else {
@@ -295,7 +415,7 @@ fn display(ui: &mut Ui, l: Lang, d: &DisplayOutputReport, widths: [f32; 7], targ
     };
     let hz_pair = format!(
         "{} / {}",
-        hz((d.current_refresh_hz > 0.).then_some(d.current_refresh_hz)),
+        hz(Some(d.current_refresh_hz)),
         hz(d.max_refresh_hz_at_current_res)
     );
     let hdr = if d.hdr_supported == Some(false) {
@@ -320,7 +440,11 @@ fn display(ui: &mut Ui, l: Lang, d: &DisplayOutputReport, widths: [f32; 7], targ
             }),
             Cell::number(hz_pair),
             Cell::new(hdr),
-            Cell::new(capability(l, d.vrr_supported)),
+            Cell::new(vrr_pair(l, d)).tint(if d.vrr.source.as_deref() == Some("Conflict") {
+                AMBER
+            } else {
+                TEXT
+            }),
             Cell::new(capability(l, d.mpo_supported)),
         ],
         26.,
@@ -353,18 +477,74 @@ fn display(ui: &mut Ui, l: Lang, d: &DisplayOutputReport, widths: [f32; 7], targ
                 state_text(l, d.hdr_enabled)
             ),
         );
-        pair(
-            ui,
-            l.t("VRR 目前模式 / 來源", "VRR current mode / source"),
-            format!(
-                "{} / {}",
-                capability(l, d.vrr.currently_capable),
-                d.vrr.source.as_deref().unwrap_or(NA)
-            ),
-        );
+        vrr_details(ui, l, d);
         if let Some(path) = &d.monitor_device_path {
             theme::mono(ui, path);
             copy(ui, l, path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn supported_but_unavailable_mode_is_readable_in_both_languages() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let mut panel = DisplayOutputReport {
+            vrr_supported: Some(true),
+            monitor_name: Some("Panel".into()),
+            ..Default::default()
+        };
+        panel.vrr.currently_capable = Some(false);
+        panel.vrr.source = Some("NvapiMonitorCaps".into());
+        for l in [Lang::En, Lang::Zh] {
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(735., 475.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        display(ui, l, &panel, WIDTHS, true);
+                    });
+                },
+            );
+            for value in [
+                l.t("是 / 否", "Yes / No"),
+                l.t("不可用", "Unavailable"),
+                "NvapiMonitorCaps",
+            ] {
+                assert!(
+                    out.shapes
+                        .iter()
+                        .any(|s| matches!(&s.shape,egui::Shape::Text(t)
+                    if t.galley.text()==value && !t.galley.elided)),
+                    "{value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn vrr_separates_hardware_from_current_mode_and_unknown_evidence() {
+        let mut display = DisplayOutputReport {
+            vrr_supported: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(vrr_pair(Lang::En, &display), "Yes / —");
+        display.vrr.currently_capable = Some(false);
+        assert_eq!(vrr_pair(Lang::Zh, &display), "是 / 否");
+        assert_eq!(vrr_pair(Lang::En, &display), "Yes / No");
+        display.vrr_supported = None;
+        display.vrr.source = Some("Conflict".into());
+        assert_eq!(vrr_pair(Lang::Zh, &display), "資料矛盾");
+        assert_eq!(vrr_pair(Lang::En, &display), "Conflict");
+        for n in [0., -1., f64::NAN, f64::INFINITY] {
+            assert_eq!(hz(Some(n)), NA);
+        }
+        assert_eq!(hz(Some(59.94)), "59.94");
     }
 }

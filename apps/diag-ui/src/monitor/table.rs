@@ -241,6 +241,7 @@ fn reading(p: &Painter, row: Rect, cols: Columns, r: &SensorRow, disabled: bool,
 
 pub(super) fn draw(ui: &mut Ui, view: &mut Monitor, l: Lang, live: bool) {
     ui.spacing_mut().item_spacing.y = 0.;
+    let current = live && !view.delayed(live, std::time::Instant::now());
     let bounds = ui.available_rect_before_wrap();
     let cols = Columns::new(bounds);
     let (head, _) = ui.allocate_exact_size(vec2(bounds.width(), 28.), Sense::hover());
@@ -260,7 +261,11 @@ pub(super) fn draw(ui: &mut Ui, view: &mut Monitor, l: Lang, live: bool) {
         p,
         head,
         [
-            l.t("當前值", "Value"),
+            if current {
+                l.t("當前值", "Value")
+            } else {
+                l.t("上次讀數", "Last value")
+            },
             l.t("最低", "Min"),
             l.t("最高", "Max"),
         ],

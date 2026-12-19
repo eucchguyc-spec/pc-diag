@@ -7,7 +7,7 @@ mod table;
 mod tests;
 
 use crate::{
-    state::{Action, Lang, State},
+    state::{Action, Lang, Page, State},
     theme::{self, AMBER, BORDER_HAIRLINE, DATA_SIZE, MUTED, RED, TEXT, TEXT_MUTED},
 };
 use diag_model::{
@@ -68,6 +68,7 @@ fn source_label(ui: &mut Ui, e: &Entry) {
 pub struct Timeline {
     capture: Option<(u64, i64, usize, usize)>,
     hidden: [bool; N],
+    compact_lanes: Option<bool>,
     errors: bool,
     index: Index,
     window: Window,
@@ -75,6 +76,10 @@ pub struct Timeline {
     selected: Option<usize>,
     anchor: Option<usize>,
     scroll: Option<usize>,
+    search: crate::find::Search,
+    hits: Vec<usize>,
+    hit: usize,
+    related_request: Option<String>,
 }
 
 impl Timeline {
@@ -150,6 +155,11 @@ impl Timeline {
             self.cluster = 0;
             self.rebuild(r);
         }
+        if let Some(row) = s.take_link(Page::Timeline) {
+            self.search.text.clear();
+            self.hits.clear();
+            self.reveal_context(r, row);
+        }
         theme::group_gap(ui);
         theme::section().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -163,6 +173,23 @@ impl Timeline {
             ui.set_width(ui.available_width());
             self.table(ui, l, &r.entries);
         });
+        if let Some(id) = self.related_request.take() {
+            if let Some(idx) = snap
+                .events
+                .as_ref()
+                .and_then(|events| events.incidents.iter().position(|item| item.id == id))
+            {
+                s.reveal(Page::Events, idx);
+            } else {
+                s.error = Some(
+                    l.t(
+                        "此快照缺少對應事故",
+                        "Linked incident missing from this snapshot",
+                    )
+                    .into(),
+                );
+            }
+        }
         if !r.channel_warnings.is_empty() {
             ui.collapsing(
                 RichText::new(format!(
@@ -178,6 +205,83 @@ impl Timeline {
                 },
             );
         }
+    }
+
+    fn find_records(&mut self, ui: &mut Ui, l: Lang, report: &Report) {
+        ui.horizontal_wrapped(|ui| {
+            let compact = *self
+                .compact_lanes
+                .get_or_insert(ui.ctx().content_rect().height() < 680.);
+            let mut next = compact;
+            if ui
+                .checkbox(&mut next, l.t("隱藏空泳道", "Hide empty lanes"))
+                .on_hover_text(l.t(
+                    "只隱藏整份記錄中沒有相符項目的泳道，縮放期間保持位置不變。",
+                    "Hide lanes empty across this capture. Zooming does not rearrange the lanes.",
+                ))
+                .changed()
+            {
+                self.compact_lanes = Some(next);
+            }
+            let edited = self.search.show(
+                ui,
+                Page::Timeline,
+                l,
+                l.t(
+                    "搜尋來源、摘要、代碼、#記錄號   Ctrl+F",
+                    "Find source, summary, code, #RecordID   Ctrl+F",
+                ),
+                (ui.available_width() - 263.).clamp(165., 352.),
+            );
+            if edited {
+                self.refresh_hits(report);
+            }
+            if self.search.text.trim().is_empty() {
+                theme::label(
+                    ui,
+                    l.t("搜尋不會隱藏前後記錄", "Search keeps surrounding entries"),
+                );
+                return;
+            }
+            if self.hits.is_empty() {
+                theme::label(
+                    ui,
+                    l.t("目前篩選條件下沒有結果", "No matches with current filters"),
+                );
+                return;
+            }
+            theme::mono(ui, &format!("{} / {}", self.hit + 1, self.hits.len()));
+            let step = self.search.step;
+            let mut navigate = edited;
+            if ui
+                .small_button(l.t("上一筆", "Previous"))
+                .on_hover_text("Shift+Enter")
+                .clicked()
+                || step < 0
+            {
+                self.hit = (self.hit + self.hits.len() - 1) % self.hits.len();
+                navigate = true;
+            }
+            if ui
+                .small_button(l.t("下一筆", "Next"))
+                .on_hover_text("Enter")
+                .clicked()
+                || step > 0
+            {
+                self.hit = (self.hit + 1) % self.hits.len();
+                navigate = true;
+            }
+            if ui.link(l.t("定位", "Locate")).clicked() {
+                navigate = true;
+            }
+            if navigate {
+                let row = self.hits[self.hit];
+                self.window
+                    .place(ms(&report.entries[row]), self.window.span.min(HOUR));
+                self.pick(row, false);
+                self.scroll = Some(row);
+            }
+        });
     }
 
     fn controls(&mut self, ui: &mut Ui, s: &mut State, r: &Report) {
@@ -213,7 +317,7 @@ impl Timeline {
                 ui.separator();
                 for (errors, label) in [
                     (false, l.t("完整記錄", "Full Log")),
-                    (true, l.t("僅錯誤", "Errors Only")),
+                    (true, l.t("錯誤與警告", "Errors & warnings")),
                 ] {
                     let button = theme::tab_value(ui, &mut self.errors, errors, label);
                     changed |= button.changed();
@@ -303,6 +407,7 @@ impl Timeline {
         if changed {
             self.rebuild(r);
         }
+        self.find_records(ui, l, r);
     }
 
     fn footer(&mut self, ui: &mut Ui, l: Lang, r: &Report) {
@@ -326,9 +431,7 @@ impl Timeline {
                     .on_hover_text(l.t("返回錨點", "Jump to anchor"))
                     .clicked()
                 {
-                    self.window.place(ms(&rows[i]), self.window.span);
-                    self.cluster = self.index.group_at(i);
-                    self.scroll = Some(i);
+                    self.reveal_anchor(r, i, self.window.span);
                 }
                 if ui.button(l.t("清除 T0", "Clear T0")).clicked() {
                     self.anchor = None;

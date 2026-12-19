@@ -275,6 +275,44 @@ fn single_click_selects_one_profile_and_scan_blocks_start_in_both_languages() {
 }
 
 #[test]
+fn low_space_blocks_all_and_single_tests_but_keeps_recheck_and_raw_mode_enabled() {
+    for l in [Lang::En, Lang::Zh] {
+        let mut p = Panel::new(l);
+        p.s.drive = Some(0);
+        p.d.capacity_bytes = 4 << 30;
+        p.s.volumes.as_mut().unwrap().1[0].free_bytes = (1536 << 20) - 1;
+        p.click(l.t("全部測試", "All"));
+        p.click("SEQ128K");
+        assert!(p.s.actions.is_empty());
+        p.click(l.t("更新分區", "Refresh volumes"));
+        assert!(matches!(p.s.actions.pop(), Some(Action::ListVolumes(0))));
+        p.s.volumes.as_mut().unwrap().1[0].free_bytes += 1;
+        p.click("SEQ128K");
+        assert!(matches!(
+            p.s.actions.pop(),
+            Some(Action::StartBenchmark(BenchConfig {
+                mode: BenchMode::ReadWrite,
+                ..
+            }))
+        ));
+        p.s.volumes.as_mut().unwrap().1[0].free_bytes = 0;
+        p.view.config.mode = BenchMode::ReadOnlyRaw;
+        p.click(l.t("全部測試", "All"));
+        assert!(matches!(
+            p.s.actions.pop(),
+            Some(Action::StartBenchmark(BenchConfig {
+                mode: BenchMode::ReadOnlyRaw,
+                ..
+            }))
+        ));
+        p.view.config.test_size_mib = 8192;
+        p.click("SEQ128K");
+        p.click(l.t("全部測試", "All"));
+        assert!(p.s.actions.is_empty());
+    }
+}
+
+#[test]
 fn manual_mode_change_is_required_on_unhealthy_media_and_realworld_has_two_rows() {
     let mut p = Panel::new(Lang::Zh);
     p.d.tags.push(DiagnosticTag::MediaHealth);

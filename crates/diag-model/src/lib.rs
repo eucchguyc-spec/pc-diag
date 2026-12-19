@@ -18,6 +18,8 @@ mod native_jump;
 pub use native_jump::NativeJumpTarget;
 mod readiness_guide;
 pub use readiness_guide::ReadinessGuide;
+mod valorant;
+pub use valorant::{ValorantLaunchObservation, ValorantRuntimeEvidence, VanguardCondition};
 mod hvci;
 pub use hvci::*;
 mod timeline;
@@ -302,11 +304,25 @@ impl SystemSnapshot {
     }
 }
 
+/// The two observation windows are independent. A newly visible incident can
+/// predate the baseline when B includes more history or has better coverage.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventComparisonScope {
+    pub old_capture_utc: DateTime<Utc>,
+    pub new_capture_utc: DateTime<Utc>,
+    pub old_days: u32,
+    pub new_days: u32,
+    pub old_partial: bool,
+    pub new_partial: bool,
+}
+
 /// Signed changes from the old snapshot to the new snapshot.
 /// Absent event reports count as empty. Hardware comparisons are omitted
 /// unless both snapshots contain that module.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SnapshotDiff {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_scope: Option<EventComparisonScope>,
     pub old_summary: Option<EventSummaryCounts>,
     pub new_summary: Option<EventSummaryCounts>,
     pub by_category_delta: BTreeMap<IncidentCategory, i64>,
@@ -393,7 +409,20 @@ impl SnapshotDiff {
                 .get_or_insert_with(Vec::new)
                 .extend(hardware_diff::kernel_sensors(a, b));
         }
+        let partial = |r: &EventsReport| {
+            !r.summary.permission_warnings.is_empty() || !r.collection_errors.is_empty()
+        };
         Self {
+            event_scope: old_report
+                .zip(new_report)
+                .map(|(a, b)| EventComparisonScope {
+                    old_capture_utc: old.captured_at_utc,
+                    new_capture_utc: new.captured_at_utc,
+                    old_days: old.lookback_days,
+                    new_days: new.lookback_days,
+                    old_partial: partial(a),
+                    new_partial: partial(b),
+                }),
             old_summary: old_summary.cloned(),
             new_summary: new_summary.cloned(),
             by_category_delta,

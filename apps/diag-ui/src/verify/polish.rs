@@ -17,7 +17,7 @@ pub(super) fn fixture(s: &mut State, index: usize) {
     } else {
         s.cpu = Default::default();
     }
-    sensors::fixture(s, 3);
+    sensors::fixture(s, if index == 0 { 0 } else { 3 });
     let time = |dt: u64| UNIX_EPOCH + Duration::from_millis(1_741_061_563_643 + dt);
     let snap = Arc::make_mut(s.snapshot.as_mut().unwrap());
     snap.captured_at_utc = time(800_000).into();
@@ -107,10 +107,10 @@ pub(super) fn fixture(s: &mut State, index: usize) {
                 Severity::Fail
             },
             source: format!("{label} {num}"),
+            incident_id: (num != 219).then(|| "example".into()),
             code: if num == 41 { Some("KP41".into()) } else { None },
             details: r.fields.clone(),
             summary: summary.into(),
-            ..Default::default()
         });
         if num != 219 {
             related.push(r);

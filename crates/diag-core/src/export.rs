@@ -167,7 +167,7 @@ fn readiness(out: &mut dyn Write, report: &ValorantReadinessReport) -> io::Resul
         out,
         "Valorant Readiness",
         [
-            "Overall",
+            "Platform preflight",
             "Blockers",
             "Warnings",
             "vgk status / start",
@@ -183,8 +183,20 @@ fn readiness(out: &mut dyn Write, report: &ValorantReadinessReport) -> io::Resul
     )?;
     table(
         out,
+        "VALORANT launch observations",
+        ["Observation", "Value"],
+        std::iter::once(["Launch evidence".into(), report.launch_summary(true).into()]).chain(
+            report
+                .runtime
+                .iter()
+                .flat_map(|r| r.rows(true))
+                .map(|(label, value)| [label.to_owned(), value]),
+        ),
+    )?;
+    table(
+        out,
         "Vanguard checks",
-        ["Item", "Observed", "Status", "Related code", "Check"],
+        ["Item", "Observed", "Status", "Reference code", "Check"],
         report.checks.iter().map(|item| {
             [
                 item.label.clone(),

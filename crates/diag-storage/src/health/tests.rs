@@ -356,6 +356,76 @@ fn missing_ssd_wear_is_not_zero_wear() {
 }
 
 #[test]
+fn controller_warnings_suppress_optimistic_scores_and_life_even_after_a_clean_scan() {
+    let mut drive = DriveStorageReport {
+        media_kind: DriveMediaKind::Nvme,
+        nvme_smart: Some(NvmeSmartData {
+            power_on_hours: Some(2400),
+            ..complete_nvme()
+        }),
+        scan: Some(SurfaceScanSummary {
+            status: ScanStatus::Complete,
+            p95_ms: Some(1.0),
+            bytes_scanned: 1 << 20,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    evaluate(&mut drive);
+    let healthy = drive.ssd_health.clone().unwrap();
+    assert_eq!(healthy.grade, Excellent);
+    assert!(healthy.remaining_days.is_some());
+    for (mask, spare, threshold, reason) in [
+        (0x08, 100, 10, "Health:NvmeCriticalWarning"),
+        (0, 96, 97, "Health:SpareBelowThreshold"),
+    ] {
+        let smart = drive.nvme_smart.as_mut().unwrap();
+        smart.critical_warning = mask;
+        smart.available_spare_pct = Some(spare);
+        smart.available_spare_threshold_pct = Some(threshold);
+        evaluate(&mut drive);
+        evaluate(&mut drive);
+        assert_eq!(drive.tags, [MediaHealth]);
+        assert_eq!(drive.warnings, [reason]);
+        assert!(drive.ssd_health.is_none());
+    }
+    drive.nvme_smart.as_mut().unwrap().percentage_used = Some(50);
+    evaluate(&mut drive);
+    let caution = drive.ssd_health.as_ref().unwrap();
+    assert_eq!(caution.grade, Caution);
+    assert!(caution.remaining_life_suppressed && caution.remaining_days.is_none());
+    drive.nvme_smart.as_mut().unwrap().media_errors = 1;
+    evaluate(&mut drive);
+    assert_eq!(drive.ssd_health.as_ref().unwrap().grade, Danger);
+    drive.nvme_smart = Some(NvmeSmartData {
+        power_on_hours: Some(2400),
+        ..complete_nvme()
+    });
+    evaluate(&mut drive);
+    assert_eq!(drive.ssd_health, Some(healthy));
+    assert!(drive.tags.is_empty() && drive.warnings.is_empty());
+}
+
+#[test]
+fn incomplete_smart_with_measurable_wear_cannot_predict_remaining_days() {
+    let mut drive = DriveStorageReport {
+        media_kind: DriveMediaKind::SataSsd,
+        ata_smart: Some(AtaSmartData {
+            wear_level_used_pct: Some(50),
+            power_on_hours: Some(2400),
+            pending_sectors: None,
+            ..complete_ata()
+        }),
+        ..Default::default()
+    };
+    evaluate(&mut drive);
+    let result = drive.ssd_health.unwrap();
+    assert_eq!(result.grade, Caution);
+    assert!(result.remaining_life_suppressed);
+    assert_eq!(result.remaining_days, None);
+}
+
+#[test]
 fn incomplete_scan_only_contributes_verified_failures() {
     use diag_model::ScanStatus::*;
     for status in [Scanning, Verifying, Interrupted] {

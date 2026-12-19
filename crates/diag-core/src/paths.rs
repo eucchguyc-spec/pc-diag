@@ -52,24 +52,40 @@ fn package_payload(relative: &Path) -> bool {
     let Some(top) = parts.next() else {
         return false;
     };
-    if ["config.toml", "diag-cli.exe", "diag-ui.exe"]
-        .iter()
-        .any(|name| top.eq_ignore_ascii_case(name))
+    // User-selected exports and checkpoints must never replace the app,
+    // the verified installer, update transactions or the signed rules cache.
+    if [
+        "config.toml",
+        "diag-cli.exe",
+        "diag-ui.exe",
+        "README.md",
+        "LICENSE",
+        "redist",
+        ".update_staging",
+        ".pc-diag-update.lock",
+    ]
+    .iter()
+    .any(|name| top.eq_ignore_ascii_case(name))
     {
         return true;
     }
-    #[cfg(windows)]
-    if top.eq_ignore_ascii_case("drivers")
-        && parts
-            .next()
-            .is_some_and(|name| name.eq_ignore_ascii_case("pawnio"))
-        && let Some(file) = parts.next()
-    {
-        return diag_platform::kernel_sensors::PORTABLE_FILES
-            .iter()
-            .any(|name| file.eq_ignore_ascii_case(name));
+    let Some(child) = parts.next() else {
+        return false;
+    };
+    if top.eq_ignore_ascii_case("drivers") {
+        // Include custom modules and their source/license files.
+        return child.eq_ignore_ascii_case("pawnio");
     }
-    false
+    top.eq_ignore_ascii_case("data")
+        && [
+            "known-errors.json",
+            "known-errors-manifest.json",
+            "known-errors.json.sig",
+            "known-errors.etag",
+            "known-errors.lock",
+        ]
+        .iter()
+        .any(|name| child.eq_ignore_ascii_case(name))
 }
 
 fn in_app_data(path: &Path) -> bool {
@@ -143,7 +159,11 @@ impl PortablePaths {
             }
             // Resolve each junction before creating anything beneath it.
             parent = fs::canonicalize(next)?;
-            if !parent.is_dir() || !parent.starts_with(root) || in_app_data(&parent) {
+            if !parent.is_dir()
+                || !parent.starts_with(root)
+                || in_app_data(&parent)
+                || package_payload(parent.strip_prefix(root).map_err(|_| invalid_path())?)
+            {
                 return Err(invalid_path());
             }
         }
@@ -310,6 +330,40 @@ mod tests {
             let relative = Path::new("Drivers/PAWNIO").join(name);
             assert!(package_payload(&relative));
             assert!(!package_payload(&Path::new("data").join(&relative)));
+        }
+    }
+
+    #[test]
+    fn protected_assets_and_signed_rules_cannot_be_report_destinations() {
+        let paths = PortablePaths::current().unwrap();
+        for name in [
+            "README.md",
+            "LICENSE",
+            "ReDiSt/PawnIO_setup.exe",
+            "drivers/pawnio/THIRD_PARTY_NOTICES.md",
+            "drivers/pawnio/PawnIO.Modules-0.2.12-source.zip",
+            "drivers/pawnio/COPYING-Modules.txt",
+            "drivers/pawnio/custom.bin",
+            ".update_staging/update.zip",
+            ".pc-diag-update.lock",
+            "data/known-errors.json",
+            "data/known-errors-manifest.json",
+            "DATA/known-errors.json.sig",
+            "data/known-errors.etag",
+        ] {
+            assert!(package_payload(Path::new(name)), "{name}");
+            assert_eq!(
+                paths.output_path(Path::new(name)).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+        }
+        for name in [
+            "reports/README.md",
+            "data/snapshots/known-errors.json",
+            "drivers/other/report.md",
+            "data/known-errors-test.json",
+        ] {
+            assert!(!package_payload(Path::new(name)), "{name}");
         }
     }
 

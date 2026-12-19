@@ -121,6 +121,34 @@ fn pre_jump_snapshot_does_not_promote_legacy_field_strings_to_native_targets() {
 }
 
 #[test]
+fn event_scope_exposes_different_windows_and_partial_sources_without_changing_ids() {
+    let mut a = snapshot(vec![], 0);
+    let mut b = snapshot(vec![incident("older", IncidentCategory::Bsod)], 0);
+    a.lookback_days = 7;
+    b.lookback_days = 30;
+    a.events
+        .as_mut()
+        .unwrap()
+        .collection_errors
+        .push("test".into());
+    let d = SnapshotDiff::between(&a, &b);
+    let scope = d.event_scope.as_ref().unwrap();
+    assert_eq!((scope.old_days, scope.new_days), (7, 30));
+    assert!(scope.old_partial && !scope.new_partial);
+    assert_eq!(d.new_incidents[0].id, "older");
+    let mut legacy = serde_json::to_value(&d).unwrap();
+    legacy.as_object_mut().unwrap().remove("event_scope");
+    assert!(
+        serde_json::from_value::<SnapshotDiff>(legacy)
+            .unwrap()
+            .event_scope
+            .is_none()
+    );
+    b.events = None;
+    assert!(SnapshotDiff::between(&a, &b).event_scope.is_none());
+}
+
+#[test]
 fn diff_returns_signed_changes_and_only_unseen_ids() {
     let common = incident("existing", IncidentCategory::ForcedPowerOff);
     let old = snapshot(

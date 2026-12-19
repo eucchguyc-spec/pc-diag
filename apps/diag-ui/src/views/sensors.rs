@@ -36,6 +36,36 @@ fn summary_values(p: &KernelSensorSnapshot) -> [String; 4] {
     ]
 }
 
+fn sample_caption(ui: &Ui, s: &State, sample: &KernelSensorSnapshot) -> (String, Color32) {
+    let l = s.lang;
+    let time = crate::clock::get(ui).tagged(sample.sampled_at_utc, "%H:%M:%S");
+    let age = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64;
+    let elapsed = age.abs_diff(sample.sampled_at_utc.timestamp_millis());
+    let (label, color) = if !s.sensors.live {
+        (l.t("已暫停 · 上次讀數", "Paused · Last sample"), AMBER)
+    } else if sample_delayed(elapsed, s.sensors.interval_ms) {
+        (l.t("延遲 · 上次讀數", "Delayed · Last sample"), AMBER)
+    } else {
+        (l.t("感測器取樣", "Sensor sample"), MUTED)
+    };
+    (format!("{label}  {time}"), color)
+}
+
+fn sample_delayed(elapsed_ms: u64, period_ms: u64) -> bool {
+    elapsed_ms >= period_ms.saturating_mul(3).max(3000)
+}
+
+#[test]
+fn delay_respects_the_sampling_period_on_the_dashboard() {
+    assert!(!sample_delayed(2999, 500));
+    assert!(sample_delayed(3000, 500));
+    assert!(!sample_delayed(45000, 60000));
+    assert!(sample_delayed(180000, 60000));
+}
+
 pub(super) fn summary(ui: &mut Ui, s: &State) {
     let Some(p) = s.sensors.reading() else { return };
     let labels = [
@@ -45,7 +75,20 @@ pub(super) fn summary(ui: &mut Ui, s: &State) {
         "CPU_FAN",
     ];
     let values = summary_values(p);
-    ui.separator();
+    theme::group_gap(ui);
+    let (caption, color) = sample_caption(ui, s, p);
+    ui.horizontal(|ui| {
+        theme::section_label(ui, s.lang.t("核心感測器", "Kernel sensors"));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(
+                RichText::new(caption)
+                    .monospace()
+                    .size(theme::DATA_SIZE)
+                    .color(color),
+            );
+        });
+    });
+    theme::divider(ui);
     ui.columns(4, |cols| {
         for ((ui, label), value) in cols.iter_mut().zip(labels).zip(values) {
             ui.spacing_mut().item_spacing.y = 4.;
@@ -94,27 +137,22 @@ pub(super) fn panel(ui: &mut Ui, s: &mut State) {
             .and_then(|m| m.superio_chip.as_deref())
             .unwrap_or("N/A");
         let subtitle = format!("Super I/O   {chip}");
-        let sample_time = s
+        let stamp = s
             .sensors
             .reading()
-            .map(|sample| crate::clock::get(ui).tagged(sample.sampled_at_utc, "%H:%M:%S"));
+            .map(|sample| sample_caption(ui, s, sample));
         let poll = format!(
             "{} ({})",
             l.t("即時輪詢", "Live"),
             period(s.sensors.interval_ms)
         );
         ui.horizontal(|ui| {
-            theme::section_label(ui, "KERNEL SENSORS & COOLING");
+            theme::section_label(ui, l.t("核心感測器與散熱", "Kernel sensors & cooling"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.checkbox(&mut s.sensors.live, poll).changed() && s.monitor.started {
                     s.actions.push(Action::SensorPeriod(
                         s.sensors.live.then_some(s.monitor.interval_ms),
                     ));
-                }
-                if ui.available_width() > 475.
-                    && let Some(time) = sample_time
-                {
-                    ui.label(RichText::new(time).monospace().size(12.).color(MUTED));
                 }
                 ui.add_space(7.);
                 ui.add(
@@ -124,6 +162,14 @@ pub(super) fn panel(ui: &mut Ui, s: &mut State) {
                 .on_hover_text(&subtitle);
             });
         });
+        if let Some((time, color)) = stamp {
+            ui.label(
+                RichText::new(time)
+                    .monospace()
+                    .size(theme::DATA_SIZE)
+                    .color(color),
+            );
+        }
         theme::divider(ui);
         let Some(p) = s.sensors.reading() else {
             theme::label(ui, l.t("等待讀數", "Awaiting sample"));

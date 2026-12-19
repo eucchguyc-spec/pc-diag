@@ -1,7 +1,9 @@
 use crate::{Update, etw::Etw, evidence::Window, pdh::Sampler, rules};
 use chrono::{DateTime, Utc};
 use diag_gpu::SessionGpu;
-use diag_model::{DiagnosticTag, SessionConfig, SessionReport, SessionSample};
+use diag_model::{
+    BackgroundProcessPeak, DiagnosticTag, SessionConfig, SessionReport, SessionSample,
+};
 use std::{
     sync::atomic::{AtomicBool, Ordering},
     thread,
@@ -27,6 +29,40 @@ fn wait(start: Instant, due: Duration, cancel: &AtomicBool) -> bool {
 /// near-zero intervals with artificial rate spikes.
 fn next_tick(previous: u64, elapsed: u64, step: u64) -> u64 {
     (previous + step).max((elapsed / step + 1) * step)
+}
+
+// A foreground transition can leave PDH without a target. ETW then picks
+// one presenting PID, possibly only after delayed buffers are replayed.
+// Retain the two best candidates for just those samples, never an entire
+// process inventory. Neither candidate may accuse the selected renderer.
+struct AutomaticPeak {
+    first: BackgroundProcessPeak,
+    second: Option<BackgroundProcessPeak>,
+}
+
+impl AutomaticPeak {
+    fn defer(sample: &mut SessionSample, second: Option<BackgroundProcessPeak>) -> Option<Self> {
+        if sample.target_pid.is_some() || sample.target_missing {
+            return None;
+        }
+        let pair = Self {
+            first: sample.top_background_process.take()?,
+            second,
+        };
+        // Withhold a provisional contention diagnosis until a PID is known.
+        if sample.frame_pid.is_some() {
+            sample.top_background_process = pair.other_than(sample.frame_pid).cloned();
+        }
+        Some(pair)
+    }
+
+    fn other_than(&self, renderer: Option<u32>) -> Option<&BackgroundProcessPeak> {
+        if renderer == Some(self.first.pid) {
+            self.second.as_ref()
+        } else {
+            Some(&self.first)
+        }
+    }
 }
 
 pub(super) fn capture(
@@ -82,6 +118,7 @@ pub(super) fn capture(
     let mut due = step;
     let mut missed = 0;
     let mut previews = Vec::new();
+    let mut automatic_peaks = Vec::new();
     report.started_at_utc = now();
     let origin = Instant::now();
     etw.begin();
@@ -98,9 +135,14 @@ pub(super) fn capture(
         if let Some(gpu) = &mut gpu {
             gpu.sample(&mut sample);
         }
-        pdh.sample(&mut sample, reasons);
+        let alternate = pdh.sample(&mut sample, reasons);
         let pid = sample.target_pid;
         etw.drain(&mut sample, pid);
+        if report.etw_present_active
+            && let Some(pair) = AutomaticPeak::defer(&mut sample, alternate)
+        {
+            automatic_peaks.push((report.samples.len(), pair));
+        }
         emit(Update::Sample(Box::new(sample.clone())));
         report.samples.push(sample);
         if let Some(spike) =
@@ -121,6 +163,10 @@ pub(super) fn capture(
     let end = Instant::now();
     report.cancelled = stopped();
     let frames = etw.finish(&mut report.samples, reasons);
+    for (index, pair) in automatic_peaks {
+        let sample = &mut report.samples[index];
+        sample.top_background_process = pair.other_than(sample.frame_pid).cloned();
+    }
     drop(pdh);
     drop(gpu);
     if missed > 0 {
@@ -183,5 +229,48 @@ mod tests {
         assert_eq!(next_tick(200, 213, 200), 400);
         assert_eq!(next_tick(400, 855, 200), 1000);
         assert_eq!(next_tick(1000, 1200, 200), 1400);
+    }
+
+    #[test]
+    fn automatic_present_replay_excludes_the_renderer_and_restores_the_runner_up() {
+        let peak = |pid| BackgroundProcessPeak {
+            pid,
+            cpu_pct: 25.,
+            ..Default::default()
+        };
+        for preview in [None, Some(7), Some(8)] {
+            let mut sample = SessionSample {
+                frame_pid: preview,
+                top_background_process: Some(peak(7)),
+                ..Default::default()
+            };
+            let pair = AutomaticPeak::defer(&mut sample, Some(peak(8))).unwrap();
+            assert_eq!(
+                sample.top_background_process.as_ref().map(|p| p.pid),
+                preview.map(|pid| if pid == 7 { 8 } else { 7 })
+            );
+            for (final_pid, expected) in [(Some(7), 8), (Some(8), 7), (None, 7)] {
+                sample.frame_pid = final_pid;
+                sample.top_background_process = pair.other_than(final_pid).cloned();
+                let spike = rules::live(
+                    std::slice::from_ref(&sample),
+                    &SessionConfig::default(),
+                    false,
+                    false,
+                )
+                .unwrap();
+                assert_eq!(spike.trigger_metrics["bg_pid"], expected.to_string());
+            }
+        }
+        let mut only_game = SessionSample {
+            frame_pid: Some(7),
+            top_background_process: Some(peak(7)),
+            ..Default::default()
+        };
+        let config = SessionConfig::default();
+        assert!(rules::live(std::slice::from_ref(&only_game), &config, false, false).is_none());
+        let pair = AutomaticPeak::defer(&mut only_game, None).unwrap();
+        assert!(only_game.top_background_process.is_none());
+        assert!(pair.other_than(Some(7)).is_none());
     }
 }

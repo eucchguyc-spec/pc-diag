@@ -163,13 +163,20 @@ impl Index {
                 if grade == CellGrade::Suspect && self.pending.is_none() {
                     self.pending = Some(i);
                 }
-                if self.abnormal.len() < LIST_LIMIT
-                    && matches!(
-                        grade,
-                        CellGrade::Poor | CellGrade::Severe | CellGrade::Damaged
-                    )
-                {
-                    self.abnormal.push(i);
+            }
+            // Apply the display cap after prioritizing confirmed damage. The
+            // time-only legacy correction never changes these three grades.
+            // Keep LBA order within grades, with no whole-disk sort or copy.
+            for grade in [CellGrade::Damaged, CellGrade::Severe, CellGrade::Poor] {
+                let take = self.counts[grade as usize].min(LIST_LIMIT - self.abnormal.len());
+                if take != 0 {
+                    self.abnormal.extend(
+                        map.cells
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, c)| (c.grade == grade).then_some(i))
+                            .take(take),
+                    );
                 }
             }
             self.fit.clear();

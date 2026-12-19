@@ -331,9 +331,17 @@ pub fn evaluate(report: &mut DriveStorageReport) {
     use DriveMediaKind::*;
 
     const INCOMPLETE: &str = "Health:IncompleteSmart";
+    const CRITICAL: &str = "Health:NvmeCriticalWarning";
+    const LOW_SPARE: &str = "Health:SpareBelowThreshold";
     let damaged = report.scan.as_ref().map_or(0, confirmed_failures);
     let ata = report.ata_smart.as_ref();
     let nvme = report.nvme_smart.as_ref();
+    let critical = nvme.is_some_and(|n| n.critical_warning != 0);
+    let low_spare = nvme.is_some_and(|n| {
+        n.available_spare_pct
+            .zip(n.available_spare_threshold_pct)
+            .is_some_and(|(spare, threshold)| spare < threshold)
+    });
     let link = ata.is_some_and(|a| a.udma_crc_errors.unwrap_or(0) > 0)
         || report.pcie_link.as_ref().is_some_and(|p| p.is_downgraded)
         || report
@@ -351,13 +359,9 @@ pub fn evaluate(report: &mut DriveStorageReport) {
             .flatten()
             .any(|n| n > 0)
         })
-        || nvme.is_some_and(|n| {
-            n.critical_warning != 0
-                || n.media_errors > 0
-                || n.available_spare_pct
-                    .zip(n.available_spare_threshold_pct)
-                    .is_some_and(|(s, t)| s < t)
-        });
+        || critical
+        || low_spare
+        || nvme.is_some_and(|n| n.media_errors > 0);
     report
         .tags
         .retain(|tag| !matches!(tag, InterfaceLink | MediaHealth));
@@ -370,7 +374,9 @@ pub fn evaluate(report: &mut DriveStorageReport) {
 
     report.ssd_health = None;
     report.hdd_health = None;
-    report.warnings.retain(|warning| warning != INCOMPLETE);
+    report
+        .warnings
+        .retain(|warning| !matches!(warning.as_str(), INCOMPLETE | CRITICAL | LOW_SPARE));
     if report.media_kind == Unknown {
         return;
     }
@@ -378,7 +384,17 @@ pub fn evaluate(report: &mut DriveStorageReport) {
     if !complete {
         report.warnings.push(INCOMPLETE.into());
     }
-    let publish = |grade| complete || !matches!(grade, HealthGrade::Excellent | HealthGrade::Good);
+    if critical {
+        report.warnings.push(CRITICAL.into());
+    }
+    if low_spare {
+        report.warnings.push(LOW_SPARE.into());
+    }
+    // The controller warning bits and the vendor's spare threshold aren't
+    // inputs to P3L. Do not present a reassuring grade or project lifetime
+    // in spite of them, even when a full scan has perfect timings.
+    let reliable = complete && !media;
+    let publish = |grade| reliable || !matches!(grade, HealthGrade::Excellent | HealthGrade::Good);
     match report.media_kind {
         Hdd if ata.is_some() || damaged > 0 => {
             let result = hdd_health(ata, damaged);
@@ -389,7 +405,11 @@ pub fn evaluate(report: &mut DriveStorageReport) {
                 || (report.media_kind == Nvme && nvme.is_some())
                 || (report.media_kind == SataSsd && ata.is_some()) =>
         {
-            let result = P3LStrictHealth::evaluate(&ssd_input(report));
+            let mut result = P3LStrictHealth::evaluate(&ssd_input(report));
+            if !reliable {
+                result.remaining_days = None;
+                result.remaining_life_suppressed = true;
+            }
             report.ssd_health = publish(result.grade).then_some(result);
         }
         _ => {}

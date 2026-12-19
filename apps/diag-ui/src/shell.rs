@@ -520,7 +520,7 @@ fn sensor_switch(ui: &mut Ui, s: &mut State, left: f32, right: &mut f32, y: f32)
     *right = r.left() - 8.;
     let panel = &s.sensors;
     let label = s.lang.t("核心感測器 (PawnIO)", "Kernel sensors (PawnIO)");
-    let (status, color) = panel.label(s.lang);
+    let (status, color) = panel.compact_label(s.lang);
     let enabled = panel.can_toggle() && !s.updates.installing();
     let active = panel.status.is_active();
     let response = ui.interact(
@@ -575,10 +575,11 @@ fn sensor_switch(ui: &mut Ui, s: &mut State, left: f32, right: &mut f32, y: f32)
             MUTED
         },
     );
-    if enabled && response.clicked() {
+    let clicked = enabled && response.clicked();
+    response.on_hover_text(format!("{label}\n{}", panel.label(s.lang).0));
+    if clicked {
         s.send(Action::Pawnio(!active));
     }
-    response.on_hover_text(format!("{label}\n{status}"));
 }
 
 fn job_name(job: Job, l: Lang) -> &'static str {

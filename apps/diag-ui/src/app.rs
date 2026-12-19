@@ -354,6 +354,9 @@ impl Desktop {
                 return self.start_pawnio_files(matches!(action, Action::ImportPawnio));
             }
             Action::Go(page, tag) => {
+                if s.linked_row.is_some_and(|(target, _, _)| target != page) {
+                    s.linked_row = None;
+                }
                 s.page = page;
                 s.focus = tag;
                 if matches!(page, Page::Sensors | Page::Platform)
@@ -587,7 +590,12 @@ impl Desktop {
         s.completed_modules = 0;
         s.saved = None;
         s.jump_notice = None;
-        if self.allow_save || s.error.as_deref() != Some("config.toml • InvalidConfig") {
+        if self.allow_save
+            || !s
+                .error
+                .as_deref()
+                .is_some_and(|msg| msg.starts_with("config.toml • InvalidConfig"))
+        {
             s.error = None;
         }
         s.status = s.lang.t("處理中", "Working").into();

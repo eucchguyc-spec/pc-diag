@@ -154,6 +154,14 @@ pub(crate) fn shortcuts(ctx: &Context, s: &mut State, blocked: bool) {
     if s.navigation.visible {
         return;
     }
+    if matches!(
+        s.page,
+        Page::Events | Page::Timeline | Page::Diff | Page::Devices | Page::Sensors
+    ) && key(Modifiers::CTRL, Key::F)
+    {
+        crate::find::request(ctx, s.page);
+        return;
+    }
     if key(Modifiers::ALT, Key::ArrowLeft) {
         if let Some(p) = s.navigation.step(false) {
             s.send(Action::Go(p, None));
@@ -314,6 +322,10 @@ pub(crate) fn panel(ctx: &Context, s: &mut State) {
                 [
                     ("↑ ↓  Enter", lang.t("選取頁面", "Select a page")),
                     ("Ctrl+Shift+S", "Markdown"),
+                ],
+                [
+                    ("Ctrl+F", lang.t("頁內搜尋", "Find on page")),
+                    ("Esc", lang.t("清除搜尋 / 關閉", "Clear / Close")),
                 ],
             ] {
                 ui.columns(2, |cols| {

@@ -143,6 +143,29 @@ fn lookup_returns_a_new_rule_without_static_catalog_entry() {
     assert_eq!(doc[0]["known_rule"]["needs_review"], true);
 }
 #[test]
+fn valorant_cli_keeps_missing_vanguard_visible_even_if_platform_is_ready() {
+    let mut report = ValorantReadinessReport {
+        overall: OverallReadiness::Ready,
+        ..Default::default()
+    };
+    report.vanguard_services.vgk_status = "Not Installed".into();
+    report.vanguard_services.vgc_status = "Not Installed".into();
+    let mut out = Vec::new();
+    write_readiness(&report, View::Table, &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.lines()
+            .next()
+            .unwrap()
+            .contains("Vanguard not installed")
+    );
+    let json = readiness_json(&report).unwrap();
+    assert_eq!(json["overall_scope"], "platform_preflight");
+    assert_eq!(json["launch_observation"], "VanguardNotInstalled");
+    assert_eq!(json["related_codes_are_references"], true);
+}
+
+#[test]
 fn readiness_cli_renders_references_and_roundtrips_measured_fields() {
     let r = ValorantReadinessReport {
         overall: OverallReadiness::NotReady,

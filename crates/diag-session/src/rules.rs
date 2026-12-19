@@ -340,6 +340,7 @@ fn cpu_and_io(
     }
     if let Some(bg) = &s.top_background_process
         && s.target_pid != Some(bg.pid)
+        && s.frame_pid != Some(bg.pid)
         && config.target_pid != Some(bg.pid)
         && ((bg.cpu_available && bg.cpu_pct.is_finite() && bg.cpu_pct >= t.background_cpu_pct)
             || (bg.gpu_available && bg.gpu_pct.is_finite() && bg.gpu_pct >= t.background_gpu_pct))

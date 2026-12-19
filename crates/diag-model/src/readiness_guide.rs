@@ -217,14 +217,14 @@ impl ReadinessCheckItem {
                 if english {
                     ReadinessGuide {
                         label: "Vanguard services",
-                        spec: "Installed services must not use Disabled start type. Absence is informational.",
+                        spec: "VALORANT requires Vanguard. A service snapshot cannot verify game launch or attribute a driver conflict.",
                         causes: &["Disabled start type", "Partial service installation"],
                         check_locations: &["services.msc > vgc > Startup type", "sc.exe query vgk"],
                     }
                 } else {
                     ReadinessGuide {
                         label: "Vanguard 服務",
-                        spec: "已安裝服務的啟動類型不得為 Disabled。未安裝只記錄狀態。",
+                        spec: "VALORANT 需要 Vanguard。單次服務快照無法確認遊戲能否進入主選單或判定驅動衝突。",
                         causes: &["服務啟動類型停用", "安裝記錄不完整"],
                         check_locations: &["services.msc > vgc > 啟動類型", "sc.exe query vgk"],
                     }
@@ -260,6 +260,47 @@ impl ReadinessCheckItem {
 impl crate::ValorantReadinessReport {
     pub fn guide_for(&self, item: &ReadinessCheckItem, english: bool) -> Option<ReadinessGuide> {
         let mut g = item.guide(english)?;
+        if item.id == "vanguard" {
+            use crate::VanguardCondition::*;
+            match self.vanguard_services.condition() {
+                NotInstalled | Incomplete => {
+                    g.causes = if english {
+                        &[
+                            "Vanguard missing or incompletely installed",
+                            "Service registration missing",
+                        ]
+                    } else {
+                        &["Vanguard 未安裝或安裝不完整", "缺少服務登記"]
+                    };
+                    g.check_locations = if english {
+                        &[
+                            "Riot Client > VALORANT",
+                            "Windows Settings > Installed apps > Riot Vanguard",
+                        ]
+                    } else {
+                        &[
+                            "Riot Client > VALORANT",
+                            "Windows 設定 > 已安裝的應用程式 > Riot Vanguard",
+                        ]
+                    };
+                }
+                Stopped | Transitioning | Paused => {
+                    g.causes = if english {
+                        &[
+                            "On-demand or changing service state",
+                            "A service may have stopped unexpectedly",
+                        ]
+                    } else {
+                        &["按需啟動或服務狀態轉換中", "服務可能意外停止"]
+                    };
+                    g.check_locations = &[
+                        "sc.exe query vgk / sc.exe query vgc",
+                        "Event Viewer > System > Service Control Manager",
+                    ];
+                }
+                Disabled | Unknown | Running => {}
+            }
+        }
         if item.id != "hvci" {
             return Some(g);
         }

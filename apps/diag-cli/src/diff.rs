@@ -15,6 +15,37 @@ pub(super) fn write(out: &mut dyn Write, d: &SnapshotDiff, format: Format) -> Re
         writeln!(out, "|---|---|---|---|---|")?;
     }
     if d.old_summary.is_some() || d.new_summary.is_some() {
+        if let Some(c) = &d.event_scope {
+            if c.old_days != c.new_days {
+                writeln!(
+                    out,
+                    "| Events | Lookback | Different windows | {} d | {} d |",
+                    c.old_days, c.new_days
+                )?;
+            }
+            if c.old_partial || c.new_partial {
+                let coverage = |partial| {
+                    if partial {
+                        "Partial"
+                    } else {
+                        "No errors reported"
+                    }
+                };
+                writeln!(
+                    out,
+                    "| Events | Coverage | Check sources | {} | {} |",
+                    coverage(c.old_partial),
+                    coverage(c.new_partial)
+                )?;
+            }
+            if c.old_capture_utc > c.new_capture_utc {
+                writeln!(
+                    out,
+                    "| Events | Capture order | B precedes A | {} | {} |",
+                    c.old_capture_utc, c.new_capture_utc
+                )?;
+            }
+        }
         // The stored delta treats absent reports as empty for compatibility.
         // Human-readable output must distinguish an unavailable source from a
         // report that actually observed zero events.
@@ -63,9 +94,18 @@ pub(super) fn write(out: &mut dyn Write, d: &SnapshotDiff, format: Format) -> Re
             .iter()
             .filter(|_| d.old_summary.is_some() && d.new_summary.is_some())
         {
+            let event_label = if d
+                .event_scope
+                .as_ref()
+                .is_some_and(|c| incident.timestamp_utc <= c.old_capture_utc)
+            {
+                "Events (historical)"
+            } else {
+                "Events"
+            };
             writeln!(
                 out,
-                "| Events | {} | {:?} | — | {} |",
+                "| {event_label} | {} | {:?} | — | {} |",
                 cell(&incident.id),
                 incident.category,
                 cell(&incident.primary_code)

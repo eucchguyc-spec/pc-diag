@@ -126,8 +126,8 @@ impl Timeline {
         let width = available - detail.map_or(0., |w| w + ui.spacing().item_spacing.x);
         // The viewport height stays fixed while the enclosing page scrolls.
         // Sizing from cursor().top() would move the bottom out of reach.
-        let lanes = self.hidden.iter().filter(|&&off| !off).count() as f32;
-        let height = (ui.clip_rect().height() - 218. - lanes * 24.).clamp(270., 560.);
+        let lanes = self.displayed_lanes() as f32;
+        let height = (ui.clip_rect().height() - 250. - lanes * 24.).clamp(270., 560.);
         let columns = Columns {
             compact: width - native::ACTION_WIDTH - ui.spacing().item_spacing.x < 730.,
         };
@@ -340,6 +340,13 @@ impl Timeline {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             ui.spacing_mut().item_spacing.y = 5.;
             source_label(ui, e);
+            if let Some(id) = e.incident_id.as_ref().filter(|id| !id.is_empty())
+                && ui
+                    .link(l.t("查看關聯事故", "Open linked incident"))
+                    .clicked()
+            {
+                self.related_request = Some(id.clone());
+            }
             // Show both readings of the same instant when matching Event Viewer.
             // The selected time base stays first. Conversion failure yields UTC once.
             let clock = crate::clock::get(ui);

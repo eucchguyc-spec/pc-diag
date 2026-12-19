@@ -4,6 +4,7 @@ mod boot;
 mod history;
 mod hvci;
 mod native;
+mod runtime;
 mod services;
 #[cfg(test)]
 mod tests;
@@ -12,8 +13,9 @@ mod tpm;
 use diag_model::{
     DiagnosticTag as Tag, OverallReadiness, PlatformFlags, ReadinessCheckItem as Item,
     ReadinessStatus::{self as Status, Fail, Info, Pass, Warn},
-    ValorantReadinessReport, VanguardServiceState,
+    ValorantReadinessReport, ValorantRuntimeEvidence, VanguardCondition, VanguardServiceState,
 };
+pub use runtime::collect_valorant_runtime;
 use windows::Win32::System::WindowsProgramming::{
     CODEINTEGRITY_OPTION_DEBUGMODE_ENABLED as CI_DEBUG, CODEINTEGRITY_OPTION_ENABLED as CI_ENABLED,
     CODEINTEGRITY_OPTION_HVCI_KMCI_ENABLED as HVCI, CODEINTEGRITY_OPTION_TESTSIGN as TEST_SIGN,
@@ -70,14 +72,12 @@ struct Evidence {
     ci: Probe<u32>,
     debugger: Probe<bool>,
     dma: Probe<bool>,
-    vgk: Service,
-    vgc: Service,
+    runtime: ValorantRuntimeEvidence,
 }
 
 /// Only diagnostic metadata is queried. No service, firmware, BCD,
 /// TPM security state or registry configuration is changed.
 pub fn check_valorant_readiness(flags: &PlatformFlags) -> ValorantReadinessReport {
-    let (vgk, vgc) = services::read();
     let mut report = evaluate(
         &Evidence {
             os: native::version(),
@@ -89,8 +89,7 @@ pub fn check_valorant_readiness(flags: &PlatformFlags) -> ValorantReadinessRepor
             ci: native::integrity(),
             debugger: native::debugger(),
             dma: native::dma(),
-            vgk,
-            vgc,
+            runtime: collect_valorant_runtime(),
         },
         flags,
     );
@@ -328,78 +327,37 @@ fn ci_checks(e: &Evidence) -> [Item; 3] {
     [dse, test, debug]
 }
 
-fn service_check(e: &Evidence) -> (Item, VanguardServiceState) {
-    use Service::*;
-    let parts = |svc: &Service| -> (String, String) {
-        match svc {
-            Missing => ("Not Installed".into(), "—".into()),
-            Unknown(err) => (err.clone(), "Unknown".into()),
-            Present { state, start } => (
-                state.as_ref().copied().unwrap_or_else(|s| s).into(),
-                start.as_ref().copied().unwrap_or_else(|s| s).into(),
-            ),
-        }
-    };
-    let (vgk_status, vgk_start_type) = parts(&e.vgk);
-    let (vgc_status, vgc_start_type) = parts(&e.vgc);
-    let services = [&e.vgk, &e.vgc];
-    let installed = services.iter().any(|s| matches!(s, Present { .. }));
-    let state = VanguardServiceState {
-        vgk_status,
-        vgk_start_type,
-        vgc_status,
-        vgc_start_type,
-        installed,
-    };
+fn service_check(state: &VanguardServiceState) -> Item {
+    use VanguardCondition::*;
     let id = "vanguard";
     let label = "Vanguard";
-    if services.iter().all(|s| matches!(s, Missing)) {
-        return (row(id, label, "Not Installed", Info, ""), state);
-    }
     let value = format!(
         "vgk {} / {} · vgc {} / {}",
         state.vgk_status, state.vgk_start_type, state.vgc_status, state.vgc_start_type
     );
-    let disabled = services.iter().any(|s| {
-        matches!(
-            s,
-            Present {
-                start: Ok("Disabled"),
-                ..
-            }
-        )
-    });
-    let complete = services.iter().all(|s| {
-        matches!(
-            s,
-            Present {
-                state: Ok(_),
-                start: Ok(_)
-            }
-        )
-    });
-    let item = if disabled {
-        issue(
+    match state.condition() {
+        NotInstalled => row(id, label, "Not Installed", Info, ""),
+        Running => row(id, label, value, Pass, ""),
+        Stopped if state.stopped_on_demand_only() => row(id, label, value, Info, ""),
+        Disabled => issue(
             row(
                 id,
                 label,
                 value,
                 Fail,
-                "services.msc > vgc 啟動類型 Automatic / vgk 驅動狀態",
+                "services.msc > vgc 啟動類型 / sc.exe qc vgk",
             ),
             Tag::VanguardServiceBlocked,
             Some("VAN1067"),
-        )
-    } else {
-        row(
+        ),
+        Stopped | Paused | Transitioning | Incomplete | Unknown => row(
             id,
             label,
             value,
-            if complete { Pass } else { Warn },
+            Warn,
             "services.msc > vgc / sc.exe query vgk > 服務狀態及存取權限",
-        )
-    };
-    (item, state)
+        ),
+    }
 }
 
 fn evaluate(e: &Evidence, flags: &PlatformFlags) -> ValorantReadinessReport {
@@ -408,7 +366,7 @@ fn evaluate(e: &Evidence, flags: &PlatformFlags) -> ValorantReadinessReport {
         Ok(b) => enabled(*b),
         Err(why) => why,
     };
-    let (service, vanguard_services) = service_check(e);
+    let service = service_check(&e.runtime.vanguard);
     let (hvci_item, hvci) = hvci::assess(e, flags);
     let checks = vec![
         os_check(e),
@@ -435,7 +393,8 @@ fn evaluate(e: &Evidence, flags: &PlatformFlags) -> ValorantReadinessReport {
         blocker_count,
         warning_count,
         checks,
-        vanguard_services,
+        vanguard_services: e.runtime.vanguard.clone(),
+        runtime: Some(e.runtime.clone()),
         hvci: Some(hvci),
         tags,
     }

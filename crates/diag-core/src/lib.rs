@@ -120,6 +120,7 @@ pub use benchmark::DriveLease;
 pub use capture::{SnapshotModule, TaskProgress, collect_full_snapshot};
 pub use config::{
     AppConfig, EventsConfig, KernelSensorsConfig, SensorSettings, SessionSettings, StorageConfig,
+    config_error_detail,
 };
 pub use controller::{DiagController, DiagEvent, TaskHandle};
 pub use correlate::{VolumeMap, correlate};

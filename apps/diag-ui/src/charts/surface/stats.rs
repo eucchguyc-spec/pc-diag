@@ -122,7 +122,7 @@ pub(super) fn show(
         m.bytes_total.saturating_sub(m.bytes_processed),
         rates.filter(|r| r.1 > 0.).map_or(0., |r| r.0),
     );
-    let speed = if active && !running {
+    let speed = if (active && !running) || m.elapsed_ms == 0 || m.bytes_scanned == 0 {
         None
     } else {
         Some(rates.map_or(m.speed_mbps, |r| r.1 / 1e6))
@@ -130,7 +130,7 @@ pub(super) fn show(
     let temp = value(m.temperature_c.map(|n| format!("{n} °C")));
     let metrics = [
         (
-            l.t("已掃描 / 總容量", "Covered / total"),
+            l.t("已處理 / 總容量", "Covered / total"),
             format!(
                 "{} / {}",
                 capacity(m.bytes_processed),
@@ -146,7 +146,7 @@ pub(super) fn show(
             TEXT,
         ),
         (
-            l.t("進度", "Progress"),
+            l.t("主掃描進度", "Main pass"),
             format!("{:.2}%", progress * 100.),
             81.,
             TEXT,
@@ -217,6 +217,18 @@ pub(super) fn show(
             theme::mono(ui, &format!("LBA  {}   ·   {} B", value(end), sector));
         }
     });
+    if m.mode == ScanMode::AllocatedOnly && m.bytes_processed > m.bytes_scanned {
+        theme::label(
+            ui,
+            &format!(
+                "{} {}  ·  {} {}",
+                l.t("主掃描讀取", "Main pass read"),
+                capacity(m.bytes_scanned),
+                l.t("跳過未分配範圍", "Unallocated skipped"),
+                capacity(m.bytes_processed - m.bytes_scanned)
+            ),
+        );
+    }
 }
 
 #[cfg(test)]

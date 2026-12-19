@@ -43,6 +43,22 @@ pub(crate) fn readiness(
             }
         }
     }
+    // A timestamp or a process appearing in only one sampling instant is
+    // not a hardware change. Compare measured service states only.
+    if let (Some(a), Some(b)) = (&old.runtime, &new.runtime) {
+        for (name, x, y) in [
+            ("PawnIO", &a.pawnio_service, &b.pawnio_service),
+            (
+                "pc_diag_pawnio",
+                &a.managed_pawnio_service,
+                &b.managed_pawnio_service,
+            ),
+        ] {
+            if !x.is_empty() && !y.is_empty() {
+                changes.compare(name, "service_state", x, y);
+            }
+        }
+    }
     // Ignore presentation order, translated labels and handbook edits.
     for after in &new.checks {
         let Some(before) = old

@@ -66,6 +66,44 @@ fn write_budget(c: &BenchConfig, single: bool) -> String {
     }
 }
 
+// This preflight is a snapshot for the controls only. The worker always
+// checks the selected device, mount and current free space again before I/O.
+fn capacity_notice(
+    c: &BenchConfig,
+    d: &DriveStorageReport,
+    mounts: &[DriveVolume],
+    l: Lang,
+) -> Option<String> {
+    let mib = |bytes: u64| bytes >> 20;
+    if c.mode == BenchMode::ReadOnlyRaw {
+        return (d.capacity_bytes != 0 && c.size_bytes() > d.capacity_bytes).then(|| {
+            format!(
+                "{} {} MiB   ·   {} {} MiB",
+                l.t("磁碟容量", "Disk capacity"),
+                mib(d.capacity_bytes),
+                l.t("測試範圍超出容量", "Test range exceeds disk"),
+                c.test_size_mib
+            )
+        });
+    }
+    let volume = mounts
+        .iter()
+        .find(|v| Some(&v.root) == c.volume_root.as_ref())?;
+    let required = c.required_free_bytes();
+    (volume.free_bytes < required).then(|| {
+        format!(
+            "{}   ·   {} {} MiB   ·   {} {} MiB ({} {} MiB)",
+            l.t("空間不足", "Low space"),
+            l.t("可用", "Free"),
+            mib(volume.free_bytes),
+            l.t("需要", "Need"),
+            mib(required),
+            l.t("含預留", "incl. reserve"),
+            mib(BenchConfig::WRITE_RESERVE_BYTES),
+        )
+    })
+}
+
 fn compatible(c: &BenchConfig, other: &BenchConfig) -> bool {
     c.drive_index == other.drive_index
         && c.mode == other.mode
@@ -281,7 +319,8 @@ impl BenchView {
             .map(|(_, v)| v.as_slice());
         self.sync(d, volumes);
         let running = s.job == Some(Job::Benchmark);
-        let ready = volumes.is_some() && !s.busy();
+        let editable = volumes.is_some() && !s.busy();
+        let notice = |c: &BenchConfig| capacity_notice(c, d, volumes.unwrap_or_default(), l);
         let progress = s
             .bench_progress
             .as_deref()
@@ -313,10 +352,13 @@ impl BenchView {
                 theme::ACCENT
             })
             .stroke((1., if running { RED } else { theme::ACCENT_HOVER }));
-            let all = ui.add_enabled(ready || running, button);
+            let all = ui.add_enabled(
+                running || (editable && notice(&self.config).is_none()),
+                button,
+            );
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
-                ui.add_enabled_ui(ready, |ui| self.settings(ui, volumes, l));
+                ui.add_enabled_ui(editable, |ui| self.settings(ui, volumes, l));
                 self.options(ui, s);
             });
             if all.clicked() {
@@ -335,6 +377,19 @@ impl BenchView {
                 ));
             }
         });
+        // Recheck after the selectors, including same-frame keyboard changes.
+        let problem = editable.then(|| notice(&self.config)).flatten();
+        let ready = editable && problem.is_none();
+        if let Some(reason) = problem {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(reason).size(12.).color(AMBER));
+                if self.config.mode == BenchMode::ReadWrite
+                    && ui.button(l.t("更新分區", "Refresh volumes")).clicked()
+                {
+                    action = Some(Action::ListVolumes(d.device_index));
+                }
+            });
+        }
         let last = s
             .bench_display
             .as_ref()
@@ -369,6 +424,9 @@ impl BenchView {
         self.footer(ui, d, available, progress, l);
         if let Some(a) = action {
             if let Action::StartBenchmark(cfg) = &a {
+                if !ready {
+                    return;
+                }
                 self.single_run = cfg.single_profile.is_some();
             }
             self.copied = None;
@@ -392,8 +450,7 @@ impl BenchView {
             .or_else(|| report.and_then(|r| r.peak_temp_c));
         let pauses = live
             .map(|p| p.thermal_paused_count)
-            .or_else(|| report.map(|r| r.thermal_paused_count))
-            .unwrap_or_default();
+            .or_else(|| report.map(|r| r.thermal_paused_count));
         let link = pcie(
             report
                 .and_then(|r| r.pcie_link.as_ref())
@@ -422,7 +479,7 @@ impl BenchView {
             super::value(start),
             super::value(peak),
             l.t("過熱暫停", "Pauses"),
-            pauses,
+            super::value(pauses),
             pattern(&self.config)
         );
         if live.is_none() && report.is_some_and(combined) {

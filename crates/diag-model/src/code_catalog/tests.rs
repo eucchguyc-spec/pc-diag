@@ -114,6 +114,21 @@ fn umdf_timing_reference_distinguishes_retry_from_result() {
 }
 
 #[test]
+fn incompatible_software_is_not_a_memory_integrity_error() {
+    for english in [false, true] {
+        let result = lookup_localized("VAN: INCOMPATIBLE SOFTWARE", english);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].category, CodeCategory::Vanguard);
+        assert_ne!(result, lookup_localized("VAN: RESTRICTION: 5", english));
+        assert_eq!(
+            result,
+            lookup_localized("van incompatible software", english)
+        );
+        assert!(!result[0].spec.contains("PawnIO"));
+    }
+}
+
+#[test]
 fn van_restriction_five_is_distinct_from_bare_numbers_and_van9005() {
     for english in [false, true] {
         let restriction = lookup_localized("VAN: RESTRICTION: 5", english);

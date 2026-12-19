@@ -27,6 +27,65 @@ fn state(lang: Lang) -> State {
 }
 
 #[test]
+fn core_matrix_distinguishes_partial_coverage_and_unavailable_whea_from_zero() {
+    for lang in [Lang::Zh, Lang::En] {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        for (reason, whea, complete) in [
+            ("Cancelled", true, false),
+            ("CompletedWheaUnavailable", false, false),
+            ("Completed", true, true),
+        ] {
+            let mut s = state(lang);
+            s.cpu.show_result = true;
+            let mut report = Report {
+                topology: s.cpu.info.as_ref().unwrap().0.clone(),
+                overall_passed: complete,
+                stop_reason: reason.into(),
+                whea_available: whea,
+                core_results: vec![diag_model::CoreDegradationResult {
+                    verified_blocks: 14,
+                    verdict: Verdict::Pass,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            if !whea {
+                report.core_results.push(diag_model::CoreDegradationResult {
+                    core_index: 1,
+                    verdict: Verdict::Fail,
+                    whea_19_count: 2,
+                    ..Default::default()
+                });
+            }
+            s.cpu.report = Some(Box::new(report));
+            let frame = ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(760., 910.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| show(ui, &mut s));
+                },
+            );
+            let has = |text: &str| {
+                frame
+                    .shapes
+                    .iter()
+                    .any(|item| matches!(&item.shape, Shape::Text(t) if t.galley.text()==text))
+            };
+            assert_eq!(has("1 PASS"), complete);
+            assert_eq!(has(lang.t("1 已取樣", "1 SAMPLED")), !complete);
+            assert_eq!(has("WHEA 0/0"), whea);
+            if !whea {
+                assert!(has("WHEA —/—"));
+                assert!(has("WHEA 2+/—") && has("FAIL"));
+            }
+        }
+    }
+}
+
+#[test]
 fn no_selection_and_unverified_favored_never_start() {
     let mut s = state(Lang::En);
     assert!(s.cpu.ready());

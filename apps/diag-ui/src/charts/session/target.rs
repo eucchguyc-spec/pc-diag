@@ -20,6 +20,33 @@ fn automatic(l: Lang) -> &'static str {
     l.t("自動 · 前景視窗", "Auto · foreground window")
 }
 
+/// Editing the next recording never changes the source of an existing plot.
+pub(super) fn previous_settings(s: &State) -> Option<String> {
+    let recorded = &s.recording.as_ref()?.config;
+    if recorded == &s.session_config {
+        return None;
+    }
+    let identity = match recorded.target_pid {
+        Some(pid) => format!("PID {pid}"),
+        None => recorded
+            .target_exe
+            .clone()
+            .unwrap_or_else(|| automatic(s.lang).into()),
+    };
+    let mut text = format!(
+        "{}  ·  {}  ·  {} s / {} ms",
+        s.lang.t("上次錄製設定", "Previous recording"),
+        identity,
+        recorded.duration_secs,
+        recorded.interval_ms,
+    );
+    if let Some(title) = &recorded.target_window_title {
+        text.push_str("  ·  ");
+        text.push_str(title);
+    }
+    Some(text.replace(char::is_control, " "))
+}
+
 fn matches_query(query: &str, title: &str, exe: &str, pid: u32) -> bool {
     query.is_empty()
         || title.to_lowercase().contains(query)

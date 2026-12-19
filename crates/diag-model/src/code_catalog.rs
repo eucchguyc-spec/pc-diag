@@ -119,6 +119,7 @@ pub fn definitions(english: bool) -> impl Iterator<Item = CodeDefinition> {
         events::LOG,
         devices::VAN,
         devices::VAN_RESTRICTION,
+        devices::VAN_COMPATIBILITY,
         state::FLAGS,
         state::NVML_FLAGS,
         state::NVME,

@@ -27,6 +27,7 @@ diag-cli lookup "Kernel-Boot 27" --p1 1
 diag-cli lookup NVMe --p1 0x0A --format json
 diag-cli lookup NVML --p1 0x44
 diag-cli lookup "VAN: RESTRICTION: 5"
+diag-cli lookup "VAN: INCOMPATIBLE SOFTWARE"
 ```
 
 ## 解碼依據與限制

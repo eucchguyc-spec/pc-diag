@@ -170,38 +170,8 @@ fn settings(base: &Path) -> Result<AppConfig, Error> {
     })
 }
 
-// TOML diagnostic messages can contain entire input lines. Surface only the
-// location or validated settings key, never the user's configuration values.
 fn config_error(err: &io::Error) -> Error {
-    let raw = err.to_string();
-    let detail = match raw.as_str() {
-        "ConfigFileType" => " expected a regular file".to_owned(),
-        "ConfigTooLarge" => " maximum 1 MiB".to_owned(),
-        "duration_secs" => " key=session.default_duration_secs".to_owned(),
-        "interval_ms" => " key=session.interval_ms".to_owned(),
-        "thresholds" => " key=session.thresholds".to_owned(),
-        key if err.kind() == io::ErrorKind::InvalidInput
-            && key.len() <= 96
-            && key
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':')) =>
-        {
-            format!(" key={key}")
-        }
-        _ => raw
-            .lines()
-            .next()
-            .and_then(|line| line.strip_prefix("TOML parse error at line "))
-            .and_then(|location| location.split_once(", column "))
-            .and_then(|(line, column)| {
-                Some((line.parse::<usize>().ok()?, column.parse::<usize>().ok()?))
-            })
-            .map_or_else(
-                || " expected UTF-8 TOML".to_owned(),
-                |(line, column)| format!(" line={line} column={column}"),
-            ),
-    };
-    Error::Config(detail)
+    Error::Config(diag_core::config_error_detail(err))
 }
 
 #[derive(Debug, Error)]
@@ -383,7 +353,7 @@ fn main() -> ExitCode {
     let cleanup = match &cli.command {
         Command::Rules { .. } => false,
         #[cfg(windows)]
-        Command::Pawnio { .. } => false,
+        Command::Pawnio { .. } | Command::Valorant(_) => false,
         _ => true,
     };
     if cleanup

@@ -22,10 +22,10 @@ mod readiness;
 #[cfg(windows)]
 mod system;
 #[cfg(windows)]
-pub use readiness::check_valorant_readiness;
+pub use readiness::{check_valorant_readiness, collect_valorant_runtime};
 
-/// Lightweight CLI entry point. Query Device Guard and the ten readiness
-/// checks without a full SMBIOS, display, PnP or event-log inventory.
+/// CLI entry point. Query Device Guard, ten preflight checks and a passive
+/// runtime snapshot without a full SMBIOS, display or PnP inventory.
 #[cfg(windows)]
 pub fn collect_readiness() -> diag_model::ValorantReadinessReport {
     let mut platform = diag_model::PlatformReport::default();

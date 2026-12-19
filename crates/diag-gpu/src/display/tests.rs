@@ -44,6 +44,33 @@ fn primary_igpu_requires_a_proven_match_and_an_actual_discrete_gpu() {
 }
 
 #[test]
+fn shared_desktop_modes_do_not_create_false_per_monitor_refresh_alerts() {
+    for target in [Some(59.94), None] {
+        let (current, maximum) = output_rates(target, false, Some(144), || {
+            panic!("ambiguous GDI mode list")
+        });
+        assert_eq!(current, target.unwrap_or_default());
+        assert_eq!(maximum, None);
+        let mut panel = DisplayOutputReport {
+            current_refresh_hz: current,
+            max_refresh_hz_at_current_res: maximum,
+            ..Default::default()
+        };
+        classify(&mut panel, &[]);
+        assert!(!panel.tags.contains(&DiagnosticTag::RefreshRateMismatch));
+    }
+    assert_eq!(
+        output_rates(None, true, Some(60), || Some(144.)),
+        (60., Some(144.))
+    );
+    assert_eq!(
+        output_rates(Some(59.94), true, Some(60), || Some(144.)),
+        (59.94, Some(144.))
+    );
+    assert_eq!(output_rates(None, true, Some(1), || None), (0., None));
+}
+
+#[test]
 fn refresh_rate_requires_an_observed_gap_of_at_least_five_hz() {
     for (current, max, expected) in [
         (60.0, Some(180.0), true),

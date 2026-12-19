@@ -13,6 +13,37 @@ pub(super) struct Inventory {
 
 pub(super) type Worker = JoinHandle<Result<Option<Inventory>, String>>;
 
+const SETUP_NO_DRIVER: &str = "PawnIO:SetupClosedWithoutDriver";
+
+// Closing the interactive installer without installing can also yield a
+// successful process exit. Do not opt in or redisplay setup on that basis.
+fn verify_setup_exit(status: PawnioStatus) -> io::Result<()> {
+    if matches!(
+        status,
+        PawnioStatus::BundledInstallerReady | PawnioStatus::MissingPawnIoDriver
+    ) {
+        return Err(io::Error::new(io::ErrorKind::NotFound, SETUP_NO_DRIVER));
+    }
+    // Let the normal retry surface any trust, permission or module issues.
+    Ok(())
+}
+
+fn cancelled(l: Lang, action: Consent, error: &io::Error) -> Option<&'static str> {
+    if error.kind() != io::ErrorKind::Interrupted
+        && !matches!(error.raw_os_error(), Some(1223 | 1602))
+    {
+        return None;
+    }
+    Some(match action {
+        Consent::Install if error.to_string() == "PawnIO:ConsentCancelled" => l.t(
+            "已取消 PawnIO 安裝授權",
+            "PawnIO installation consent cancelled",
+        ),
+        Consent::Install => l.t("已取消 PawnIO 安裝", "PawnIO installation cancelled"),
+        Consent::Elevate => l.t("已取消以管理員身分重開", "Administrator restart cancelled"),
+    })
+}
+
 // A later click replaces any queued (not yet started) preference change.
 // Only one writer may run at once. A slow earlier save can never win.
 #[derive(Default)]
@@ -60,6 +91,19 @@ fn import_failure(l: Lang, error: diag_core::ModuleImportError) -> String {
 }
 
 impl Desktop {
+    fn clear_consent_feedback(&mut self) {
+        // Another job may have taken over the status area since the last
+        // attempt. Clear only a notice that still belongs to this dialog.
+        if let Some(previous) = self.state.sensors.consent_feedback.take() {
+            if self.state.status == previous {
+                self.state.status.clear();
+            }
+            if self.state.error.as_ref() == Some(&previous) {
+                self.state.error = None;
+            }
+        }
+    }
+
     fn remember_pawnio(&mut self, enabled: bool) {
         self.state.sensors.auto_enable = enabled;
         if self.allow_save {
@@ -100,6 +144,7 @@ impl Desktop {
             p.clear(&mut self.state.snapshot);
             self.state.monitor.invalidate(PawnioStatus::Disabled);
         }
+        self.clear_consent_feedback();
         if manual {
             self.remember_pawnio(enabled);
         }
@@ -129,12 +174,16 @@ impl Desktop {
             thread::Builder::new()
                 .name("pawnio-consent".into())
                 .spawn(move || match action {
-                    Consent::Install => diag_core::run_pawnio_installer(&base),
+                    Consent::Install => {
+                        diag_core::run_pawnio_installer(&base)?;
+                        verify_setup_exit(diag_core::inspect_pawnio(&base))
+                    }
                     Consent::Elevate => {
                         diag_core::security::relaunch_elevated(&["--enable-pawnio-once".into()])
                     }
                 })?;
         self.pawnio_consent = Some(job);
+        self.clear_consent_feedback();
         self.state.sensors.consent = Some(action);
         Ok(())
     }
@@ -146,19 +195,44 @@ impl Desktop {
         if self.closing || self.restart_pending || self.state.updates.installing() {
             return;
         }
+        self.clear_consent_feedback();
         match result {
             Err(e) => {
                 let l = self.state.lang;
+                let closed = action == Consent::Install && e.to_string() == SETUP_NO_DRIVER;
+                let notice = if closed {
+                    Some(l.t(
+                        "安裝視窗已關閉，未偵測到 PawnIO。可按感測器開關重新檢查。",
+                        "Setup closed. PawnIO was not detected. Use the sensor switch to check again."
+                    ))
+                } else {
+                    cancelled(l, action, &e)
+                };
+                if let Some(message) = notice {
+                    self.state.sensors.dismiss_setup();
+                    self.state.sensors.consent_feedback = Some(message.into());
+                    self.state.status = message.to_owned();
+                    return;
+                }
                 let what = match action {
-                    Consent::Install => {
-                        l.t("PawnIO 安裝未完成", "PawnIO installation did not complete")
+                    Consent::Install if e.kind() == io::ErrorKind::InvalidData => {
+                        self.state.sensors.discovered = Some(PawnioStatus::SignatureOrTrustError {
+                            reason: e.to_string(),
+                        });
+                        l.t(
+                            "PawnIO 安裝檔驗證失敗",
+                            "PawnIO installer verification failed",
+                        )
                     }
+                    Consent::Install => l.t("PawnIO 安裝失敗", "PawnIO installation failed"),
                     Consent::Elevate => l.t(
                         "未以系統管理員身分重開",
                         "Administrator restart did not complete",
                     ),
                 };
-                self.state.error = Some(format!("{what} · {e}"));
+                let message = format!("{what} · {e}");
+                self.state.sensors.consent_feedback = Some(message.clone());
+                self.state.error = Some(message);
             }
             Ok(()) if action == Consent::Install => {
                 // Re-enter the normal verified discovery path even when Setup
@@ -265,7 +339,7 @@ impl Desktop {
         // A manual switch attempt can always bring the instructions back.
         let allow_prompt = files.status != PawnioStatus::BundledInstallerReady
             || p.show_setup
-            || (p.auto_enable && p.auto_prompt);
+            || (p.auto_enable && p.auto_prompt && !p.installer_dismissed);
         p.show_setup = allow_prompt
             && crate::sensors::Panel::needs_setup(&files.status)
             && (matches!(s.page, Page::Sensors | Page::Platform)
@@ -425,9 +499,17 @@ mod tests {
         app.state.job = None;
         app.state.sensors.consent = Some(Consent::Install);
         app.finish_pawnio_consent(Err(io::ErrorKind::Interrupted.into()));
-        assert!(app.state.error.is_some() && app.state.actions.is_empty());
+        assert!(app.state.error.is_none() && app.state.actions.is_empty());
+        assert!(!app.state.sensors.show_setup && app.pawnio_setting.queued.is_none());
+        assert_eq!(
+            app.state.status,
+            app.state
+                .lang
+                .t("已取消 PawnIO 安裝", "PawnIO installation cancelled")
+        );
         app.state.sensors.consent = Some(Consent::Install);
         app.finish_pawnio_consent(Ok(()));
+        assert!(app.state.status.is_empty());
         assert_eq!(
             app.state.sensors.status,
             PawnioStatus::BundledInstallerReady
@@ -438,6 +520,62 @@ mod tests {
         app.state.sensors.consent = Some(Consent::Install);
         app.finish_pawnio_consent(Ok(()));
         assert!(app.state.actions.is_empty());
+    }
+
+    #[test]
+    fn closed_or_cancelled_setup_stays_quiet_until_an_explicit_retry() {
+        for outcome in [
+            verify_setup_exit(PawnioStatus::BundledInstallerReady),
+            verify_setup_exit(PawnioStatus::MissingPawnIoDriver),
+            Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "PawnIO:ConsentCancelled",
+            )),
+            Err(io::Error::from_raw_os_error(1602)),
+        ] {
+            let mut app = app();
+            app.state.sensors.consent = Some(Consent::Install);
+            app.state.sensors.discovered = Some(PawnioStatus::BundledInstallerReady);
+            app.state.sensors.show_setup = true;
+            app.finish_pawnio_consent(outcome);
+            assert!(app.state.error.is_none() && !app.state.status.is_empty());
+            assert!(app.state.actions.is_empty() && app.pawnio_setting.queued.is_none());
+            app.accept_pawnio_files(Inventory {
+                status: PawnioStatus::BundledInstallerReady,
+                advisory: Default::default(),
+                imported: None,
+            });
+            assert!(app.state.sensors.can_toggle() && !app.state.sensors.show_setup);
+            app.state.sensors.pending = Some(true);
+            app.event(DiagEvent::KernelSensorStatusChanged(
+                PawnioStatus::BundledInstallerReady,
+            ));
+            assert!(app.state.sensors.show_setup && app.pawnio_consent.is_none());
+        }
+        assert!(verify_setup_exit(ready().status).is_ok());
+        assert!(verify_setup_exit(missing()).is_ok());
+    }
+
+    #[test]
+    fn setup_trust_failure_is_an_error_and_never_queues_activation() {
+        let mut app = app();
+        app.state.sensors.consent = Some(Consent::Install);
+        app.finish_pawnio_consent(Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "InstallerSHA256Mismatch",
+        )));
+        assert!(
+            app.state
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("InstallerSHA256Mismatch")
+        );
+        assert!(matches!(
+            app.state.sensors.display_status(),
+            PawnioStatus::SignatureOrTrustError { .. }
+        ));
+        assert!(app.pawnio_setting.queued.is_none() && app.state.actions.is_empty());
     }
 
     #[test]

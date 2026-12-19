@@ -21,7 +21,7 @@ impl Fake {
     fn open(&self, managed: bool) -> Result<Activation<Self, Self>, PawnioStatus> {
         Activation::open(
             &mut PawnioAdvisory::default(),
-            || Ok(vec![]),
+            PawnioAdvisory::default,
             || {
                 self.call("verify").map_err(failed)?;
                 let driver = if managed {
@@ -60,7 +60,7 @@ impl Connection for Fake {
 #[test]
 fn warn_only_reports_games_and_never_owns_or_stops_their_services() {
     for name in MONITORED_SERVICES {
-        assert_eq!(detect(|s| Ok(s == name)).unwrap(), [name]);
+        assert_eq!(detect(|s| Ok(s == name)).detected_anti_cheats, [name]);
     }
     let mut warnings = PawnioAdvisory::default();
     let fake = Fake::default();
@@ -81,6 +81,12 @@ fn warn_only_reports_games_and_never_owns_or_stops_their_services() {
         warnings.detected_anti_cheats,
         ["vgk", "EasyAntiCheat", "BEService", "FACEIT"]
     );
+    assert!(
+        warnings
+            .detection_error
+            .as_deref()
+            .is_some_and(|why| why.contains("vgc") && why.contains("denied"))
+    );
     drop(attached);
     assert_eq!(&*fake.log.borrow(), &["connect", "disconnect"]);
 }
@@ -89,7 +95,7 @@ fn warn_only_reports_games_and_never_owns_or_stops_their_services() {
 fn absent_driver_files_do_not_create_a_service() {
     let status = Activation::<Fake, Fake>::open(
         &mut PawnioAdvisory::default(),
-        || Ok(vec![]),
+        PawnioAdvisory::default,
         || Err(PawnioStatus::DriverFilesMissing),
     )
     .err();
@@ -197,7 +203,10 @@ fn warn_only_incomplete_detection_still_uses_normal_managed_lifecycle() {
     let mut warnings = PawnioAdvisory::default();
     let mut session = Activation::open(
         &mut warnings,
-        || Err("service query denied".into()),
+        || PawnioAdvisory {
+            detection_error: Some("service query denied".into()),
+            ..Default::default()
+        },
         || Ok((Some(fake.clone()), fake.clone())),
     )
     .unwrap();

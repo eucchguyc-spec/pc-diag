@@ -117,6 +117,16 @@ impl Default for BenchConfig {
 }
 
 impl BenchConfig {
+    /// Space left free in addition to the single prefilled benchmark file.
+    pub const WRITE_RESERVE_BYTES: u64 = 512 << 20;
+
+    pub fn required_free_bytes(&self) -> u64 {
+        match self.mode {
+            BenchMode::ReadOnlyRaw => 0,
+            BenchMode::ReadWrite => self.size_bytes() + Self::WRITE_RESERVE_BYTES,
+        }
+    }
+
     pub fn profiles(&self) -> Vec<BenchProfileKind> {
         match self.single_profile {
             Some(kind) => vec![kind],

@@ -62,13 +62,21 @@ impl Panel {
         if !detected.is_empty() {
             let names = detected.join(" / ");
             lines.push(match l {
-                Lang::Zh => format!("偵測到防外掛 ({names}) · 啟用核心感測器可能影響遊戲啟動或遭攔截"),
-                Lang::En => format!("Anti-cheat detected ({names}) · Kernel sensors may affect game launch or be blocked"),
+                Lang::Zh => format!("防外掛服務運行中 ({names}) · 核心感測器可能影響遊戲啟動，尚未確認衝突"),
+                Lang::En => format!("Anti-cheat services running ({names}) · Kernel sensors may affect game launch. Conflict unconfirmed."),
             });
-        } else if self.advisory.detection_error.is_some() {
+        }
+        if self.advisory.detection_error.is_some() {
             lines.push(
-                l.t("無法確認防外掛服務狀態", "Anti-cheat status unavailable")
-                    .into(),
+                if detected.is_empty() {
+                    l.t("無法完整確認防外掛服務狀態", "Anti-cheat checks incomplete")
+                } else {
+                    l.t(
+                        "部分服務狀態未能確認",
+                        "Some services could not be verified",
+                    )
+                }
+                .into(),
             );
         }
         // Do not diagnose a missing file, a certificate rejection, or a
@@ -83,13 +91,23 @@ impl Panel {
             .iter()
             .any(|prefix| reason.starts_with(prefix))
         {
-            lines.push(
+            let hint = if reason.ends_with(":0x80070002") || reason.ends_with(":0x80070003") {
                 l.t(
-                    "開啟驅動失敗，可能遭防外掛或系統安全策略攔截",
-                    "Driver open failed. Anti-cheat or system policy may have blocked it.",
+                    "找不到 PawnIO 裝置或路徑，請核對安裝及驅動狀態",
+                    "PawnIO device or path missing. Check installation and driver status.",
                 )
-                .into(),
-            );
+            } else if detected.is_empty() {
+                l.t(
+                    "開啟驅動失敗，請核對驅動狀態及系統安全策略",
+                    "Driver open failed. Check driver status and system security policy.",
+                )
+            } else {
+                l.t(
+                    "開啟驅動失敗，請核對系統安全策略及防外掛提示",
+                    "Driver open failed. Check system policy and anti-cheat notices.",
+                )
+            };
+            lines.push(hint.into());
         }
         if self.session_only {
             lines.push(
@@ -135,13 +153,18 @@ pub(crate) fn guidance(ctx: &Context, s: &mut State) {
                             egui::Label::new(RichText::new(&text).size(12.).color(AMBER))
                                 .truncate(),
                         )
-                        .on_hover_text(text);
+                        .on_hover_text(
+                            match &s.sensors.advisory.detection_error {
+                                Some(reason) => format!("{text}\n{reason}"),
+                                None => text,
+                            },
+                        );
                     }
                 });
             });
     }
     let p = &s.sensors;
-    if p.consent.is_some() {
+    if let Some(action) = p.consent {
         egui::TopBottomPanel::top("pawnio.consent")
             .show_separator_line(false)
             .exact_height(36.)
@@ -153,7 +176,7 @@ pub(crate) fn guidance(ctx: &Context, s: &mut State) {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.add(egui::Spinner::new().size(14.));
-                    ui.label(p.label(l).0);
+                    ui.label(action.instruction(l));
                 });
             });
         return;
@@ -195,13 +218,16 @@ pub(crate) fn guidance(ctx: &Context, s: &mut State) {
                         .on_hover_text(l.t("關閉", "Dismiss"))
                         .clicked()
                     {
-                        s.sensors.show_setup = false;
+                        s.sensors.dismiss_setup();
                     }
                     if ui.button(l.t("重新偵測", "Detect again")).clicked() {
                         s.send(Action::InspectPawnio);
                     }
                     if s.sensors.auto_enable
-                        && ui.button(l.t("關閉自動啟用","Disable auto-start")).clicked() {
+                        && ui
+                            .button(l.t("關閉自動啟用", "Disable auto-start"))
+                            .clicked()
+                    {
                         s.send(Action::Pawnio(false));
                     }
                     if s.sensors.can_import() {
@@ -235,17 +261,41 @@ pub(crate) fn guidance(ctx: &Context, s: &mut State) {
                             );
                         }
                     } else if s.sensors.display_status() == &BundledInstallerReady {
-                        if ui.add_enabled(s.sensors.consent_available, egui::Button::new(
-                            l.t("一鍵安裝並啟用核心感測器","Install and enable kernel sensors")))
-                            .on_hover_text(l.t("驗證後開啟官方 PawnIO 安裝程式。完成安裝後會自動連接。",
-                                "Verify and open the official PawnIO installer. Connect when installation finishes."))
-                            .on_disabled_hover_text(l.t("請等候目前工作完成","Wait for the current task to finish"))
-                            .clicked() { s.send(Action::InstallPawnio); }
+                        if ui
+                            .add_enabled(
+                                s.sensors.consent_available,
+                                egui::Button::new(l.t(
+                                    "一鍵安裝並啟用核心感測器",
+                                    "Install and enable kernel sensors",
+                                )),
+                            )
+                            .on_hover_text(Consent::Install.instruction(l))
+                            .on_disabled_hover_text(
+                                l.t("請等候目前工作完成", "Wait for the current task to finish"),
+                            )
+                            .clicked()
+                        {
+                            s.send(Action::InstallPawnio);
+                        }
                     } else if s.sensors.display_status() == &RequiresElevation {
-                        if !s.admin && ui.add_enabled(s.sensors.consent_available,egui::Button::new(
-                            l.t("以系統管理員身分重開","Restart as administrator")))
-                            .on_disabled_hover_text(l.t("請等候目前工作完成","Wait for the current task to finish"))
-                            .clicked() { s.send(Action::ElevatePawnio); }
+                        if !s.admin
+                            && ui
+                                .add_enabled(
+                                    s.sensors.consent_available,
+                                    egui::Button::new(
+                                        l.t("以系統管理員身分重開", "Restart as administrator"),
+                                    ),
+                                )
+                                .on_disabled_hover_text(
+                                    l.t(
+                                        "請等候目前工作完成",
+                                        "Wait for the current task to finish",
+                                    ),
+                                )
+                                .clicked()
+                        {
+                            s.send(Action::ElevatePawnio);
+                        }
                     } else {
                         link(
                             ui,
@@ -363,6 +413,57 @@ mod tests {
     }
 
     #[test]
+    fn setup_wait_explains_closing_the_window_and_keeps_the_switch_locked() {
+        for lang in [Lang::Zh, Lang::En] {
+            let ctx = Context::default();
+            theme::install(&ctx);
+            let mut s = State {
+                lang,
+                ..Default::default()
+            };
+            s.sensors.consent = Some(Consent::Install);
+            let out = ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960., 560.))),
+                    ..Default::default()
+                },
+                |ctx| crate::shell::show(ctx, &mut s),
+            );
+            let instruction = Consent::Install.instruction(lang);
+            assert!(instruction.contains(lang.t("成功後關閉安裝視窗", "then close its window")));
+            assert!(out.shapes.iter().any(|item| {
+                matches!(&item.shape,Shape::Text(t) if t.galley.text()==instruction &&
+                    !t.galley.elided && item.clip_rect.contains(t.pos + t.galley.size()*0.5))
+            }));
+            assert!(!s.sensors.can_toggle() && s.actions.is_empty());
+        }
+    }
+
+    #[test]
+    fn compact_label_retains_version_and_tooltip_keeps_full_trust_status() {
+        for l in [Lang::Zh, Lang::En] {
+            let mut panel = Panel::default();
+            panel.transition(
+                ActiveAttachedSystem {
+                    dll_path: r"C:\Program Files\PawnIO\PawnIOLib.dll".into(),
+                    detected_version: "2.2.0".into(),
+                },
+                &mut None,
+            );
+            assert!(panel.compact_label(l).0.contains("2.2.0"));
+            assert!(panel.compact_label(l).0.contains(l.t("已驗證", "Verified")));
+            assert!(panel.label(l).0.contains("OfficialVerified"));
+            panel.advisory.custom_modules.push(PawnioModuleInfo {
+                name: "IntelMSR.bin".into(),
+                sha256: "b".repeat(64),
+                trust: diag_model::ModuleTrust::CustomModule,
+            });
+            assert!(panel.compact_label(l).0.contains(l.t("自訂模組", "Custom")));
+            assert!(panel.label(l).0.contains("CustomModule"));
+        }
+    }
+
+    #[test]
     fn narrow_screens_offer_import_install_restart_and_read_only_hashes() {
         for lang in [Lang::Zh, Lang::En] {
             let ctx = Context::default();
@@ -429,9 +530,13 @@ mod tests {
         assert!(
             p.can_toggle()
                 && warning.contains("vgk / BEService")
+                && warning.contains("尚未確認衝突")
                 && !warning.contains("系統安全策略")
         );
         assert!(p.label(Lang::Zh).0.contains("OfficialVerified"));
+        p.advisory.detection_error = Some("vgc: denied".into());
+        assert!(p.warning(Lang::Zh).unwrap().contains("部分服務"));
+        p.advisory.detection_error = None;
         p.advisory.custom_modules = vec![PawnioModuleInfo {
             name: "IntelMSR.bin".into(),
             sha256: "a".repeat(64),
@@ -451,6 +556,19 @@ mod tests {
             },
             &mut None,
         );
+        let warning = p.warning(Lang::Zh).unwrap();
+        assert!(warning.contains("找不到") && !warning.contains("系統安全策略") && p.can_toggle());
+        p.advisory.detected_anti_cheats.clear();
+        p.transition(
+            LoadFailed {
+                reason: "PawnIO:DriverNotRunning".into(),
+            },
+            &mut None,
+        );
+        let no_services = p.warning(Lang::En).unwrap();
+        assert!(!no_services.contains("Anti-cheat"));
+        assert!(p.can_toggle());
+        p.advisory.detected_anti_cheats.push("vgk".into());
         assert!(p.warning(Lang::Zh).unwrap().contains("系統安全策略") && p.can_toggle());
     }
 }

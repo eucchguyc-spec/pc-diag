@@ -145,15 +145,25 @@ fn cache(l: Lang, mode: Cache) -> &'static str {
     }
 }
 
+// A running pass can round to 100.0% long before its final readback or
+// checkpoint. Reserve that value for actual completion.
+fn live_percent(fraction: f32) -> String {
+    if fraction.is_finite() {
+        format!("{:.1}%", (fraction * 100.).clamp(0., 99.9))
+    } else {
+        "—".into()
+    }
+}
+
 pub(crate) fn summary(l: Lang, p: &Progress) -> String {
     format!(
-        "{}  ·  {} {}/{}  ·  {}  ·  {:.1}%",
+        "{}  ·  {} {}/{}  ·  {}  ·  {}",
         elapsed(p.elapsed_secs),
         l.t("輪次", "Pass"),
         p.pass,
         p.report.config.passes,
         p.pattern_id.as_str(),
-        (p.fraction * 100.).clamp(0., 100.)
+        live_percent(p.fraction)
     )
 }
 

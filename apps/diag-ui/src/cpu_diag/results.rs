@@ -61,7 +61,7 @@ fn banner(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang) {
                 ui.label(mono(detail, MUTED));
             } else {
                 let (text, tint) = status(r, l);
-                theme::badge(ui, text, tint);
+                theme::badge(ui, text, tint).on_hover_text(&r.stop_reason);
                 ui.label(mono(
                     format!(
                         "{}/{}  ·  {}",
@@ -71,24 +71,26 @@ fn banner(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang) {
                     ),
                     TEXT,
                 ));
-                ui.label(mono(&r.stop_reason, MUTED));
+                if !r.stop_reason.is_empty() && !matches!(r.stop_reason.as_str(),"PassCompletedWithErrors"|"Completed"|"Cancelled"){
+                    ui.label(mono(&r.stop_reason, MUTED));
+                }
             }
             ui.add_space(8.);
             let label = if live {
                 l.t("封裝", "Package")
             } else {
-                l.t("峰值", "Peak")
+                l.t("封裝峰值", "Peak package")
             };
             let reading = progress.map_or(r.peak_pkg_temp_c, |p| p.package_temp_c);
             ui.label(mono(
                 format!("{label}  {}", temp(reading)),
                 if reading.is_none() { AMBER } else { TEXT },
             ));
-            if !r.whea_available {
-                theme::badge(ui, l.t("WHEA 未取得", "WHEA unavailable"), AMBER);
-            } else {
-                ui.label(mono("WHEA 19/18", MUTED));
-            }
+            let (whea,tint)=whea_summary(r);
+            ui.label(mono(whea,tint)).on_hover_text(l.t(
+                "已記錄的 WHEA 事件，包含未能配對至物理核心的記錄。— 表示未知，+ 表示最少數目。",
+                "Recorded WHEA events, including those with no core mapping. A dash means unknown, + denotes a minimum."
+            ));
             if let Some(warning) = r.warnings.first() {
                 theme::badge(
                     ui,
@@ -117,15 +119,89 @@ fn banner(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang) {
     });
 }
 
-fn panel(ui: &mut Ui, c: &CoreDegradationResult, map: &Map, active: bool, l: Lang, width: f32) {
+fn sampled(c: &CoreDegradationResult) -> bool {
+    c.verified_blocks > 0 && matches!(c.verdict, Verdict::Pass | Verdict::Untested)
+}
+
+fn verified_label(l: Lang, report: &Report) -> &'static str {
+    if report.overall_passed && report.whea_available {
+        "PASS"
+    } else {
+        l.t("已取樣", "SAMPLED")
+    }
+}
+
+fn whea_count(count: u64, available: bool) -> String {
+    if available {
+        count.to_string()
+    } else if count == 0 {
+        "—".into()
+    } else {
+        // The provider failed after delivering at least this many records.
+        format!("{count}+")
+    }
+}
+
+fn whea_summary(report: &Report) -> (String, Color32) {
+    let mut corrected = 0;
+    let mut fatal = 0;
+    for event in &report.anomalies {
+        match event.kind.as_str() {
+            "WheaCorrected19" => corrected += 1,
+            "WheaFatal18" => fatal += 1,
+            _ => {}
+        }
+    }
+    let complete = report.whea_available && report.stop_reason != "EvidenceLimit";
+    let tint = if corrected > 0 || fatal > 0 {
+        RED
+    } else if !complete {
+        AMBER
+    } else {
+        MUTED
+    };
+    (
+        format!(
+            "WHEA 19/18  {} / {}",
+            whea_count(corrected, complete),
+            whea_count(fatal, complete)
+        ),
+        tint,
+    )
+}
+
+#[test]
+fn whea_summary_includes_unmapped_records_and_keeps_incomplete_counts() {
+    let mut r = Report::default();
+    assert!(whea_summary(&r).0.ends_with("— / —"));
+    r.anomalies.push(DegradationAnomaly {
+        kind: "WheaCorrected19".into(),
+        ..Default::default()
+    });
+    assert!(whea_summary(&r).0.ends_with("1+ / —"));
+    r.whea_available = true;
+    assert!(whea_summary(&r).0.ends_with("1 / 0"));
+    r.stop_reason = "EvidenceLimit".into();
+    assert!(whea_summary(&r).0.ends_with("1+ / —"));
+}
+
+fn panel(
+    ui: &mut Ui,
+    c: &CoreDegradationResult,
+    report: &Report,
+    active: bool,
+    l: Lang,
+    width: f32,
+) {
+    let map = &report.topology;
     let (r, response) = ui.allocate_exact_size(vec2(width, 84.), Sense::hover());
     let painter = ui.painter_at(r);
     let (state, tint) = match c.verdict {
         Verdict::Fail => ("FAIL", RED),
         _ if active => (l.t("運算中", "RUN"), TEXT),
-        Verdict::Pass => ("PASS", MUTED),
+        _ if sampled(c) => (verified_label(l, report), MUTED),
         Verdict::Skipped => (l.t("略過", "SKIP"), TEXT_MUTED),
-        Verdict::Untested => (l.t("未測", "IDLE"), TEXT_MUTED),
+        Verdict::Pass | Verdict::Untested => (l.t("未測", "IDLE"), TEXT_MUTED),
     };
     let failed = c.verdict == Verdict::Fail;
     let emphasis = active || failed;
@@ -203,7 +279,11 @@ fn panel(ui: &mut Ui, c: &CoreDegradationResult, map: &Map, active: bool, l: Lan
         72.,
         true,
         theme::DATA_SIZE,
-        &format!("WHEA {}/{}", c.whea_19_count, c.whea_18_count),
+        &format!(
+            "WHEA {}/{}",
+            whea_count(c.whea_19_count, report.whea_available),
+            whea_count(c.whea_18_count, report.whea_available)
+        ),
         if c.whea_19_count > 0 || c.whea_18_count > 0 {
             RED
         } else {
@@ -234,10 +314,17 @@ fn panel(ui: &mut Ui, c: &CoreDegradationResult, map: &Map, active: bool, l: Lan
         } else {
             l.t("未觀察到", "Not observed")
         },
-        l.t(
-            "CRC 校驗錯位 · WHEA 19/18 · EXC 工作者例外",
-            "CRC mismatch · WHEA 19/18 · EXC worker exception"
-        )
+        if report.whea_available {
+            l.t(
+                "CRC 校驗錯位 · WHEA 19/18 · EXC 工作者例外",
+                "CRC mismatch · WHEA 19/18 · EXC worker exception",
+            )
+        } else {
+            l.t(
+                "WHEA 19/18 記錄不完整。— 表示未知，+ 表示已確認的最低數目。",
+                "WHEA 19/18 coverage incomplete. A dash means unknown and + marks a minimum count.",
+            )
+        }
     ));
 }
 
@@ -302,17 +389,17 @@ pub(super) fn show(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang
     ui.spacing_mut().item_spacing.y = 5.;
     ui.horizontal_wrapped(|ui| {
         title(ui, l.t("核心體質矩陣", "Core results"));
-        let passed = r
-            .core_results
-            .iter()
-            .filter(|c| c.verdict == Verdict::Pass)
-            .count();
+        let checked = r.core_results.iter().filter(|c| sampled(c)).count();
         let failed = r
             .core_results
             .iter()
             .filter(|c| c.verdict == Verdict::Fail)
             .count();
-        ui.label(mono(format!("{passed} PASS"), MUTED));
+        ui.label(mono(format!("{checked} {}", verified_label(l, r)), MUTED))
+            .on_hover_text(l.t(
+                "已取樣表示該核心有已驗證區塊。完整結論以本次測試結果為準。",
+                "Sampled cores have verified blocks. See the run result for the final verdict.",
+            ));
         ui.label(mono(
             format!("{failed} FAIL"),
             if failed == 0 { TEXT_MUTED } else { RED },
@@ -335,7 +422,7 @@ pub(super) fn show(ui: &mut Ui, r: &Report, progress: Option<&Progress>, l: Lang
                 panel(
                     ui,
                     c,
-                    &r.topology,
+                    r,
                     progress.is_some_and(|p| p.active_cores.contains(&c.core_index)),
                     l,
                     cell,

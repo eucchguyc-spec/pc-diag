@@ -22,29 +22,19 @@ const MONITORED_SERVICES: [&str; 8] = [
     "ACE-BASE",
 ];
 
-fn detect(mut query: impl FnMut(&str) -> Result<bool, String>) -> Result<Vec<String>, String> {
-    let mut found = Vec::new();
-    let mut failure = None;
+fn detect(mut query: impl FnMut(&str) -> Result<bool, String>) -> PawnioAdvisory {
+    let mut report = PawnioAdvisory::default();
+    let mut gaps = Vec::new();
     for name in MONITORED_SERVICES {
         match query(name) {
-            Ok(true) => found.push(name.to_owned()),
+            Ok(true) => report.detected_anti_cheats.push(name.to_owned()),
             Ok(false) => {}
-            Err(reason) => {
-                failure.get_or_insert(reason);
-            }
+            Err(reason) => gaps.push(format!("{name} ({reason})")),
         }
     }
-    // A confirmed match should still be reported if another query was denied.
-    if found.is_empty()
-        && let Some(reason) = failure
-    {
-        return Err(reason);
-    }
-    Ok(found)
-}
-
-pub fn detect_active_anticheat() -> Result<Vec<String>, String> {
-    scm::detect_active_anticheat()
+    // A running service and a different, inaccessible service can coexist.
+    report.detection_error = (!gaps.is_empty()).then(|| gaps.join(" / "));
+    report
 }
 
 fn failed(reason: String) -> PawnioStatus {
@@ -54,23 +44,13 @@ fn failed(reason: String) -> PawnioStatus {
     PawnioStatus::LoadFailed { reason }
 }
 
-fn advisory(result: Result<Vec<String>, String>) -> PawnioAdvisory {
-    match result {
-        Ok(detected_anti_cheats) => PawnioAdvisory {
-            detected_anti_cheats,
-            ..Default::default()
-        },
-        Err(reason) => PawnioAdvisory {
-            detection_error: Some(reason),
-            ..Default::default()
-        },
-    }
-}
-
 /// Read service status only. Neither matches nor incomplete coverage are a
 /// substitute for the operating system's actual device access decision.
 pub fn pawnio_advisory() -> PawnioAdvisory {
-    advisory(detect_active_anticheat())
+    scm::detect_active_anticheat().unwrap_or_else(|reason| PawnioAdvisory {
+        detection_error: Some(reason),
+        ..Default::default()
+    })
 }
 
 trait Control {
@@ -94,10 +74,10 @@ struct Activation<S: Control, C: Connection> {
 impl<S: Control, C: Connection> Activation<S, C> {
     fn open(
         warnings: &mut PawnioAdvisory,
-        check: impl FnOnce() -> Result<Vec<String>, String>,
+        check: impl FnOnce() -> PawnioAdvisory,
         prepare: impl FnOnce() -> Result<(Option<S>, C), PawnioStatus>,
     ) -> Result<Self, PawnioStatus> {
-        *warnings = advisory(check());
+        *warnings = check();
         let (owner, connection) = prepare()?;
         // Establish Drop before the first fallible operation on a new service.
         let mut this = Self {
@@ -224,7 +204,7 @@ impl PawnioSession {
     ) -> Result<Self, PawnioStatus> {
         let mut system = None;
         let mut custom = Vec::new();
-        let active = Activation::open(warnings, detect_active_anticheat, || {
+        let active = Activation::open(warnings, pawnio_advisory, || {
             let attached = scm::attached_driver().map_err(failed)?;
             let assets = Assets::discover(exe_dir, attached.as_deref())?;
             custom = assets.custom_modules();

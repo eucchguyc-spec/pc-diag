@@ -93,7 +93,12 @@ fn warnings(ui: &mut Ui, l: Lang, r: &Report) {
             ui.label(mono(w, MUTED));
         });
     }
-    if let Some(w) = r.warnings.first() {
+    if let Some(w) = r
+        .warnings
+        .iter()
+        .find(|w| w.as_str() == "RAM:TemperatureInterrupted")
+        .or_else(|| r.warnings.first())
+    {
         let explanation = match w.as_str() {
             "RAM:NotAllPagesLocked" => l.t(
                 "僅部分記憶體或沒有頁面鎖定，可能受分頁影響。",
@@ -113,6 +118,10 @@ fn warnings(ui: &mut Ui, l: Lang, r: &Report) {
             "RAM:TemperatureUnavailable" => {
                 l.t("沒有可用溫度讀數。", "No temperature readings available.")
             }
+            "RAM:TemperatureInterrupted" => l.t(
+                "溫度監測曾中斷，已保留先前的溫度警告。",
+                "Temperature monitoring was interrupted. Earlier warnings are retained.",
+            ),
             "RAM:WHEA19Unavailable" => l.t("未能核對 WHEA 19 增量。", "WHEA 19 delta unavailable."),
             "RAM:SMBIOSUnavailable" => {
                 l.t("未能讀取 SMBIOS Type 17。", "SMBIOS Type 17 unavailable.")
@@ -161,10 +170,7 @@ fn banner(ui: &mut Ui, l: Lang, r: &Report, p: Option<&Progress>) {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(mono(elapsed(secs), TEXT));
                 if let Some(p) = p {
-                    ui.label(mono(
-                        format!("{:.1} %", (100. * p.fraction).clamp(0., 100.)),
-                        TEXT,
-                    ));
+                    ui.label(mono(live_percent(p.fraction), TEXT));
                 }
             });
         });
@@ -615,7 +621,30 @@ fn warning_row(ui: &mut Ui, render: impl FnOnce(&mut Ui)) {
 
 pub(super) fn report(ui: &mut Ui, l: Lang, r: &Report, p: Option<&Progress>, detail: &mut Detail) {
     banner(ui, l, r, p);
-    distribution(ui, l, r);
+    // Workers count errors immediately but merge the samples, bit mask and
+    // per-lane counters only when all threads finish the current pattern.
+    let pending = if p.is_some() {
+        let merged = r
+            .per_pattern_stats
+            .iter()
+            .fold(0u64, |n, s| n.saturating_add(s.errors));
+        r.total_errors.saturating_sub(merged)
+    } else {
+        0
+    };
+    if pending > 0 {
+        theme::notice(
+            ui,
+            AMBER,
+            format!("{pending} · {}", l.t(
+            "本項新增錯誤。錯位分佈及樣本會在本項結束後更新。",
+            "New errors in this pattern. Distribution and samples update when the pattern ends.",
+        )),
+        );
+    }
+    if pending == 0 || pending < r.total_errors {
+        distribution(ui, l, r);
+    }
     section(ui, |ui| {
         let n = r.thermal_warnings.len() + r.watchdog_events.len() + r.warnings.len();
         ui.horizontal_wrapped(|ui| {
@@ -647,6 +676,9 @@ pub(super) fn report(ui: &mut Ui, l: Lang, r: &Report, p: Option<&Progress>, det
         ui.spacing_mut().item_spacing.y = 1.;
         match detail {
             Detail::Patterns => patterns(ui, l, r),
+            Detail::Errors if r.error_samples.is_empty() && pending > 0 => {
+                theme::label(ui, l.t("等待彙整錯位樣本", "Collecting error samples"))
+            }
             Detail::Errors if r.error_samples.is_empty() => {
                 theme::label(ui, l.t("沒有錯位樣本", "No error samples"))
             }

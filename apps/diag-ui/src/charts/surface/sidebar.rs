@@ -26,6 +26,20 @@ fn threshold(g: CellGrade, ms: [f64; 4], l: Lang) -> String {
     }
 }
 
+fn empty_list_message(map: &SurfaceMap, index: &Index, l: Lang) -> &'static str {
+    if index.pending.is_some() {
+        l.t("尚有區塊待複驗", "Verification pending")
+    } else if map.bytes_scanned == 0 {
+        l.t("尚無已讀區塊", "No cells read")
+    } else if map.status != ScanStatus::Complete {
+        l.t("已讀範圍暫無異常", "No issues in cells read so far")
+    } else if map.bytes_scanned < map.bytes_total {
+        l.t("已讀範圍未見異常", "No issues in cells read")
+    } else {
+        l.t("未發現異常區塊", "No abnormal cells")
+    }
+}
+
 fn line(
     ui: &mut Ui,
     label: &str,
@@ -172,10 +186,14 @@ pub(super) fn show(
                 .monospace()
                 .size(theme::DATA_SIZE)
                 .color(if total == 0 { theme::TEXT_MUTED } else { AMBER }),
-        );
+        )
+        .on_hover_text(l.t(
+            "損壞優先，其次為極慢及緩慢。同級按磁碟位置排列，最多顯示 500 格。",
+            "Damaged first, then severe and poor. Disk order within each grade. Up to 500 cells.",
+        ));
     });
     if total == 0 {
-        theme::label(ui, l.t("未發現異常區塊", "No abnormal cells"));
+        theme::label(ui, empty_list_message(map, index, l));
         return;
     }
     let available = (start + height - ui.cursor().top()).max(52.);
@@ -218,4 +236,34 @@ pub(super) fn show(
                 response.on_hover_text(format!("{} · {verify}\n{data}", name(l, c.grade)));
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_alerts_do_not_imply_coverage_or_completed_verification() {
+        let mut map =
+            std::sync::Arc::unwrap_or_clone(crate::charts::tests::fixture().surface.unwrap());
+        let mut index = Index::default();
+        for lang in [Lang::En, Lang::Zh] {
+            map.status = ScanStatus::Complete;
+            map.bytes_scanned = map.bytes_total;
+            let full = empty_list_message(&map, &index, lang);
+            map.bytes_scanned = 0;
+            assert_ne!(empty_list_message(&map, &index, lang), full);
+            map.bytes_scanned = map.bytes_total / 4;
+            assert_ne!(empty_list_message(&map, &index, lang), full);
+            map.bytes_scanned = map.bytes_total;
+            map.status = ScanStatus::Interrupted;
+            assert_ne!(empty_list_message(&map, &index, lang), full);
+            index.pending = Some(1);
+            assert_eq!(
+                empty_list_message(&map, &index, lang),
+                lang.t("尚有區塊待複驗", "Verification pending")
+            );
+            index.pending = None;
+        }
+    }
 }

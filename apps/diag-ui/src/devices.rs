@@ -500,6 +500,7 @@ fn filters(ui: &mut Ui, p: &mut Panel, r: &Report, l: Lang) {
                     .hint_text(hint)
                     .desired_width(f32::INFINITY),
             );
+            crate::find::focus(ui, crate::state::Page::Devices, &edit);
             if edit.changed() {
                 p.changed();
             }

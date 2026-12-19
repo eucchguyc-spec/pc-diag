@@ -109,7 +109,13 @@ impl Views {
             Page::Overview => self.overview.show(ui, s, &snapshot, &mut self.events),
             Page::Events => self.events.show(ui, s, snapshot.events.as_ref()),
             Page::Gpu => graphics::show(ui, l, &snapshot, s.focus.take()),
-            Page::Platform => platform::show(ui, l, snapshot.platform.as_ref(), s.focus.take()),
+            Page::Platform => platform::show(
+                ui,
+                l,
+                snapshot.platform.as_ref(),
+                s.focus.take(),
+                &s.sensors,
+            ),
             _ => {}
         }
     }

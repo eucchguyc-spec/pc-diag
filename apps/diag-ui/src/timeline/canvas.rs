@@ -10,7 +10,17 @@ impl Timeline {
         } else {
             24.
         };
-        let n = self.hidden.iter().filter(|&&off| !off).count();
+        let n = self.displayed_lanes();
+        if n == 0 {
+            theme::label(
+                ui,
+                l.t(
+                    "篩選後沒有記錄。可切換至完整記錄或顯示全部泳道。",
+                    "No matching entries. Try Full Log or show all lanes.",
+                ),
+            );
+            return;
+        }
         let size = vec2(ui.available_width(), 25. + n as f32 * lane_h);
         let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         if !ui.is_rect_visible(rect) || rect.width() < 170. {
@@ -111,7 +121,7 @@ impl Timeline {
         let mut best = 9_f32;
         for lane in Lane::ALL {
             let key = lane as usize;
-            if self.hidden[key] {
+            if !self.lane_visible(key) {
                 continue;
             }
             let cy = y;

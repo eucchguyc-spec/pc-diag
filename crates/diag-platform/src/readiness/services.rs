@@ -1,5 +1,5 @@
 //! Query only the local service control manager. No service control rights.
-use super::{Probe, Service};
+use super::{Probe, Service, VanguardServiceState};
 use windows::{
     Win32::{
         Foundation::ERROR_SERVICE_DOES_NOT_EXIST,
@@ -80,33 +80,78 @@ fn start_type(handle: &Handle) -> Probe<&'static str> {
     }
 }
 
+fn open(manager: &Handle, name: PCWSTR, right: u32) -> windows::core::Result<Handle> {
+    // SAFETY: local manager, fixed NUL-terminated name, read-only query
+    // rights. The resulting handle is owned by a single Drop guard.
+    unsafe { OpenServiceW(manager.0, name, right) }.map(Handle)
+}
+
 fn inspect(manager: &Handle, name: PCWSTR) -> Service {
-    // SAFETY: local manager, static NUL-terminated name, status and config
-    // queries only. The resulting handle is owned by a single Drop guard.
-    let service =
-        match unsafe { OpenServiceW(manager.0, name, SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS) }
-        {
-            Ok(h) => Handle(h),
-            Err(err) if err.code() == ERROR_SERVICE_DOES_NOT_EXIST.to_hresult() => {
-                return Service::Missing;
-            }
-            Err(err) => return Service::Unknown(unavailable(err)),
-        };
+    // Status and configuration can have different ACLs. Hold the first
+    // handle until both observations are made to keep the same service.
+    let current = match open(manager, name, SERVICE_QUERY_STATUS) {
+        Err(err) if err.code() == ERROR_SERVICE_DOES_NOT_EXIST.to_hresult() => {
+            return Service::Missing;
+        }
+        result => result.map_err(unavailable),
+    };
+    let config = open(manager, name, SERVICE_QUERY_CONFIG).map_err(unavailable);
+    if let (Err(why), Err(_)) = (&current, &config) {
+        return Service::Unknown(why.clone());
+    }
     Service::Present {
-        state: status(&service),
-        start: start_type(&service),
+        state: current.as_ref().map_err(Clone::clone).and_then(status),
+        start: config.as_ref().map_err(Clone::clone).and_then(start_type),
     }
 }
 
-pub(super) fn read() -> (Service, Service) {
+fn driver_status(manager: &Handle, name: PCWSTR) -> String {
+    match open(manager, name, SERVICE_QUERY_STATUS) {
+        Ok(service) => status(&service).map(str::to_owned).unwrap_or_else(|e| e),
+        Err(err) if err.code() == ERROR_SERVICE_DOES_NOT_EXIST.to_hresult() => {
+            "Not Installed".into()
+        }
+        Err(err) => unavailable(err),
+    }
+}
+
+pub(super) fn vanguard_state(vgk: &Service, vgc: &Service) -> VanguardServiceState {
+    use Service::*;
+    fn parts(svc: &Service) -> (String, String) {
+        match svc {
+            Missing => ("Not Installed".into(), "—".into()),
+            Unknown(err) => (err.clone(), "Unknown".into()),
+            Present { state, start } => (
+                state.as_ref().copied().unwrap_or_else(|s| s).into(),
+                start.as_ref().copied().unwrap_or_else(|s| s).into(),
+            ),
+        }
+    }
+    let (vgk_status, vgk_start_type) = parts(vgk);
+    let (vgc_status, vgc_start_type) = parts(vgc);
+    VanguardServiceState {
+        vgk_status,
+        vgk_start_type,
+        vgc_status,
+        vgc_start_type,
+        installed: matches!(vgk, Present { .. }) || matches!(vgc, Present { .. }),
+    }
+}
+
+pub(super) fn read() -> (VanguardServiceState, String, String) {
     // SAFETY: both nulls select the local active database; connect access only.
     let manager =
         match unsafe { OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT) } {
             Ok(h) => Handle(h),
             Err(err) => {
-                let failed = Service::Unknown(unavailable(err));
-                return (failed.clone(), failed);
+                let why = unavailable(err);
+                let failed = Service::Unknown(why.clone());
+                return (vanguard_state(&failed, &failed), why.clone(), why);
             }
         };
-    (inspect(&manager, w!("vgk")), inspect(&manager, w!("vgc")))
+    (
+        vanguard_state(&inspect(&manager, w!("vgk")), &inspect(&manager, w!("vgc"))),
+        driver_status(&manager, w!("PawnIO")),
+        driver_status(&manager, w!("pc_diag_pawnio")),
+    )
 }

@@ -86,11 +86,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let config = AppConfig::load(&paths, false);
     let prefs = UiPreferences::load(&paths);
-    let error = if config.is_err() || prefs.is_err() {
-        Some("config.toml • InvalidConfig".to_owned())
-    } else {
-        None
-    };
+    let error = config
+        .as_ref()
+        .err()
+        .or_else(|| prefs.as_ref().err())
+        .map(|err| {
+            format!(
+                "config.toml • InvalidConfig{}",
+                diag_core::config_error_detail(err)
+            )
+        });
     let prefs = prefs.unwrap_or_default();
     let fonts = fonts();
     let mut viewport = egui::ViewportBuilder::default()

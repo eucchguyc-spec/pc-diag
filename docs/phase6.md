@@ -19,9 +19,13 @@
 | `lookup 0x141` | LKE 0x141，VIDEO_ENGINE_TIMEOUT_DETECTED。 |
 | `lookup KP41` | 異常重啟規格。沒有事件參數時保留通用定義。 |
 | `lookup VAN9003` | Secure Boot 規格、常見成因及檢查位置。 |
-| `valorant` | 十個檢查項目、總狀態、相關代碼、異常項檢查位置與 vgk / vgc 狀態。 |
+| `valorant` | 十項平台預檢、參考碼、Vanguard 服務、遊戲程序與 PawnIO 驅動快照。可用 `--watch` 記錄變化。 |
 
 ### 錨點與篩選
+
+在系統事件展開事故後選「時間軸定位 T0」，以原生頻道與記錄號優先定位，再使用同一事故 ID 的關聯資料。切換快照時自動取消舊定位。時間軸搜尋只移動視窗與選取列，保留既有 T0 及前後其他記錄。搜尋 `#6947` 不會誤中 `#69470`，多個頻道有相同記錄號時可加上頻道。按 T0 時間可重新顯示曾被篩選隱藏的錨點。
+
+「快照比較」的 JSON 會在兩邊都有事件報告時附上 `event_scope`。原有 `new_incidents` 仍按事故 ID 去重，表示只在 B 看見的記錄。介面與文字報告會標示時間早於或等於 A 擷取時間的歷史事故。比較摘要會指出資料覆蓋不足、時間範圍不同或 B 較早的情況。
 
 ```powershell
 $t = .\diag-cli.exe timeline --days 14 --format json | Out-String | ConvertFrom-Json
@@ -83,6 +87,20 @@ EVTX 只寫入程式目錄下的 `data/tmp_views`。寫入前清理已超過 24 
 ```
 
 `--p1` 至 `--p4` 均採十六進位。KP41 的前三個參數依次對應 BugcheckCode、PowerButtonTimestamp、SleepInProgress。上列為測試輸入。[雙語字典、數值解釋及查證來源](phase6-catalog.md)
+
+## VALORANT 啟動觀察
+
+平台評分沿用十項檢查。兩個 Vanguard 服務均未安裝時維持 Info，啟動證據會另行顯示未能驗證。只有確認兩者正在運行且啟動設定可讀、未停用時，服務項才會顯示 PASS。按需啟動的服務尚未運行可以是正常待命。服務缺失、查詢權限不足、暫停及狀態轉換中會分開顯示。平台欄的 VAN 代碼只供查閱，並非讀取自遊戲。
+
+1. 如已安裝遊戲，先關閉 pc-diag 內的核心感測器，記下開關狀態。用 `diag-cli valorant --watch 60` 開始觀察，按平常方式啟動遊戲，記下能否進入主選單和實際錯誤訊息。
+2. 正常退出遊戲，待主程序消失。開啟感測器，確認溫度等讀數持續更新，再以相同條件重複。需要保存結果時可執行 `diag-cli valorant --watch 60 --format json > sensors-on.json`，另一次使用不同的檔名。
+3. 這組對照只改變 pc-diag 有沒有取樣。系統版 `PawnIO` 驅動可在兩輪均為 Running。不要為了測試停止、移除或修改 Vanguard 或其他安全服務。
+
+程式只讀取 Windows 公開服務狀態及程序清單中的三個指定檔名，不開啟遊戲程序。每秒取樣一次，極短的轉換可能未被記錄。Riot Client、`VALORANT.exe` 啟動器及 `VALORANT-Win64-Shipping.exe` 主程序各自記錄。相同時間觀察到遊戲、Vanguard 和 PawnIO 只能說明它們當時同時存在。程序消失也可能是使用者正常退出。
+
+JSON 的 `overall` 保持既有平台計分語意，`launch_observation` 對應初次觀察。連續觀察期間的轉換在 `watch.changes`，`incomplete_samples` 記錄資料不完整的樣本數。未觀察到的項目不代表測試通過。舊快照缺少新欄位時保留未知。
+
+若 Riot 顯示 [VAN: INCOMPATIBLE SOFTWARE](https://support.riotgames.com/en-us/riot/performance/error-van-incompatible-software)，以訊息指名的檔案與路徑追查。若顯示 [VAN: RESTRICTION: 5](https://support.riotgames.com/en-us/riot/penalties/error-van-restriction-5/)，請另查記憶體完整性。電腦上裝有 PawnIO 或 HVCI 處於關閉狀態，都不能單獨證明驅動衝突。
 
 ## 設定與快照
 

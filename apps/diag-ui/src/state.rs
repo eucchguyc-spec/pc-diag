@@ -106,6 +106,8 @@ pub struct State {
     pub stopping: bool,
     pub completed_modules: u16,
     pub snapshot_generation: u64,
+    /// A cross-page selection is meaningful only in the capture that issued it.
+    pub linked_row: Option<(Page, u64, usize)>,
     pub local_time: bool,
     pub devices: crate::devices::Panel,
     pub cpu: crate::cpu_diag::Panel,
@@ -148,6 +150,16 @@ pub struct State {
     pub actions: Vec<Action>,
 }
 impl State {
+    pub fn reveal(&mut self, page: Page, index: usize) {
+        self.linked_row = Some((page, self.snapshot_generation, index));
+        self.send(Action::Go(page, None));
+    }
+
+    pub fn take_link(&mut self, page: Page) -> Option<usize> {
+        let (target, epoch, row) = self.linked_row.take()?;
+        (target == page && epoch == self.snapshot_generation).then_some(row)
+    }
+
     pub fn remember_benchmark(&mut self, mut report: diag_model::DriveBenchmarkReport) {
         if let Some(single) = report.config.single_profile
             && let Some(prior) = self.bench_display.take()

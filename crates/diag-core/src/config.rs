@@ -322,10 +322,71 @@ impl AppConfig {
     }
 }
 
+// TOML diagnostic messages can contain entire input lines. Surface only the
+// location or validated settings key, never the user's configuration values.
+pub fn config_error_detail(err: &io::Error) -> String {
+    let raw = err.to_string();
+    if !matches!(
+        err.kind(),
+        io::ErrorKind::InvalidData | io::ErrorKind::InvalidInput
+    ) {
+        return format!(" IO={:?}", err.kind());
+    }
+    match raw.as_str() {
+        "ConfigFileType" => " expected a regular file".to_owned(),
+        "ConfigTooLarge" => " maximum 1 MiB".to_owned(),
+        "ui" => " key=ui".to_owned(),
+        "duration_secs" => " key=session.default_duration_secs".to_owned(),
+        "interval_ms" => " key=session.interval_ms".to_owned(),
+        "thresholds" => " key=session.thresholds".to_owned(),
+        key if err.kind() == io::ErrorKind::InvalidInput
+            && key.len() <= 96
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':')) =>
+        {
+            format!(" key={key}")
+        }
+        _ => raw
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("TOML parse error at line "))
+            .and_then(|location| location.split_once(", column "))
+            .and_then(|(line, column)| {
+                Some((line.parse::<usize>().ok()?, column.parse::<usize>().ok()?))
+            })
+            .map_or_else(
+                || " expected UTF-8 TOML".to_owned(),
+                |(line, column)| format!(" line={line} column={column}"),
+            ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn config_messages_show_locations_without_exposing_input() {
+        let err =
+            toml::from_str::<AppConfig>("[events]\nlookback_days = 'DO_NOT_ECHO'").unwrap_err();
+        let msg = config_error_detail(&io::Error::new(io::ErrorKind::InvalidData, err.to_string()));
+        assert!(msg.contains("line=2") && !msg.contains("DO_NOT_ECHO"));
+        assert_eq!(
+            config_error_detail(&io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "timeline.cluster_gap_secs"
+            )),
+            " key=timeline.cluster_gap_secs"
+        );
+        assert_eq!(
+            config_error_detail(&io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "private path"
+            )),
+            " IO=PermissionDenied"
+        );
+    }
     #[test]
     fn portable_config_roundtrip_and_legacy_migration() {
         let paths = PortablePaths::new(

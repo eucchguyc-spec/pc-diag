@@ -1,32 +1,30 @@
-//! Presentation only. Report status and native observations are supplied by diag-platform.
+//! Service and process observations belong to the snapshot. Only this app's
+//! sensor session comes directly from the live panel.
 use crate::{
     codes::code_badge,
+    sensors::Panel,
     state::Lang,
-    theme::{self, AMBER, BLUE, GREEN, MUTED, RED, TEXT},
+    theme::{self, AMBER, MUTED, RED, TEXT},
 };
-use diag_model::{OverallReadiness, ReadinessCheckItem, ReadinessStatus, ValorantReadinessReport};
+use diag_model::{
+    OverallReadiness, ReadinessCheckItem, ReadinessStatus, ValorantReadinessReport,
+    VanguardCondition,
+};
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 
 fn verdict(r: &ValorantReadinessReport, l: Lang) -> (String, Color32) {
-    match r.overall {
-        OverallReadiness::Ready => ("READY".into(), GREEN),
-        OverallReadiness::ReadyWithWarnings => (format!("WARN  ·  {}", r.warning_count), AMBER),
-        OverallReadiness::NotReady => (
-            format!(
-                "NOT READY  ·  {} {}",
-                r.blocker_count,
-                l.t(
-                    "項阻擋",
-                    if r.blocker_count == 1 {
-                        "blocker"
-                    } else {
-                        "blockers"
-                    }
-                )
-            ),
-            RED,
+    let (result, color) = match r.overall {
+        OverallReadiness::Ready => (l.t("通過", "Pass").to_owned(), MUTED),
+        OverallReadiness::ReadyWithWarnings => (
+            format!("{} {}", l.t("警告", "Warn"), r.warning_count),
+            AMBER,
         ),
-    }
+        OverallReadiness::NotReady => (format!("{} {}", l.t("阻擋", "Fail"), r.blocker_count), RED),
+    };
+    (
+        format!("{} · {result}", l.t("平台預檢", "Platform precheck")),
+        color,
+    )
 }
 fn status(s: ReadinessStatus) -> (&'static str, Color32) {
     match s {
@@ -37,78 +35,15 @@ fn status(s: ReadinessStatus) -> (&'static str, Color32) {
     }
 }
 
-struct Columns {
-    name: f32,
-    observed: f32,
-    stack_code: bool,
-}
-
-fn columns(ui: &Ui, r: &ValorantReadinessReport) -> Columns {
-    // Reserve one shared column using the actual font and padding of theme::badge.
-    let badge_width = r
-        .checks
-        .iter()
-        .filter_map(|c| c.related_code.as_ref())
-        .map(|code| {
-            ui.painter()
-                .layout_no_wrap(
-                    code.clone(),
-                    egui::FontId::proportional(theme::SECTION_SIZE),
-                    BLUE,
-                )
-                .size()
-                .x
-                .ceil()
-                + 2. * ui.spacing().button_padding.x
-                + 4.
-        })
-        .fold(96., f32::max);
-    let width = ui.available_width();
-    let name = (width * 0.26).clamp(190., 244.);
-    let gap = ui.spacing().item_spacing.x;
-    let remaining = width - name - 73. - 2. * gap;
-    // Move the badge below the row before abbreviating an HVCI measurement.
-    let inline = remaining - badge_width - gap;
-    let stack_code = r
-        .checks
-        .iter()
-        .find(|c| c.id == "hvci" && c.related_code.is_some())
-        .is_some_and(|c| {
-            ui.painter()
-                .layout_no_wrap(
-                    c.observed_value.clone(),
-                    egui::FontId::monospace(theme::DATA_SIZE),
-                    TEXT,
-                )
-                .size()
-                .x
-                .ceil()
-                + 2.
-                > inline
-        });
-    Columns {
-        name,
-        observed: if stack_code { remaining } else { inline },
-        stack_code,
-    }
-}
-
-fn item(
-    ui: &mut Ui,
-    l: Lang,
-    c: &ReadinessCheckItem,
-    columns: &Columns,
-    report: &ValorantReadinessReport,
-) {
+fn item(ui: &mut Ui, l: Lang, c: &ReadinessCheckItem, report: &ValorantReadinessReport) {
     let (word, color) = status(c.status);
     let g = report.guide_for(c, l == Lang::En);
     let abnormal = matches!(c.status, ReadinessStatus::Warn | ReadinessStatus::Fail);
     let label = g.map(|r| r.label).unwrap_or(&c.label);
-    let Columns {
-        name,
-        observed,
-        stack_code,
-    } = *columns;
+    // Keep the measured result separate from the optional reference link.
+    let width = ui.available_width();
+    let name = (width * 0.26).clamp(190., 244.);
+    let observed = width - name - 73. - 2. * ui.spacing().item_spacing.x;
     ui.horizontal(|ui| {
         let response = ui
             .allocate_ui_with_layout(
@@ -147,12 +82,19 @@ fn item(
                 ui.label(RichText::new(format!("[{word}]")).monospace().color(color));
             },
         );
-        if !stack_code && let Some(code) = &c.related_code {
-            code_badge(ui, l, code, None);
-        }
     });
-    if stack_code && let Some(code) = &c.related_code {
-        code_badge(ui, l, code, None);
+    if let Some(code) = &c.related_code {
+        ui.horizontal_wrapped(|ui| {
+            theme::label(ui, l.t("參考碼", "Reference code"));
+            code_badge(ui, l, code, None);
+            theme::label(
+                ui,
+                l.t(
+                    "實際錯誤以 Riot 提示為準",
+                    "Check the actual error in Riot Client or Vanguard.",
+                ),
+            );
+        });
     }
     if abnormal {
         let location = if l == Lang::En
@@ -182,9 +124,9 @@ fn item(
     }
 }
 
-fn evidence(ui: &mut Ui, l: Lang, h: &diag_model::HvciReport) {
-    let name = (ui.available_width() * 0.30).clamp(166., 224.);
-    for (key, value) in h.rows(l == Lang::En) {
+fn evidence(ui: &mut Ui, rows: Vec<(&str, String)>) {
+    let name = (ui.available_width() * 0.30).clamp(210., 244.);
+    for (key, value) in rows {
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(egui::vec2(name, 16.), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(name);
@@ -199,14 +141,70 @@ fn evidence(ui: &mut Ui, l: Lang, h: &diag_model::HvciReport) {
     }
 }
 
-pub fn card(ui: &mut Ui, l: Lang, r: &ValorantReadinessReport, overview: bool) {
+fn launch(ui: &mut Ui, l: Lang, r: &ValorantReadinessReport, sensors: &Panel, expanded: bool) {
+    let snapshot_services = r
+        .runtime
+        .as_ref()
+        .map_or(&r.vanguard_services, |sample| &sample.vanguard);
+    let color = match snapshot_services.condition() {
+        VanguardCondition::Disabled => RED,
+        VanguardCondition::Incomplete | VanguardCondition::Unknown => AMBER,
+        _ => TEXT,
+    };
+    ui.horizontal_wrapped(|ui| {
+        theme::label(ui, l.t("啟動證據", "Launch evidence"));
+        ui.add(
+            egui::Label::new(RichText::new(r.launch_summary(l == Lang::En)).color(color)).wrap(),
+        );
+        if let Some(runtime) = &r.runtime {
+            let time = crate::clock::get(ui).tagged(runtime.observed_at_utc, "%Y-%m-%d %H:%M:%S");
+            theme::label(ui, &format!("{} {time}", l.t("快照", "Snapshot")));
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        theme::label(ui, "pc-diag · PawnIO");
+        let session = match sensors.pending {
+            Some(true) => l.t("連接中", "Connecting"),
+            Some(false) => l.t("斷開中", "Disconnecting"),
+            None if sensors.status.is_active() => l.t("目前已連接", "Connected now"),
+            None => l.t("目前未連接", "Disconnected now"),
+        };
+        theme::mono(ui, session).on_hover_text(l.t(
+            "關閉本程式的感測器後，系統版驅動仍可運行。",
+            "The system driver may stay loaded after pc-diag disconnects.",
+        ));
+        if let Some(runtime) = &r.runtime {
+            if !expanded {
+                ui.add_space(9.);
+                theme::label(ui, l.t("驅動快照", "Driver snapshot"));
+                theme::mono(
+                    ui,
+                    &format!(
+                        "PawnIO {}  ·  pc_diag_pawnio {}",
+                        runtime.pawnio_service, runtime.managed_pawnio_service
+                    ),
+                );
+            }
+        } else {
+            theme::label(
+                ui,
+                l.t(
+                    "此快照沒有驅動及遊戲程序紀錄",
+                    "No driver or game process data in this snapshot.",
+                ),
+            );
+        }
+    });
+}
+
+pub fn card(ui: &mut Ui, l: Lang, r: &ValorantReadinessReport, overview: bool, sensors: &Panel) {
     let (caption, color) = verdict(r, l);
     let id = ui.make_persistent_id(("readiness.expanded", overview));
     let mut expanded = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(!overview);
     theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
-            theme::section_label(ui, "VALORANT / VANGUARD READINESS");
+            theme::section_label(ui, "VALORANT / VANGUARD");
             if theme::badge(ui, &caption, color).clicked() {
                 expanded = !expanded;
             }
@@ -232,12 +230,12 @@ pub fn card(ui: &mut Ui, l: Lang, r: &ValorantReadinessReport, overview: bool) {
             });
         });
         ui.spacing_mut().item_spacing.y = 4.;
-        let columns = columns(ui, r);
+        launch(ui, l, r, sensors, expanded);
         for c in &r.checks {
             if expanded || matches!(c.status, ReadinessStatus::Warn | ReadinessStatus::Fail) {
                 ui.separator();
                 ui.push_id(&c.id, |ui| {
-                    item(ui, l, c, &columns, r);
+                    item(ui, l, c, r);
                     if c.id == "hvci"
                         && let Some(h) = &r.hvci
                     {
@@ -248,13 +246,18 @@ pub fn card(ui: &mut Ui, l: Lang, r: &ValorantReadinessReport, overview: bool) {
                             d.get_temp::<bool>(egui::Id::new("show.hvci"))
                                 .unwrap_or(false)
                         }));
-                        panel.show(ui, |ui| evidence(ui, l, h));
+                        panel.show(ui, |ui| evidence(ui, h.rows(l == Lang::En)));
                     }
                 });
             }
         }
         if expanded {
-            let v = &r.vanguard_services;
+            ui.separator();
+            theme::section_label(ui, l.t("啟動快照", "Launch snapshot"));
+            let v = r
+                .runtime
+                .as_ref()
+                .map_or(&r.vanguard_services, |sample| &sample.vanguard);
             ui.horizontal_wrapped(|ui| {
                 theme::mono(
                     ui,
@@ -264,10 +267,118 @@ pub fn card(ui: &mut Ui, l: Lang, r: &ValorantReadinessReport, overview: bool) {
                     ),
                 );
             });
+            if let Some(runtime) = &r.runtime {
+                evidence(ui, runtime.rows(l == Lang::En));
+            }
         }
     });
     ui.data_mut(|d| d.insert_temp(id, expanded));
 }
+#[test]
+fn narrow_cards_separate_platform_snapshot_from_live_session_and_reference_codes() {
+    use diag_model::{PawnioStatus, ValorantRuntimeEvidence, VanguardServiceState};
+    let absent = VanguardServiceState {
+        vgk_status: "Not Installed".into(),
+        vgc_status: "Not Installed".into(),
+        ..Default::default()
+    };
+    let report = ValorantReadinessReport {
+        overall: OverallReadiness::ReadyWithWarnings,
+        warning_count: 1,
+        vanguard_services: absent.clone(),
+        runtime: Some(ValorantRuntimeEvidence {
+            vanguard: absent,
+            pawnio_service: "Running".into(),
+            managed_pawnio_service: "Not Installed".into(),
+            valorant_game_running: Some(false),
+            riot_client_running: Some(false),
+            observed_at_utc: "2026-12-19T09:06:29Z".parse().unwrap(),
+            ..Default::default()
+        }),
+        checks: vec![
+            ReadinessCheckItem {
+                id: "vanguard".into(),
+                status: ReadinessStatus::Info,
+                observed_value: "Not Installed".into(),
+                ..Default::default()
+            },
+            ReadinessCheckItem {
+                id: "hvci".into(),
+                status: ReadinessStatus::Warn,
+                observed_value: "Off (setting) · VBS Running".into(),
+                related_code: Some("VAN: RESTRICTION: 5".into()),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let mut sensors = crate::sensors::Panel::default();
+    let ctx = egui::Context::default();
+    theme::install(&ctx);
+    for l in [Lang::Zh, Lang::En] {
+        for active in [false, true] {
+            sensors.transition(
+                if active {
+                    PawnioStatus::ActiveAttached
+                } else {
+                    PawnioStatus::Disabled
+                },
+                &mut None,
+            );
+            for overview in [true, false] {
+                let out = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(960., 560.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::SidePanel::left("rail")
+                            .exact_width(208.)
+                            .show(ctx, |_| {});
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            let available = ui.available_width();
+                            let rect = ui
+                                .scope(|ui| card(ui, l, &report, overview, &sensors))
+                                .response
+                                .rect;
+                            assert!(rect.width() <= available + 1., "{l:?} {available} {rect:?}");
+                        });
+                    },
+                );
+                let shown = |expected: &str| {
+                    out.shapes.iter().any(|s| {
+                        matches!(&s.shape,egui::Shape::Text(t)
+                            if t.galley.text().contains(expected)
+                            && !t.galley.elided
+                            && s.clip_rect.contains(t.pos + t.galley.size()*0.5))
+                    })
+                };
+                assert!(shown(l.t("平台預檢", "Platform precheck")));
+                assert!(shown(l.t("Vanguard 未安裝", "Vanguard not installed")));
+                assert!(shown(l.t("啟動證據", "Launch evidence")));
+                assert!(shown("2026-12-19 09:06:29 UTC"));
+                if overview {
+                    assert!(shown("PawnIO Running"));
+                    assert!(shown("pc_diag_pawnio Not Installed"));
+                } else {
+                    assert!(shown("VALORANT-Win64-Shipping.exe"));
+                }
+                assert!(shown(if active {
+                    l.t("目前已連接", "Connected now")
+                } else {
+                    l.t("目前未連接", "Disconnected now")
+                }));
+                assert!(shown(l.t("參考碼", "Reference code")));
+                assert!(shown("VAN: RESTRICTION: 5"));
+                assert!(!shown("READY"));
+            }
+        }
+    }
+}
+
 #[test]
 fn readiness_card_fits_bilingual_warning_and_unavailable_rows() {
     let ctx = egui::Context::default();
@@ -296,7 +407,10 @@ fn readiness_card_fits_bilingual_warning_and_unavailable_rows() {
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let available = ui.available_width();
-                let rect = ui.scope(|ui| card(ui, lang, &r, false)).response.rect;
+                let rect = ui
+                    .scope(|ui| card(ui, lang, &r, false, &Panel::default()))
+                    .response
+                    .rect;
                 assert!(
                     rect.width() <= available + 1.,
                     "{lang:?} {available} {rect:?}"
@@ -347,7 +461,10 @@ fn hvci_badge_and_measurement_are_visible_in_narrow_and_full_cards() {
                     |ctx| {
                         egui::CentralPanel::default().show(ctx, |ui| {
                             let available = ui.available_width();
-                            let rect = ui.scope(|ui| card(ui, lang, &r, overview)).response.rect;
+                            let rect = ui
+                                .scope(|ui| card(ui, lang, &r, overview, &Panel::default()))
+                                .response
+                                .rect;
                             assert!(
                                 rect.width() <= available + 1.,
                                 "{lang:?} {available} {rect:?}"
@@ -419,7 +536,10 @@ fn passing_hvci_row_keeps_its_evidence_and_wraps_long_file_names() {
             |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let available = ui.available_width();
-                    let rect = ui.scope(|ui| card(ui, Lang::En, &r, false)).response.rect;
+                    let rect = ui
+                        .scope(|ui| card(ui, Lang::En, &r, false, &Panel::default()))
+                        .response
+                        .rect;
                     assert!(rect.width() <= available + 1., "{available} {rect:?}");
                 });
             },

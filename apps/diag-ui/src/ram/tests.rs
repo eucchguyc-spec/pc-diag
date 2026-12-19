@@ -55,6 +55,49 @@ fn click(ctx: &Context, s: &mut State, label: &str) {
 }
 
 #[test]
+fn live_readback_cannot_claim_completion_or_show_pending_samples_as_empty() {
+    assert_eq!(live_percent(0.375), "37.5%");
+    assert_eq!(live_percent(0.99999), "99.9%");
+    assert_eq!(live_percent(1.), "99.9%");
+    assert_eq!(live_percent(f32::NAN), "—");
+    for lang in [Lang::Zh, Lang::En] {
+        let ctx = Context::default();
+        theme::install(&ctx);
+        let mut s = State {
+            lang,
+            page: Page::Ram,
+            job: Some(Job::Ram),
+            ..Default::default()
+        };
+        s.ram.progress = Some(Box::new(Progress {
+            report: Report {
+                result: Outcome::Running,
+                total_errors: 1,
+                ..Default::default()
+            },
+            pass: 1,
+            pattern_index: 1,
+            pattern_count: 1,
+            fraction: 0.99999,
+            ..Default::default()
+        }));
+        s.ram.detail = Detail::Errors;
+        let out = draw(&ctx, &mut s, vec2(752., 870.), vec![]);
+        let shown = |text: &str| {
+            out.shapes
+                .iter()
+                .any(|item| matches!(&item.shape, Shape::Text(t) if t.galley.text() == text))
+        };
+        assert!(shown("99.9%"));
+        assert!(shown(
+            lang.t("等待彙整錯位樣本", "Collecting error samples")
+        ));
+        assert!(!shown("Bits in Error Mask"));
+        assert!(!shown(lang.t("沒有錯位樣本", "No error samples")));
+    }
+}
+
+#[test]
 fn page_does_not_auto_start_and_prevents_overlap() {
     for lang in [Lang::Zh, Lang::En] {
         let ctx = Context::default();

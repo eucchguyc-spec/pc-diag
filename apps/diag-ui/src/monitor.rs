@@ -25,6 +25,7 @@ pub(crate) struct Monitor {
     #[cfg(debug_assertions)]
     recorded: bool,
     source: Option<Arc<Report>>,
+    received_at: Option<Instant>,
     filtered: Option<Arc<Report>>,
     query: String,
     browsing: Expansion,
@@ -91,18 +92,31 @@ impl Monitor {
         }
     }
     pub fn accept(&mut self, mut report: Arc<Report>, panel: &Panel) {
+        let current = if panel.pending.is_some() {
+            &PawnioStatus::Disabled
+        } else {
+            &panel.status
+        };
         if self
             .source
             .as_ref()
-            .is_some_and(|s| Arc::ptr_eq(s, &report))
+            .is_some_and(|s| Arc::ptr_eq(s, &report) && &s.pawnio_status == current)
         {
             return;
         }
-        if panel.pending == Some(false)
-            || (!panel.status.is_active() && report.pawnio_status != panel.status)
+        // Repainting, resetting min/max or changing a driver status can
+        // republish an old tree. Only a new sample refreshes the live light.
+        if self
+            .source
+            .as_ref()
+            .is_none_or(|s| s.sampled_at_utc != report.sampled_at_utc)
         {
-            // Keep user-mode updates visible during asynchronous driver teardown.
-            Arc::make_mut(&mut report).invalidate_kernel(panel.safe_status());
+            self.received_at = Some(Instant::now());
+        }
+        if &report.pawnio_status != current {
+            // Keep user-mode updates visible even if a previous driver
+            // session delivered a late tree during disconnection or rebind.
+            Arc::make_mut(&mut report).invalidate_kernel(current.clone());
         }
         self.source = Some(report);
         self.dirty = true;
@@ -121,6 +135,13 @@ impl Monitor {
 
     fn searching(&self) -> bool {
         !self.query.trim().is_empty()
+    }
+
+    fn delayed(&self, live: bool, now: Instant) -> bool {
+        let grace = Duration::from_millis(self.interval_ms.saturating_mul(3).max(3_000));
+        live && self
+            .received_at
+            .is_some_and(|at| now.saturating_duration_since(at) >= grace)
     }
     fn expansion(&mut self) -> &mut Expansion {
         if self.searching() {
@@ -231,13 +252,21 @@ impl Monitor {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(report) = &self.source {
-                    let time = crate::clock::get(ui).tagged(report.sampled_at_utc, "%H:%M:%S");
-                    ui.label(RichText::new(time).monospace().size(12.).color(MUTED));
+                    let delayed = self.delayed(active, Instant::now());
+                    let mut time = crate::clock::get(ui).tagged(report.sampled_at_utc, "%H:%M:%S");
+                    if delayed {
+                        time = format!("{} · {time}", l.t("延遲", "Delayed"));
+                    }
+                    ui.label(RichText::new(time).monospace().size(12.).color(if delayed {
+                        AMBER
+                    } else {
+                        MUTED
+                    }));
                     let (rect, _) = ui.allocate_exact_size(vec2(10., 12.), egui::Sense::hover());
                     ui.painter().circle_filled(
                         rect.center(),
                         3.,
-                        if active { GREEN } else { AMBER },
+                        if active && !delayed { GREEN } else { AMBER },
                     );
                     if ui.available_width() > 175. {
                         ui.add_space(8.);
@@ -276,12 +305,14 @@ impl Monitor {
             let response = ui.add_sized(
                 vec2((width - 20. - if clear { 34. } else { 0. }).max(70.), 30.),
                 egui::TextEdit::singleline(&mut self.query)
+                    .char_limit(120)
                     .hint_text(l.t(
                         "搜尋感測器、分類或硬體",
                         "Find sensor, category or hardware",
                     ))
                     .desired_width(f32::INFINITY),
             );
+            crate::find::focus(ui, crate::state::Page::Sensors, &response);
             if response.changed() {
                 self.search_changed();
             }

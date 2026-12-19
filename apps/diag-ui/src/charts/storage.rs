@@ -251,6 +251,24 @@ fn metrics(ui: &mut Ui, l: Lang, fields: &[(&str, String)]) {
     });
 }
 fn smart(ui: &mut Ui, d: &DriveStorageReport, l: Lang) {
+    for warning in &d.warnings {
+        let message = match warning.as_str() {
+            "Health:NvmeCriticalWarning" => l.t(
+                "NVMe 控制器發出嚴重警告，請核對下方警告碼。",
+                "The NVMe controller reports a critical warning. Check the code below.",
+            ),
+            "Health:SpareBelowThreshold" => l.t(
+                "可用備用空間低於控制器設定的門檻。",
+                "Available spare is below the controller threshold.",
+            ),
+            "Health:IncompleteSmart" => l.t(
+                "SMART 資料不全，未能確認健康狀態。",
+                "Incomplete SMART data. Drive health cannot be confirmed.",
+            ),
+            _ => continue,
+        };
+        theme::notice(ui, AMBER, message);
+    }
     let pct = |v: Option<u8>| value(v.map(|n| format!("{n}%")));
     let writes = |v: Option<f64>| value(v.map(|n| format!("{n:.2} TB")));
     let hours = |v: Option<u64>| value(v.map(|n| format!("{n} h")));

@@ -164,6 +164,8 @@ pub struct ValorantReadinessReport {
     pub checks: Vec<ReadinessCheckItem>,
     pub vanguard_services: VanguardServiceState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<crate::ValorantRuntimeEvidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hvci: Option<crate::HvciReport>,
     pub tags: Vec<DiagnosticTag>,
 }

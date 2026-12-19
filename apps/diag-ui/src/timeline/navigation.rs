@@ -185,6 +185,74 @@ impl Index {
 }
 
 impl Timeline {
+    pub(super) fn lane_visible(&self, key: usize) -> bool {
+        !self.hidden[key]
+            && (self.compact_lanes != Some(true) || !self.index.lanes[key].points.is_empty())
+    }
+
+    pub(super) fn displayed_lanes(&self) -> usize {
+        (0..N).filter(|&i| self.lane_visible(i)).count()
+    }
+
+    pub(super) fn refresh_hits(&mut self, report: &Report) {
+        self.hits.clear();
+        self.hit = 0;
+        let tokens = self.search.tokens();
+        if tokens.empty() {
+            return;
+        }
+        self.hits
+            .extend(self.index.rows.iter().rev().copied().filter(|&idx| {
+                let e = &report.entries[idx];
+                tokens.matches(e.event_record_id, || {
+                    format!(
+                        "{} {} {} {} {} {} {} {}",
+                        e.source,
+                        e.summary,
+                        e.code.as_deref().unwrap_or_default(),
+                        e.channel.as_deref().unwrap_or_default(),
+                        e.id,
+                        e.incident_id.as_deref().unwrap_or_default(),
+                        lane_label(e.lane, Lang::Zh),
+                        lane_label(e.lane, Lang::En)
+                    )
+                })
+            }));
+        if let Some(i) = self
+            .selected
+            .and_then(|row| self.hits.iter().position(|&n| n == row))
+        {
+            self.hit = i;
+        }
+    }
+
+    // Related events should be visible even if a prior view excluded the
+    // anchor's lane or hid activities. An incident opens a 10 minute context.
+    pub(super) fn reveal_context(&mut self, report: &Report, row: usize) {
+        if row >= report.entries.len() {
+            return;
+        }
+        self.hidden.fill(false);
+        self.errors = false;
+        self.rebuild(report);
+        self.reveal_anchor(report, row, 10 * 60 * 1000);
+    }
+
+    pub(super) fn reveal_anchor(&mut self, report: &Report, row: usize, span: i64) {
+        let Some(e) = report.entries.get(row) else {
+            return;
+        };
+        if self.index.rows.binary_search(&row).is_err() {
+            self.hidden[e.lane as usize] = false;
+            if e.kind == Kind::Activity {
+                self.errors = false;
+            }
+            self.rebuild(report);
+        }
+        self.window.place(ms(e), span);
+        self.pick(row, true);
+    }
+
     pub(super) fn rebuild(&mut self, report: &Report) {
         self.index.rebuild(report, &self.hidden, self.errors);
         self.selected = self
@@ -192,6 +260,7 @@ impl Timeline {
             .filter(|r| self.index.rows.binary_search(r).is_ok());
         self.cluster = self.index.group_at(self.selected.unwrap_or(usize::MAX));
         self.scroll = Some(self.selected.unwrap_or(usize::MAX));
+        self.refresh_hits(report);
     }
     pub(super) fn jump(&mut self, group: usize, rows: &[Entry]) {
         if let Some(g) = self.index.groups.get(group) {

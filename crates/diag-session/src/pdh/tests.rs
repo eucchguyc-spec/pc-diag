@@ -104,6 +104,51 @@ fn instance(pid: u32, kind: &str) -> String {
 }
 
 #[test]
+fn automatic_target_keeps_one_ranked_alternate_only_when_foreground_is_missing() {
+    let mut data = Activity::default();
+    for (pid, name, used) in [
+        (7, "game", 99.),
+        (8, "browser", 41.),
+        (9, "video", 41.),
+        (10, "system", 98.),
+    ] {
+        data.identify(name, f64::from(pid));
+        data.engine(&instance(pid, "3D"), used);
+    }
+    let mut sample = SessionSample::default();
+    let alternate = data.populate(
+        &mut sample,
+        &Target::Foreground,
+        None,
+        42,
+        &Default::default(),
+    );
+    assert_eq!(sample.top_background_process.as_ref().unwrap().pid, 7);
+    assert_eq!(alternate.unwrap().pid, 8);
+    assert!(
+        data.populate(
+            &mut sample,
+            &Target::Foreground,
+            Some(7),
+            42,
+            &Default::default()
+        )
+        .is_none()
+    );
+    assert_eq!(sample.top_background_process.as_ref().unwrap().pid, 8);
+    // A recycled explicit PID must not obscure a real background candidate.
+    data.populate(
+        &mut sample,
+        &Target::Selected(7, "old".into()),
+        None,
+        42,
+        &Default::default(),
+    );
+    assert!(sample.target_missing);
+    assert_eq!(sample.top_background_process.unwrap().pid, 8);
+}
+
+#[test]
 fn executable_resolution_prefers_foreground_and_excludes_all_matching_instances() {
     let mut data = Activity::default();
     data.identify("遊戲", 50.);

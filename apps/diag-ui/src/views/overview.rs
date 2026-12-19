@@ -14,6 +14,7 @@ pub(super) struct Overview {
     recent: Vec<usize>,
     top_drives: Vec<usize>,
     cpu: shortcuts::Processor,
+    event_severity: Option<Severity>,
 }
 
 impl Overview {
@@ -73,6 +74,10 @@ impl Overview {
             recent,
             top_drives,
             cpu: shortcuts::Processor::from_snapshot(snapshot),
+            event_severity: snapshot
+                .events
+                .as_ref()
+                .and_then(|e| e.incidents.iter().map(|row| row.severity).max()),
         }
     }
 
@@ -180,12 +185,16 @@ impl Overview {
                 for (i, (ui, (page, title, count, note, partial))) in
                     cols.iter_mut().zip(group).enumerate()
                 {
-                    let status = if flags.iter().any(|&(p, _, c)| p == *page && c == RED)
+                    let status = if (*page == Page::Events
+                        && self.event_severity == Some(Severity::Fail))
+                        || flags.iter().any(|&(p, _, c)| p == *page && c == RED)
                         || (*page == Page::Storage
                             && storage.is_some_and(|v| v.iter().any(|d| drive_color(d) == RED)))
                     {
                         RED
-                    } else if count.is_some_and(|n| n > 0) {
+                    } else if count.is_some_and(|n| n > 0)
+                        && (*page != Page::Events || self.event_severity == Some(Severity::Warn))
+                    {
                         AMBER
                     } else if *partial || count.is_none() {
                         BLUE
@@ -316,6 +325,36 @@ impl Overview {
                 }
             });
         }
+        if s.sensors.status.is_active() {
+            sensors::summary(ui, s);
+        }
+        theme::group_gap(ui);
+        theme::section().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            heading(ui, s, Page::Events, l.t("最近事故", "Recent incidents"));
+            if let Some(r) = events {
+                if self.recent.is_empty()
+                    && (!r.summary.permission_warnings.is_empty()
+                        || !r.collection_errors.is_empty())
+                {
+                    theme::label(ui, l.t("事件資料不完整", "Event coverage incomplete"));
+                } else if self.recent.is_empty() {
+                    theme::label(
+                        ui,
+                        l.t("此時間範圍內沒有事故記錄", "No incidents in this period"),
+                    );
+                }
+                for &idx in &self.recent {
+                    let incident = &r.incidents[idx];
+                    if events::incident_row(ui, l, incident, false).clicked() {
+                        timeline.open(idx);
+                        s.send(Action::Go(Page::Events, None));
+                    }
+                }
+            } else {
+                empty(ui, l);
+            }
+        });
         theme::group_gap(ui);
         ui.columns(2, |cols| {
             theme::section()
@@ -368,10 +407,10 @@ impl Overview {
                     }
                 });
         });
-        if platform.is_some() || s.sensors.status.is_active() {
+        if platform.is_some() {
             theme::group_gap(ui);
             if let Some(readiness) = platform.and_then(|p| p.valorant_readiness.as_ref()) {
-                crate::readiness::card(ui, l, readiness, true);
+                crate::readiness::card(ui, l, readiness, true, &s.sensors);
                 theme::group_gap(ui);
             }
             theme::section().show(ui, |ui| {
@@ -413,38 +452,8 @@ impl Overview {
                         Row::Data,
                     );
                 });
-                if s.sensors.status.is_active() {
-                    sensors::summary(ui, s);
-                }
             });
         }
-        theme::group_gap(ui);
-        theme::section().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            heading(ui, s, Page::Events, l.t("最近事故", "Recent incidents"));
-            if let Some(r) = events {
-                if self.recent.is_empty()
-                    && (!r.summary.permission_warnings.is_empty()
-                        || !r.collection_errors.is_empty())
-                {
-                    theme::label(ui, l.t("事件資料不完整", "Event coverage incomplete"));
-                } else if self.recent.is_empty() {
-                    theme::label(
-                        ui,
-                        l.t("此時間範圍內沒有事故記錄", "No incidents in this period"),
-                    );
-                }
-                for &idx in &self.recent {
-                    let incident = &r.incidents[idx];
-                    if events::incident_row(ui, l, incident, false).clicked() {
-                        timeline.open(idx);
-                        s.send(Action::Go(Page::Events, None));
-                    }
-                }
-            } else {
-                empty(ui, l);
-            }
-        });
         warnings(ui, l, &snapshot.warnings);
     }
 }
@@ -486,8 +495,14 @@ fn screens(ui: &mut Ui, s: &mut State, outputs: &[DisplayOutputReport]) {
         return;
     }
     let n = outputs.len().min(3);
+    let primary = outputs.iter().position(|d| d.is_primary);
     ui.columns(n, |cols| {
-        for (col, d) in cols.iter_mut().zip(outputs) {
+        for (index, col) in cols.iter_mut().enumerate() {
+            let d = if index + 1 == n && primary.is_some_and(|p| p >= n) {
+                &outputs[primary.unwrap_or(index)]
+            } else {
+                &outputs[index]
+            };
             let name = d.monitor_name.as_deref().unwrap_or(&d.display_name);
             let (r, res) =
                 col.allocate_exact_size(vec2(col.available_width(), 85.), Sense::click());
@@ -540,11 +555,13 @@ fn screens(ui: &mut Ui, s: &mut State, outputs: &[DisplayOutputReport]) {
             col.vertical_centered(|ui| {
                 ui.add(egui::Label::new(RichText::new(name).size(13.5).color(TEXT)).truncate());
                 ui.label(
-                    RichText::new(if d.current_refresh_hz > 0. {
-                        format!("{:.2} Hz", d.current_refresh_hz)
-                    } else {
-                        NA.into()
-                    })
+                    RichText::new(
+                        if d.current_refresh_hz.is_finite() && d.current_refresh_hz > 0. {
+                            format!("{:.2} Hz", d.current_refresh_hz)
+                        } else {
+                            NA.into()
+                        },
+                    )
                     .monospace()
                     .size(12.5)
                     .color(if d.is_primary { BLUE } else { MUTED }),
@@ -616,7 +633,11 @@ fn drive(ui: &mut Ui, s: &mut State, d: &DriveStorageReport) {
         ui,
         [53., 21., 26.],
         [
-            Cell::new(&d.model),
+            Cell::new(if d.model.trim().is_empty() {
+                format!("PhysicalDrive{}", d.device_index)
+            } else {
+                d.model.clone()
+            }),
             Cell::number(value(temperature, " °C")).tint(MUTED),
             Cell::number(value(health, " / 100")).tint(drive_color(d)),
         ],
