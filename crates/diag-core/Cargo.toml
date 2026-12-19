@@ -25,7 +25,9 @@ toml_edit = "0.25.21"
 
 [target.'cfg(windows)'.dependencies]
 diag-cpu-diag.workspace = true
+sha2 = "0.10"
 thiserror.workspace = true
+zip = { version = "6", default-features = false, features = ["deflate"] }
 windows = { workspace = true, features = [
     "Win32_System_SystemInformation",
     "Win32_System_Kernel",
@@ -44,3 +46,6 @@ windows = { workspace = true, features = [
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tempfile = "3"

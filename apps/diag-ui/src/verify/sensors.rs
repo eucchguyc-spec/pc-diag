@@ -54,14 +54,16 @@ pub(super) fn fixture(s: &mut State, index: usize) {
         ..Default::default()
     });
     let status = match index {
-        0 => PawnioStatus::ActiveManaged,
+        0 | 2 => PawnioStatus::ActiveManaged,
         1 => PawnioStatus::ActiveAttached,
-        2 => PawnioStatus::BlockedByAntiCheat {
-            detected: vec!["vgk".into(), "vgc".into()],
-        },
         _ => PawnioStatus::Disabled,
     };
     s.sensors.transition(status.clone(), &mut s.snapshot);
+    s.sensors.advisory.detected_anti_cheats = if index == 2 {
+        vec!["vgk".into(), "vgc".into()]
+    } else {
+        vec![]
+    };
     if status.is_active() {
         let temp = |label: &str, celsius| TempReading {
             label: label.into(),

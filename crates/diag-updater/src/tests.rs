@@ -138,6 +138,73 @@ fn signed_minimum_only_allows_browser_offer_and_never_starts_install() {
 }
 
 #[test]
+fn signed_manifest_preserves_classic_route_and_binds_every_full_asset_field() {
+    let key = ephemeral();
+    let (cfg, raw, _, payload) = fixture(&key, false);
+    let classic: UpdateManifest = serde_json::from_slice(&raw).unwrap();
+    let mut doc: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+    doc["pawnio_bundle"] = serde_json::json!({
+        "asset_name": classic.asset_name.replace(".zip","-full.zip"),
+        "download_url": classic.download_url.replace(".zip","-full.zip"),
+        "sha256": "a".repeat(64),
+        "size_bytes": 12345,
+        "installer_sha256":diag_model::PAWNIO_INSTALLER_SHA256,
+        "modules_version":diag_model::PAWNIO_MODULES_VERSION
+    });
+    let auth = |doc: &serde_json::Value| {
+        let bytes = serde_json::to_vec(doc).unwrap();
+        let sig = key.sign(&bytes).to_bytes();
+        manifest::authenticate(&bytes, &sig, &key.verifying_key(), &cfg)
+    };
+    assert_eq!(
+        serde_json::from_value::<UpdateManifest>(doc.clone()).unwrap(),
+        classic
+    );
+    let full = auth(&doc).unwrap();
+    assert_eq!(full.0.asset_name, "pc-diag-v888.0.0-windows-x64-full.zip");
+    assert_eq!(full.0.sha256, "a".repeat(64));
+    assert_eq!(full.0.size_bytes, 12345);
+    for (field, bad) in [
+        ("asset_name", "unsafe.zip"),
+        ("download_url", "https://evil.example/installer.zip"),
+        ("sha256", "broken"),
+        ("installer_sha256", "bad"),
+        ("modules_version", "unversioned"),
+    ] {
+        let mut bad_doc = doc.clone();
+        bad_doc["pawnio_bundle"][field] = bad.into();
+        assert!(auth(&bad_doc).is_err(), "{field}");
+    }
+    for (field, next) in [
+        ("installer_sha256", "f".repeat(64)),
+        ("modules_version", "0.2.13".to_owned()),
+    ] {
+        let mut next_doc = doc.clone();
+        next_doc["pawnio_bundle"][field] = next.into();
+        assert_eq!(auth(&next_doc).unwrap().0, classic);
+    }
+    // Even a correctly signed archive cannot claim to be the full package
+    // while omitting its installer.
+    doc["pawnio_bundle"]["size_bytes"] = payload.len().into();
+    doc["pawnio_bundle"]["sha256"] = classic.sha256.into();
+    let root = tempfile::tempdir_in(std::env::current_exe().unwrap().parent().unwrap()).unwrap();
+    let result = commit_release(
+        root.path(),
+        &auth(&doc).unwrap(),
+        |s| download::stream_asset(payload.as_slice(), root.path(), &s.0, &mut |_| Ok(())),
+        || false,
+        |_| panic!("must not prepare hardware"),
+    );
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("UnexpectedBundleContents")
+    );
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn signed_data_only_markers_cannot_authorize_an_application_update() {
     let key = ephemeral();
     let (cfg, raw, _, _) = fixture(&key, false);
@@ -215,6 +282,11 @@ fn no_writes_before_authentication_and_no_install_on_service_error() {
 #[test]
 fn signed_release_end_to_end_with_and_without_pawnio() {
     let key = ephemeral();
+    // CI repeats this test on the actual artifacts before any signing secret
+    // is available. Neither the setup program nor the staged app is executed.
+    if let Some(path) = std::env::var_os("PC_DIAG_QA_RELEASE") {
+        check_built_release(Path::new(&path), &key);
+    }
     for kit in [false, true] {
         let folder =
             tempfile::tempdir_in(std::env::current_exe().unwrap().parent().unwrap()).unwrap();
@@ -274,6 +346,63 @@ fn signed_release_end_to_end_with_and_without_pawnio() {
             assert!(!root.join(name).exists());
         }
     }
+}
+
+fn check_built_release(dir: &Path, key: &SigningKey) {
+    let raw = fs::read(dir.join("manifest.json")).unwrap();
+    let sig = key.sign(&raw).to_bytes();
+    let signed =
+        manifest::authenticate(&raw, &sig, &key.verifying_key(), &UpdateConfig::default()).unwrap();
+    assert!(signed.0.asset_name.ends_with("-windows-x64-full.zip"));
+    let classic: UpdateManifest = serde_json::from_slice(&raw).unwrap();
+    assert!(classic.asset_name.ends_with("-windows-x64.zip"));
+    let folder = tempfile::tempdir_in(std::env::current_exe().unwrap().parent().unwrap()).unwrap();
+    let root = folder.path();
+    let kit = root.join("drivers/pawnio");
+    fs::create_dir_all(&kit).unwrap();
+    for file in ["PawnIO.sys", "PawnIOLib.dll", "IntelMSR.bin"] {
+        fs::write(kit.join(file), b"user file").unwrap();
+    }
+    fs::write(
+        root.join("config.toml"),
+        b"[kernel_sensors]\nauto_enable=false",
+    )
+    .unwrap();
+    for item in [Verified(classic), signed] {
+        let result = commit_release(
+            root,
+            &item,
+            |s| {
+                let file = File::open(dir.join(&s.0.asset_name))?;
+                download::stream_asset(file, root, &s.0, &mut |_| Ok(()))
+            },
+            || false,
+            |overwrite_driver| {
+                assert!(!overwrite_driver);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(matches!(result, UpdateState::ReadyToRestart { .. }));
+        cleanup_old_artifacts(root);
+        assert_eq!(
+            root.join("redist/PawnIO_setup.exe").is_file(),
+            item.0.asset_name.ends_with("-full.zip")
+        );
+        for file in ["PawnIO.sys", "PawnIOLib.dll", "IntelMSR.bin"] {
+            assert_eq!(fs::read(kit.join(file)).unwrap(), b"user file");
+        }
+        assert_eq!(
+            fs::read(root.join("config.toml")).unwrap(),
+            b"[kernel_sensors]\nauto_enable=false"
+        );
+    }
+    for (name, _) in diag_model::PAWNIO_MODULES {
+        assert!(kit.join(name).is_file());
+    }
+    assert!(kit.join("COPYING-Modules.txt").is_file());
+    assert!(kit.join("THIRD_PARTY_NOTICES.md").is_file());
+    assert!(kit.join("PawnIO.Modules-0.2.12-source.zip").is_file());
 }
 
 #[test]

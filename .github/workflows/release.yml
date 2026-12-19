@@ -43,12 +43,25 @@ jobs:
           cargo build --release --workspace --locked
           if ($LASTEXITCODE -ne 0) { throw 'Release build failed' }
 
-      - name: Package explicit release inputs
-        env:
-          WITH_PAWNIO: ${{ vars.BUNDLE_PAWNIO == 'true' }}
+      - name: Verify upstream PawnIO inputs and build app-only and full packages
         run: |
-          $bundle = ($env:WITH_PAWNIO -eq 'true') -and (Test-Path -LiteralPath 'drivers/pawnio' -PathType Container)
-          .\scripts\release-bundle.ps1 -Tag $env:TAG -Repository $env:GITHUB_REPOSITORY -BundlePawnio:$bundle
+          .\scripts\release-bundle.ps1 -Tag $env:TAG -Repository $env:GITHUB_REPOSITORY
+          $link = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG"
+          $stem = "pc-diag-$env:TAG-windows-x64"
+          @(
+            "### Windows x64"
+            ""
+            "- [完整版 ZIP]($link/$stem-full.zip) · 含原版 PawnIO 2.2.0 互動安裝程式、6 個感測器模組、授權聲明及對應原始碼。安裝驅動由你選擇。"
+            "- [純程式 ZIP]($link/$stem.zip) · 保留既有 PawnIO 套件，供舊版更新器使用。"
+            ""
+            (Get-Content -LiteralPath release-notes.md -Raw -Encoding UTF8)
+          ) | Set-Content -LiteralPath target/release-body.md -Encoding utf8NoBOM
+
+      - name: Exercise classic and full packages in an isolated update directory
+        run: |
+          $env:PC_DIAG_QA_RELEASE = (Resolve-Path -LiteralPath target/release-assets).Path
+          cargo test --workspace --locked --lib signed_release_end_to_end_with_and_without_pawnio
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged update test failed' }
 
       - name: Sign original bytes and verify the embedded public key
         env:
@@ -65,16 +78,17 @@ jobs:
           $published = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .tag_name'
           if ($LASTEXITCODE -ne 0 -or $env:TAG -cin @($published)) { throw 'Release history unavailable or tag already published' }
 
-      - name: Upload all three files as a draft
+      - name: Upload both archives, manifest and signature as a draft
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
-          body_path: release-notes.md
+          body_path: target/release-body.md
           draft: true
           prerelease: false
           fail_on_unmatched_files: true
           files: |
             target/release-assets/pc-diag-${{ github.ref_name }}-windows-x64.zip
+            target/release-assets/pc-diag-${{ github.ref_name }}-windows-x64-full.zip
             target/release-assets/manifest.json
             target/release-assets/manifest.json.sig
 
@@ -86,8 +100,9 @@ jobs:
           $TAG = $env:TAG
           function Test-ReleaseAssets([bool]$Draft) {
             $r = gh release view $TAG --json tagName,isDraft,isPrerelease,assets | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0 -or $r.tagName -cne $TAG -or $r.isDraft -ne $Draft -or $r.isPrerelease -or $r.assets.Count -ne 3) { throw 'Unexpected release state' }
-            foreach ($name in "pc-diag-$TAG-windows-x64.zip",'manifest.json','manifest.json.sig') {
+            $expected = "pc-diag-$TAG-windows-x64.zip","pc-diag-$TAG-windows-x64-full.zip",'manifest.json','manifest.json.sig'
+            if ($LASTEXITCODE -ne 0 -or $r.tagName -cne $TAG -or $r.isDraft -ne $Draft -or $r.isPrerelease -or $r.assets.Count -ne $expected.Count) { throw 'Unexpected release state' }
+            foreach ($name in $expected) {
               $file = Get-Item -LiteralPath "target/release-assets/$name"
               $asset = @($r.assets | Where-Object name -CEQ $name)
               if ($asset.Count -ne 1 -or $file.Length -le 0 -or $asset[0].size -ne $file.Length -or $asset[0].state -ne 'uploaded') { throw "Invalid upload $name" }

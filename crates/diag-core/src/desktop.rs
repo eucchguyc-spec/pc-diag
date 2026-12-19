@@ -110,13 +110,21 @@ fn processes() -> io::Result<Vec<ProcessInfo>> {
 }
 
 pub(crate) fn pick(kind: FileKind) -> io::Result<Option<PathBuf>> {
-    let filter: Vec<u16> = match kind {
-        FileKind::Snapshot(_) => "JSON (*.json)\0*.json\0\0",
-        FileKind::Scan => "pc-diag (*.bin)\0*.bin\0\0",
-        FileKind::MemtestXml => "MemTest86 XML (*.xml)\0*.xml\0\0",
+    match kind {
+        FileKind::Snapshot(_) => pick_file("JSON", "json"),
+        FileKind::Scan => pick_file("pc-diag", "bin"),
+        FileKind::MemtestXml => pick_file("MemTest86 XML", "xml"),
     }
-    .encode_utf16()
-    .collect();
+}
+
+pub fn pick_pawnio_zip() -> io::Result<Option<PathBuf>> {
+    pick_file("PawnIO.Modules", "zip")
+}
+
+fn pick_file(label: &str, ext: &str) -> io::Result<Option<PathBuf>> {
+    let filter: Vec<u16> = format!("{label} (*.{ext})\0*.{ext}\0\0")
+        .encode_utf16()
+        .collect();
     let mut name = vec![0u16; 32768];
     let mut ofn = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
@@ -146,11 +154,6 @@ pub(crate) fn pick(kind: FileKind) -> io::Result<Option<PathBuf>> {
         .position(|&c| c == 0)
         .ok_or(io::ErrorKind::InvalidData)?;
     let path = PathBuf::from(OsString::from_wide(&name[..end]));
-    let ext = match kind {
-        FileKind::Snapshot(_) => "json",
-        FileKind::Scan => "bin",
-        FileKind::MemtestXml => "xml",
-    };
     if !path
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(ext))

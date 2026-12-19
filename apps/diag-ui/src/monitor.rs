@@ -221,17 +221,13 @@ impl Monitor {
                     actions.push(Action::SensorPeriod(value));
                 }
             }
-            if panel.blocked() {
-                ui.add_space(6.);
-                if ui
-                    .add_enabled(
-                        !panel.checking,
-                        Button::new(l.t("重新檢查服務", "Recheck services")),
-                    )
+            if !panel.show_setup
+                && panel.can_import()
+                && ui
+                    .button(l.t("匯入模組 ZIP", "Import module ZIP"))
                     .clicked()
-                {
-                    actions.push(Action::RecheckGate);
-                }
+            {
+                actions.push(Action::ImportPawnio);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(report) = &self.source {

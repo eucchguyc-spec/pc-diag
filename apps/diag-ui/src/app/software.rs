@@ -93,6 +93,9 @@ impl Desktop {
             || self.picker.is_some()
             || self.state.picker.is_some()
             || self.state.gallery.visible
+            || self.state.sensors.importing
+            || self.state.sensors.consent.is_some()
+            || self.state.sensors.review.is_some()
             || self.state.navigation.visible()
             || self.lookup.visible()
             || self.state.stopping

@@ -78,6 +78,7 @@ pub fn show(ctx: &Context, state: &mut State) {
         .exact_height(HEIGHT)
         .frame(Frame::new().fill(SIDEBAR))
         .show(ctx, |ui| toolbar(ui, state));
+    crate::sensors::guidance(ctx, state);
     if state.busy()
         || state.jump_notice.is_some()
         || state.error.is_some()
@@ -568,7 +569,7 @@ fn sensor_switch(ui: &mut Ui, s: &mut State, left: f32, right: &mut f32, y: f32)
         &status,
         9.,
         12.,
-        if panel.blocked() || color == RED || color == AMBER {
+        if color == RED || color == AMBER {
             color
         } else {
             MUTED

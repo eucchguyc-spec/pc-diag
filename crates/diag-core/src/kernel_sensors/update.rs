@@ -30,22 +30,23 @@ impl Drop for Lease {
 impl DiagController {
     /// Keep all clones unable to activate PawnIO from the start of teardown
     /// until the process exits or a failed replacement explicitly releases it.
-    pub fn prepare_sensors_for_update(&self, includes_pawnio: bool) -> io::Result<()> {
+    pub fn prepare_sensors_for_update(&self, replaces_driver_files: bool) -> io::Result<()> {
         let base = self.paths.base().to_owned();
         self.sensors.prepare(RELEASE_LIMIT, move |was_active| {
-            // Both managed and attached sessions require a post-close check.
-            // A dormant controller also needs to check when shipping a kit.
-            if !was_active && !includes_pawnio {
+            // Always confirm managed teardown. Only legacy packages which
+            // can replace a driver image need to inspect external services.
+            if !was_active && !replaces_driver_files {
                 return Ok(());
             }
-            let driver = diag_platform::kernel_sensors::service_after_shutdown()
-                .map_err(io::Error::other)?;
+            let driver =
+                diag_platform::kernel_sensors::service_after_shutdown(replaces_driver_files)
+                    .map_err(io::Error::other)?;
             check_service(driver.as_deref(), &base)
         })
     }
 
     /// A failed install leaves all sensors disabled. Only an explicit request
-    /// may start another session, including a fresh anti-cheat safety check.
+    /// may start another session, including a fresh service advisory.
     pub fn resume_sensors_after_failed_update(&self) {
         lock(&self.sensors.slot).updating = false;
     }

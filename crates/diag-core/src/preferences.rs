@@ -153,12 +153,46 @@ impl UiPreferences {
 }
 
 impl DiagController {
+    /// Called off the UI thread. Migrate the old key in the same atomic edit
+    /// so a saved switch can never be shadowed by an earlier preference.
+    pub fn save_pawnio_auto_enable(&self, enabled: bool) -> io::Result<()> {
+        edit(&writer(), &self.paths, "kernel_sensors", |table| {
+            table.remove("enable_on_startup");
+            table.remove("block_on_anticheat");
+            assign(table, "auto_enable", enabled);
+        })
+    }
+
     pub fn save_preferences(&self, prefs: UiPreferences) -> io::Result<TaskHandle> {
         let paths = self.paths.clone();
         TaskHandle::start("diag-settings", move |_, _| {
             prefs.save(&paths)?;
             Ok(DiagEvent::Done)
         })
+    }
+}
+
+#[test]
+#[cfg(windows)]
+fn pawnio_switch_migrates_old_settings_and_preserves_other_sections() {
+    let dir = tempfile::tempdir_in(std::env::current_exe().unwrap().parent().unwrap()).unwrap();
+    let paths = PortablePaths::new(dir.path());
+    let fresh = AppConfig::default().kernel_sensors;
+    assert!(
+        fresh.auto_enable && fresh.auto_prompt_bundled_installer && !fresh.strict_module_hash_only
+    );
+    fs::write(paths.config(),"[kernel_sensors]\nenable_on_startup=false\nblock_on_anticheat=true\nstrict_module_hash_only=true\n[other]\nsetting=7 # leave this\n").unwrap();
+    let config = AppConfig::load(&paths, false).unwrap();
+    assert!(!config.kernel_sensors.auto_enable);
+    let ctrl = DiagController::new(config, paths.clone());
+    for enabled in [true, false] {
+        ctrl.save_pawnio_auto_enable(enabled).unwrap();
+        let raw = fs::read_to_string(paths.config()).unwrap();
+        assert!(raw.contains("setting=7 # leave this"));
+        assert!(!raw.contains("enable_on_startup") && !raw.contains("block_on_anticheat"));
+        let config = AppConfig::load(&paths, false).unwrap().kernel_sensors;
+        assert_eq!(config.auto_enable, enabled);
+        assert!(config.strict_module_hash_only);
     }
 }
 
@@ -196,7 +230,7 @@ fn preferences_keep_legacy_custom_settings_and_never_overwrite_bad_toml() {
     assert_eq!(fs::read_to_string(paths.config()).unwrap(), "[broken");
     for text in [
         "[ui]\nlocal_time='yes'",
-        "[kernel_sensors]\nblock_on_anticheat=false",
+        "[kernel_sensors]\nauto_enable='yes'",
     ] {
         fs::write(paths.config(), text).unwrap();
         assert!(prefs.clone().save(&paths).is_err());

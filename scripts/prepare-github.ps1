@@ -1,5 +1,5 @@
 # One-time setup after GitHub CLI login. No push, commit, tag, publication,
-# visibility change, secret replacement, or bundle opt-in.
+# visibility change or secret replacement.
 [CmdletBinding()]
 param([switch]$CreatePrivate, [switch]$SetSigningSecret)
 Set-StrictMode -Version Latest
@@ -87,12 +87,9 @@ try {
         $names=@(& $gh secret list --repo $repo --json name --jq '.[].name')
         if($LASTEXITCODE -ne 0 -or $names -notcontains $secret){throw 'Secret not confirmed'}
     }
-    $bundle=& $gh variable list --repo $repo --json name,value --jq '.[] | select(.name=="BUNDLE_PAWNIO") | .value'
-    if($LASTEXITCODE -ne 0){throw 'Unable to check BUNDLE_PAWNIO'}
     $branch=if ($info.defaultBranchRef) {$info.defaultBranchRef.name} else {'(empty repository)'}
     "$project $($info.visibility) default=$branch"
     "$secret present="+($names -contains $secret)
-    "BUNDLE_PAWNIO enabled="+($bundle -eq 'true')
 } finally {
     $env:GH_HOST=$previousHost
     Pop-Location

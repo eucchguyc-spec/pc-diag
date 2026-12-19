@@ -154,10 +154,7 @@ pub(super) fn run(action: Action, base: &Path, out: &mut dyn Write) -> Result<()
                 if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
                     return Err(failed("Confirmation required. Pass --yes to install."));
                 }
-                write!(
-                    out,
-                    "Install both executables and any bundled PawnIO files? [y/N] "
-                )?;
+                write!(out, "Install the pc-diag update? [y/N] ")?;
                 out.flush()?;
                 let mut input = String::new();
                 io::stdin().read_line(&mut input)?;

@@ -106,7 +106,8 @@ fn same_file(first: &Path, second: &Path) -> io::Result<bool> {
 }
 
 #[cfg(windows)]
-pub(crate) fn file_id(path: &Path) -> io::Result<(u32, u32, u32)> {
+#[doc(hidden)]
+pub fn file_id(path: &Path) -> io::Result<(u32, u32, u32)> {
     use std::{
         fs::OpenOptions,
         os::windows::{fs::OpenOptionsExt, io::AsRawHandle},

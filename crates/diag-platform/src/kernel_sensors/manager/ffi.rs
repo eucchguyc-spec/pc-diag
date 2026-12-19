@@ -3,7 +3,9 @@
 use super::{super::trust::Assets, Connection};
 use libloading::{
     Library,
-    os::windows::{LOAD_LIBRARY_SEARCH_SYSTEM32, Library as WinLibrary},
+    os::windows::{
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, Library as WinLibrary,
+    },
 };
 use std::{
     collections::BTreeMap,
@@ -47,12 +49,18 @@ impl PawnioLibrary {
         if !path.is_absolute() {
             return Err("PawnIO:DllPath".into());
         }
-        // SAFETY: Assets pins the verified official executable image at its
-        // absolute path. Resolve dependencies exclusively in System32.
-        let library: Library =
-            unsafe { WinLibrary::load_with_flags(path, LOAD_LIBRARY_SEARCH_SYSTEM32) }
-                .map_err(|_| "PawnIO:LoadLibrary")?
-                .into();
+        // Assets pins the verified official executable image at its
+        // absolute path. Only the protected system install may supply sibling
+        // dependencies. A writable portable directory never joins the search.
+        let flags = if assets.is_system_dll() {
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32
+        } else {
+            LOAD_LIBRARY_SEARCH_SYSTEM32
+        };
+        // SAFETY: load_with_flags calls LoadLibraryExW with the pinned path.
+        let library: Library = unsafe { WinLibrary::load_with_flags(path, flags) }
+            .map_err(|_| "PawnIO:LoadLibrary")?
+            .into();
         // SAFETY: WINAPI signatures as declared in the official header.
         // Function pointers are private and retained with the loaded module.
         let (open, load, execute, close) = unsafe {
@@ -201,7 +209,8 @@ impl Modules {
             }
         };
         // SAFETY: fresh validated handle and exact byte length of a pinned
-        // signed module. The library consumes the byte slice synchronously.
+        // reviewed module. The official driver must accept the module's own
+        // signature. The library consumes the byte slice synchronously.
         let code = unsafe { (lib.load)(handle.as_ptr(), bytes.as_ptr(), bytes.len()) };
         if code < 0 {
             if let Err(e) = lib.close(handle) {

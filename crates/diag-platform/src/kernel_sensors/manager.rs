@@ -6,12 +6,12 @@ mod scm;
 pub use scm::service_after_shutdown;
 
 use super::{decoders::Decoders, trust::Assets};
-use diag_model::{KernelSensorSnapshot, PawnioStatus};
+use diag_model::{KernelSensorSnapshot, PawnioAdvisory, PawnioStatus};
 pub(super) use ffi::Modules;
 pub(super) use locks::IsabusMutexGuard;
 use std::{path::Path, time::SystemTime};
 
-const BLOCKERS: [&str; 8] = [
+const MONITORED_SERVICES: [&str; 8] = [
     "vgk",
     "vgc",
     "EasyAntiCheat",
@@ -25,7 +25,7 @@ const BLOCKERS: [&str; 8] = [
 fn detect(mut query: impl FnMut(&str) -> Result<bool, String>) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
     let mut failure = None;
-    for name in BLOCKERS {
+    for name in MONITORED_SERVICES {
         match query(name) {
             Ok(true) => found.push(name.to_owned()),
             Ok(false) => {}
@@ -48,16 +48,29 @@ pub fn detect_active_anticheat() -> Result<Vec<String>, String> {
 }
 
 fn failed(reason: String) -> PawnioStatus {
+    if reason.ends_with(":0x80070005") || reason.ends_with(":0x800702E4") {
+        return PawnioStatus::RequiresElevation;
+    }
     PawnioStatus::LoadFailed { reason }
 }
 
-fn gate(result: Result<Vec<String>, String>) -> Result<(), PawnioStatus> {
-    let detected = result.map_err(failed)?;
-    if detected.is_empty() {
-        Ok(())
-    } else {
-        Err(PawnioStatus::BlockedByAntiCheat { detected })
+fn advisory(result: Result<Vec<String>, String>) -> PawnioAdvisory {
+    match result {
+        Ok(detected_anti_cheats) => PawnioAdvisory {
+            detected_anti_cheats,
+            ..Default::default()
+        },
+        Err(reason) => PawnioAdvisory {
+            detection_error: Some(reason),
+            ..Default::default()
+        },
     }
+}
+
+/// Read service status only. Neither matches nor incomplete coverage are a
+/// substitute for the operating system's actual device access decision.
+pub fn pawnio_advisory() -> PawnioAdvisory {
+    advisory(detect_active_anticheat())
 }
 
 trait Control {
@@ -80,10 +93,11 @@ struct Activation<S: Control, C: Connection> {
 
 impl<S: Control, C: Connection> Activation<S, C> {
     fn open(
-        mut check: impl FnMut() -> Result<Vec<String>, String>,
+        warnings: &mut PawnioAdvisory,
+        check: impl FnOnce() -> Result<Vec<String>, String>,
         prepare: impl FnOnce() -> Result<(Option<S>, C), PawnioStatus>,
     ) -> Result<Self, PawnioStatus> {
-        gate(check())?;
+        *warnings = advisory(check());
         let (owner, connection) = prepare()?;
         // Establish Drop before the first fallible operation on a new service.
         let mut this = Self {
@@ -96,10 +110,8 @@ impl<S: Control, C: Connection> Activation<S, C> {
             connection: Some(connection),
         };
         let opened = (|| {
-            gate(check())?;
             if let Some(service) = &this.owner {
                 service.start().map_err(failed)?;
-                gate(check())?;
             }
             this.connection
                 .as_mut()
@@ -112,18 +124,6 @@ impl<S: Control, C: Connection> Activation<S, C> {
             return Err(reason);
         }
         Ok(this)
-    }
-
-    fn recheck(&mut self, check: impl FnOnce() -> Result<Vec<String>, String>) -> PawnioStatus {
-        if self.status.is_active()
-            && let Err(reason) = gate(check())
-        {
-            self.status = match self.shutdown() {
-                Ok(()) => reason,
-                Err(e) => failed(e),
-            };
-        }
-        self.status.clone()
     }
 
     fn shutdown(&mut self) -> Result<(), String> {
@@ -162,31 +162,99 @@ impl<S: Control, C: Connection> Drop for Activation<S, C> {
 pub struct PawnioSession {
     active: Activation<scm::Created, Modules>,
     decoders: Decoders,
+    warnings: PawnioAdvisory,
+    checked: std::time::Instant,
+}
+
+/// Passive UI inventory never maps a DLL, opens a device or starts a service.
+pub fn inspect_pawnio(exe_dir: &Path) -> PawnioStatus {
+    let inventory = || {
+        let attached = scm::attached_driver().map_err(failed)?;
+        let assets = Assets::discover(exe_dir, attached.as_deref())?;
+        Ok(assets.readiness(true))
+    };
+    inventory().unwrap_or_else(|status| status)
+}
+
+fn prepare_connection(assets: Assets, attached: Option<&Path>) -> Result<Modules, PawnioStatus> {
+    // Discovery may take time. Recheck the selected service image
+    // immediately before mapping the verified library.
+    if scm::attached_driver().map_err(failed)?.as_deref() != attached {
+        return Err(failed("PawnIO:ServiceChanged".into()));
+    }
+    Modules::prepare(assets).map_err(failed)
+}
+
+fn check_endpoint(assets: Assets, attached: Option<&Path>) -> Result<(), PawnioStatus> {
+    if assets.managed_driver().is_some() {
+        return Ok(());
+    }
+    let mut modules = prepare_connection(assets, attached)?;
+    probe_connection(&mut modules)
+}
+
+fn probe_connection(connection: &mut impl Connection) -> Result<(), PawnioStatus> {
+    let result = connection.connect();
+    connection.disconnect().map_err(failed)?;
+    result.map_err(failed)
+}
+
+/// Explicit CLI check of the installed endpoint only. No module load,
+/// sensor I/O, portable service creation, stop or delete.
+pub fn probe_pawnio(exe_dir: &Path) -> PawnioStatus {
+    let probe = || {
+        let attached = scm::attached_driver().map_err(failed)?;
+        let assets = Assets::discover(exe_dir, attached.as_deref())?;
+        let status = assets.readiness(true);
+        check_endpoint(assets, attached.as_deref())?;
+        Ok(status)
+    };
+    probe().unwrap_or_else(|status| status)
 }
 
 impl PawnioSession {
     pub fn open(exe_dir: &Path) -> Result<Self, PawnioStatus> {
-        let active = Activation::open(detect_active_anticheat, || {
+        Self::open_with_policy(exe_dir, false, &mut PawnioAdvisory::default())
+    }
+
+    pub fn open_with_policy(
+        exe_dir: &Path,
+        strict: bool,
+        warnings: &mut PawnioAdvisory,
+    ) -> Result<Self, PawnioStatus> {
+        let mut system = None;
+        let mut custom = Vec::new();
+        let active = Activation::open(warnings, detect_active_anticheat, || {
             let attached = scm::attached_driver().map_err(failed)?;
-            let assets = Assets::open(exe_dir, attached.as_deref())?;
-            let driver = assets.driver_path().to_owned();
-            // Signature verification can take time. Recheck before DLL load
-            // and reject service-image changes during validation.
-            gate(detect_active_anticheat())?;
-            if scm::attached_driver().map_err(failed)? != attached {
-                return Err(failed("PawnIO:ServiceChanged".into()));
+            let assets = Assets::discover(exe_dir, attached.as_deref())?;
+            custom = assets.custom_modules();
+            match assets.readiness(strict) {
+                PawnioStatus::ReadySystem { .. } | PawnioStatus::ReadyPortableLocal { .. } => {}
+                status => {
+                    check_endpoint(assets, attached.as_deref())?;
+                    return Err(status);
+                }
             }
-            let connection = Modules::prepare(assets).map_err(failed)?;
-            let owner = if attached.is_none() {
-                Some(scm::Created::create(&driver).map_err(failed)?)
-            } else {
-                None
-            };
+            system = assets.active_system();
+            let driver = assets.managed_driver().map(Path::to_owned);
+            let connection = prepare_connection(assets, attached.as_deref())?;
+            let owner = driver
+                .as_deref()
+                .map(scm::Created::create)
+                .transpose()
+                .map_err(failed)?;
             Ok((owner, connection))
-        })?;
+        });
+        warnings.custom_modules = custom;
+        let mut active = active?;
+        if let Some(status) = system {
+            active.status = status;
+        }
         Ok(Self {
             active,
             decoders: Decoders::default(),
+            warnings: warnings.clone(),
+            checked: std::time::Instant::now(),
         })
     }
 
@@ -194,14 +262,25 @@ impl PawnioSession {
         self.active.status.clone()
     }
 
-    /// A service-only check also runs when live sensor sampling is paused.
-    pub fn check_gate(&mut self) -> PawnioStatus {
-        self.active.recheck(detect_active_anticheat)
+    pub fn advisory(&self) -> &PawnioAdvisory {
+        &self.warnings
+    }
+
+    /// Refresh an advisory periodically, including when sampling is paused.
+    pub fn refresh_advisory(&mut self) -> PawnioStatus {
+        if self.checked.elapsed() >= std::time::Duration::from_secs(1) {
+            let mut current = pawnio_advisory();
+            current.custom_modules = std::mem::take(&mut self.warnings.custom_modules);
+            self.warnings = current;
+            self.checked = std::time::Instant::now();
+        }
+        self.status()
     }
 
     pub fn poll(&mut self) -> KernelSensorSnapshot {
         let mut snapshot = KernelSensorSnapshot {
-            status: self.check_gate(),
+            status: self.refresh_advisory(),
+            advisory: self.warnings.clone(),
             sampled_at_utc: SystemTime::now().into(),
             ..Default::default()
         };
@@ -234,7 +313,7 @@ impl PawnioSession {
         &mut self,
         map: &diag_model::CpuTopologyMap,
     ) -> Option<diag_model::CpuDiagTelemetry> {
-        if !self.check_gate().is_active() {
+        if !self.refresh_advisory().is_active() {
             return None;
         }
         let modules = self.active.connection.as_mut()?;

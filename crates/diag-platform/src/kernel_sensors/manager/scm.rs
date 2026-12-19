@@ -84,10 +84,13 @@ pub(super) fn attached_driver() -> Result<Option<PathBuf>, String> {
 /// Only query the SCM after all handles owned by this instance have gone.
 /// An identically named service still present, pending deletion or owned by
 /// a second process cannot be treated as our disposable service.
-pub fn service_after_shutdown() -> Result<Option<PathBuf>, String> {
+pub fn service_after_shutdown(check_shared_image: bool) -> Result<Option<PathBuf>, String> {
     let scm = manager(SC_MANAGER_CONNECT)?;
     if query(&scm, "pc_diag_pawnio", 0)?.is_some() {
         return Err("PawnIO:ManagedServiceStillPresent".into());
+    }
+    if !check_shared_image {
+        return Ok(None);
     }
     read_driver(&scm)
 }

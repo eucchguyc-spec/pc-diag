@@ -3,7 +3,7 @@
 use crate::{DiagController, DiagEvent, TaskProgress};
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use diag_model::{CpuDiagTelemetry, CpuTopologyMap};
-use diag_model::{KernelSensorSnapshot, PawnioStatus, SystemSnapshot};
+use diag_model::{KernelSensorSnapshot, PawnioAdvisory, PawnioStatus, SystemSnapshot};
 use diag_platform::kernel_sensors::PawnioSession;
 use std::{
     io,
@@ -36,6 +36,7 @@ struct Slot {
 
 #[derive(Debug, Default)]
 struct Events {
+    advisory: PawnioAdvisory,
     status: PawnioStatus,
     generation: u64,
     subscribers: Vec<Sender<DiagEvent>>,
@@ -117,7 +118,7 @@ impl Worker {
         events: Arc<Mutex<Events>>,
         live: bool,
         interval: Duration,
-        open: impl Fn() -> Result<S, PawnioStatus> + Send + 'static,
+        open: impl Fn(&mut PawnioAdvisory) -> Result<S, PawnioStatus> + Send + 'static,
     ) -> io::Result<Self> {
         let (tx, rx) = unbounded();
         let stopping = Arc::new(AtomicBool::new(false));
@@ -237,19 +238,18 @@ impl DiagController {
         lock(&self.sensors.events).status.clone()
     }
 
-    /// A recheck updates inactive UI and tree consumers together. Never let a
-    /// slow SCM query supersede a newer session or activate the driver.
-    pub fn recheck_pawnio_gate(&self) -> PawnioStatus {
-        let (epoch, status) = self.sensors.identity();
-        if !matches!(status, PawnioStatus::BlockedByAntiCheat { .. }) {
-            return status;
+    pub fn pawnio_advisory(&self) -> PawnioAdvisory {
+        lock(&self.sensors.events).advisory.clone()
+    }
+
+    /// Only the desktop startup path requests this. Inventory, snapshots and
+    /// background UI views never implicitly start the driver.
+    pub fn request_pawnio_startup(&self) -> io::Result<bool> {
+        if !self.config.kernel_sensors.auto_enable {
+            return Ok(false);
         }
-        let checked = crate::recheck_pawnio_gate();
-        let mut events = lock(&self.sensors.events);
-        if epoch == events.generation && checked != events.status {
-            events.status(checked);
-        }
-        events.status.clone()
+        self.request_pawnio_enabled(true)?;
+        Ok(true)
     }
 
     fn enable(&self, enabled: bool, reply: Option<Reply>) -> io::Result<()> {
@@ -262,17 +262,20 @@ impl DiagController {
         }
         if slot.worker.is_none() && enabled {
             let base = self.paths.base().to_owned();
+            let strict = self.config.kernel_sensors.strict_module_hash_only;
             slot.worker = Some(Worker::start(
                 self.sensors.events.clone(),
                 slot.live,
                 Duration::from_millis(self.config.kernel_sensors.poll_interval_ms),
-                move || PawnioSession::open(&base),
+                move |warnings| PawnioSession::open_with_policy(&base, strict, warnings),
             )?);
         }
         if let Some(worker) = &slot.worker {
             worker.send(Command::Enable(enabled, reply))
         } else {
-            lock(&self.sensors.events).status(PawnioStatus::Disabled);
+            let mut events = lock(&self.sensors.events);
+            events.advisory = PawnioAdvisory::default();
+            events.status(PawnioStatus::Disabled);
             if let Some(tx) = reply {
                 let _ = tx.send(Ok(PawnioStatus::Disabled));
             }

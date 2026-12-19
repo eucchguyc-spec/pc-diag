@@ -125,7 +125,9 @@ pub use controller::{DiagController, DiagEvent, TaskHandle};
 pub use correlate::{VolumeMap, correlate};
 pub use diag_events::format_delta_ms;
 #[cfg(windows)]
-pub use diag_platform::kernel_sensors::recheck_pawnio_gate;
+pub use diag_platform::kernel_sensors::{inspect_pawnio, pawnio_advisory, run_pawnio_installer};
+#[cfg(windows)]
+mod pawnio_import;
 #[cfg(windows)]
 pub use diag_session::{
     PickerUpdate, WindowPickerSession, enumerate_visible_windows, start_click_window_picker,
@@ -137,12 +139,16 @@ pub use export::{
 };
 pub use paths::PortablePaths;
 #[cfg(windows)]
+pub use pawnio_import::{ModuleImportError, ModuleImportReport, import_pawnio_modules_zip};
+#[cfg(windows)]
 pub mod security;
 mod surface;
 pub use surface::{SurfaceCell, SurfaceMap};
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
-pub use desktop::{Export, FileKind, ProcessInfo, report_startup_error, title_bar_visible};
+pub use desktop::{
+    Export, FileKind, ProcessInfo, pick_pawnio_zip, report_startup_error, title_bar_visible,
+};
 mod preferences;
 pub use preferences::UiPreferences;

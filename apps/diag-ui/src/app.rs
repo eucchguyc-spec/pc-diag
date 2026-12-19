@@ -21,6 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod pawnio;
 mod software;
 
 pub struct Desktop {
@@ -29,7 +30,10 @@ pub struct Desktop {
     device_stop: Option<std::thread::JoinHandle<()>>,
     device_start: bool,
     sensor_events: crossbeam_channel::Receiver<DiagEvent>,
-    recheck: Option<std::thread::JoinHandle<diag_model::PawnioStatus>>,
+    pawnio_files: Option<pawnio::Worker>,
+    pawnio_consent: Option<std::thread::JoinHandle<io::Result<()>>>,
+    pawnio_setting: pawnio::Preference,
+    elevated_launched: bool,
     controller: DiagController,
     state: State,
     charts: Charts,
@@ -103,8 +107,16 @@ impl Desktop {
         state.sensors.interval_ms = config.kernel_sensors.poll_interval_ms;
         state.monitor.interval_ms = config.sensors.poll_interval_ms;
         state.cpu.config = config.cpu_diag.clone();
-        if allow_save && config.kernel_sensors.enable_on_startup {
-            state.send(Action::Pawnio(true));
+        state.sensors.auto_enable = config.kernel_sensors.auto_enable;
+        state.sensors.auto_prompt = config.kernel_sensors.auto_prompt_bundled_installer;
+        state.sensors.strict = config.kernel_sensors.strict_module_hash_only;
+        if allow_save && !cfg!(test) {
+            let once = admin && std::env::args_os().any(|arg| arg == "--enable-pawnio-once");
+            if once {
+                state.send(Action::RetryPawnio);
+            } else if state.sensors.auto_enable {
+                state.send(Action::PawnioStartup);
+            }
         }
         if refresh {
             state.send(Action::Refresh);
@@ -128,7 +140,10 @@ impl Desktop {
             device_start: !(cfg!(debug_assertions)
                 && std::env::args_os().any(|a| a == "--verify-ui")),
             sensor_events: controller.kernel_sensor_events(),
-            recheck: None,
+            pawnio_files: None,
+            pawnio_consent: None,
+            pawnio_setting: Default::default(),
+            elevated_launched: false,
             controller,
             state,
             timeline: Default::default(),
@@ -176,7 +191,10 @@ impl Desktop {
             && self.state.job.is_none()
             && self.saving.is_none()
             && self.picker.is_none()
-            && self.recheck.is_none()
+            && self.pawnio_consent.is_none()
+            && !self.pawnio_setting.busy()
+            && self.pawnio_files.is_none()
+            && self.state.sensors.review.is_none()
             && self.state.sensors.pending.is_none()
             && self.auxiliary.is_empty()
             && self.volume_query.is_none()
@@ -265,7 +283,11 @@ impl Desktop {
     }
 
     fn dispatch(&mut self, action: Action) -> io::Result<()> {
-        if self.state.updates.installing() || self.restart_pending {
+        if self.state.updates.installing()
+            || self.restart_pending
+            || self.elevated_launched
+            || self.state.sensors.consent == Some(crate::sensors::Consent::Elevate)
+        {
             return Ok(());
         }
         let ctrl = &self.controller;
@@ -319,32 +341,28 @@ impl Desktop {
                 }
                 return Ok(());
             }
-            Action::Pawnio(enable) => {
-                if s.sensors.can_toggle() && s.sensors.status.is_active() != enable {
-                    ctrl.request_pawnio_enabled(enable)?;
-                    s.sensors.pending = Some(enable);
-                    if !enable {
-                        s.sensors.clear(&mut s.snapshot);
-                        s.monitor.invalidate(diag_model::PawnioStatus::Disabled);
-                    }
-                }
-                return Ok(());
+            Action::Pawnio(enable) => return self.toggle_pawnio(enable, true),
+            Action::PawnioStartup => return self.start_pawnio_on_launch(),
+            Action::RetryPawnio => return self.toggle_pawnio(true, false),
+            Action::InstallPawnio => {
+                return self.ask_pawnio_consent(crate::sensors::Consent::Install);
             }
-            Action::RecheckGate => {
-                if s.sensors.blocked() && self.recheck.is_none() {
-                    let controller = ctrl.clone();
-                    self.recheck = Some(
-                        std::thread::Builder::new()
-                            .name("pawnio-check".into())
-                            .spawn(move || controller.recheck_pawnio_gate())?,
-                    );
-                    s.sensors.checking = true;
-                }
-                return Ok(());
+            Action::ElevatePawnio => {
+                return self.ask_pawnio_consent(crate::sensors::Consent::Elevate);
+            }
+            Action::InspectPawnio | Action::ImportPawnio => {
+                return self.start_pawnio_files(matches!(action, Action::ImportPawnio));
             }
             Action::Go(page, tag) => {
                 s.page = page;
                 s.focus = tag;
+                if matches!(page, Page::Sensors | Page::Platform)
+                    && s.sensors.status == diag_model::PawnioStatus::Disabled
+                {
+                    s.send(Action::InspectPawnio);
+                } else if s.sensors.status == diag_model::PawnioStatus::Disabled {
+                    s.sensors.show_setup = false;
+                }
                 if page == Page::Devices
                     && let Some(tag) = s.focus.take()
                 {
@@ -958,20 +976,12 @@ impl Desktop {
         while let Ok(event) = self.sensor_events.try_recv() {
             self.event(event);
         }
+        self.poll_pawnio();
         if self.state.page == Page::Sensors
             && self.state.monitor.started
             && let Some(report) = self.controller.latest_sensor_tree()
         {
             self.state.monitor.accept(report, &self.state.sensors);
-        }
-        if self.recheck.as_ref().is_some_and(|j| j.is_finished())
-            && let Some(job) = self.recheck.take()
-        {
-            self.state.sensors.checking = false;
-            match job.join() {
-                Ok(status) => self.event(DiagEvent::KernelSensorStatusChanged(status)),
-                Err(_) => self.state.error = Some("PawnIO:CheckFailed".into()),
-            }
         }
         if self
             .volume_query
@@ -1101,7 +1111,7 @@ impl Desktop {
         if requested && self.state.updates.installing() && !self.restart_pending {
             // Do not interrupt a verified transaction halfway through rename.
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        } else if !self.closing && (requested || self.restart_pending) {
+        } else if !self.closing && (requested || self.restart_pending || self.elevated_launched) {
             self.closing = true;
             self.startup.cancel();
             self.controller.stop_rules_scheduler();
@@ -1172,7 +1182,9 @@ impl Desktop {
             || (self.closing && !self.controller.rules_scheduler_finished())
             || self.update_task.is_some()
             || self.device_stop.is_some()
-            || self.recheck.is_some()
+            || self.pawnio_consent.is_some()
+            || self.pawnio_setting.busy()
+            || self.pawnio_files.is_some()
             || self.active.is_some()
             || self.volume_query.is_some()
             || self.topology_query.is_some()
@@ -1215,7 +1227,7 @@ impl Desktop {
                 };
                 ctx.request_repaint_after(Duration::from_millis((ms / 3).clamp(90, 500)));
             } else if driver {
-                // Keep the global safety badge current while monitoring is hidden.
+                // Keep the service advisory current while monitoring is hidden.
                 ctx.request_repaint_after(Duration::from_secs(1));
             }
         }
@@ -1227,14 +1239,17 @@ impl eframe::App for Desktop {
         self.poll_rules(ctx);
         self.poll_devices(ctx);
         self.poll();
+        self.state.sensors.consent_available =
+            self.can_install() && !self.restart_pending && !self.elevated_launched;
         #[cfg(debug_assertions)]
         self.verify
             .step(ctx, &mut self.state, &mut self.timeline, &mut self.charts);
         let picking_window = self.state.gallery.visible;
+        let reviewing_modules = self.state.sensors.review.is_some();
         shell::shortcuts(
             ctx,
             &mut self.state,
-            self.closing || self.lookup.visible() || picking_window,
+            self.closing || self.lookup.visible() || picking_window || reviewing_modules,
         );
         shell::show(ctx, &mut self.state);
         egui::CentralPanel::default()
@@ -1280,6 +1295,8 @@ impl eframe::App for Desktop {
             let preview = false;
             let can_save = self.saving.is_none() && (self.allow_save || preview);
             crate::updates::modal(ctx, &mut self.state, can_install, can_save);
+        } else if reviewing_modules && !self.closing {
+            crate::sensors::review(ctx, &mut self.state);
         } else if self.state.navigation.visible() {
             shell::quick_panel(ctx, &mut self.state);
         } else if !picking_window && !self.state.gallery.visible {
@@ -1291,7 +1308,7 @@ impl eframe::App for Desktop {
             self.window(ctx);
             return;
         }
-        if !self.closing && !self.restart_pending {
+        if !self.closing && !self.restart_pending && !self.elevated_launched {
             // Serialize exports to the same portable directory. A click while
             // one is in flight is consumed after the previous worker exits.
             if self.jump.is_none()

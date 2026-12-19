@@ -1,6 +1,6 @@
 # Build from the clean inputs only. Never zip a directory used for real captures.
 [CmdletBinding()]
-param([switch]$IsolatedRelease, [string]$PawnioKit)
+param([switch]$IsolatedRelease)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -118,23 +118,11 @@ try {
         'README.md' = 'README.md'
         'config.toml' = 'config.example.toml'
     }
-    # Freeze and verify the driver-free payload before adding any optional files.
+    # Stage only user-mode files. A local kit in dist stays outside both ZIPs.
     New-Item -ItemType Directory -Path "$stage\data\scans","$stage\data\snapshots","$stage\data\sessions" | Out-Null
     foreach ($name in $files.Keys) {
-        if ($name -match '\.(sys|bin|dll)$') { throw "UnexpectedUserModePayload $name" }
+        if ($name -match '^(drivers[\\/])|\.(sys|bin|dll)$') { throw "UnexpectedUserModePayload $name" }
         Copy-Item -LiteralPath $files[$name] -Destination (Join-Path $stage $name)
-    }
-    $portable = $zip
-    if ($PawnioKit) {
-        $portable = Join-Path $work 'pc-diag-windows-x64-user-mode.zip'
-        Compress-Archive -LiteralPath $stage -DestinationPath $portable
-        Test-PortablePayload $portable (Join-Path $work 'verify-user-mode') $files
-        # Explicit, offline opt-in. Never discover drivers from PATH or a live installation.
-        New-Item -ItemType Directory -Path "$stage\drivers\pawnio" | Out-Null
-        foreach ($leaf in 'PawnIOLib.dll','PawnIO.sys','IntelMSR.bin','AMDFamily17.bin','RyzenSMU.bin','LpcIO.bin','SmbusI801.bin','SmbusPIIX4.bin','COPYING-Modules.txt','COPYING-PawnIO.txt') {
-            $files["drivers\pawnio\$leaf"] = Join-Path $PawnioKit $leaf
-            Copy-Item -LiteralPath $files["drivers\pawnio\$leaf"] -Destination "$stage\drivers\pawnio\$leaf"
-        }
     }
     Compress-Archive -LiteralPath $stage -DestinationPath $zip
     Test-PortablePayload $zip $check $files
@@ -155,13 +143,9 @@ try {
     if ($LASTEXITCODE -ne 0 -or $deployment.config.stages.Count -ne 1 -or $deployment.config.stages[0].kind -cne 'WindowsSetupSimulation' -or $deployment.config.stages[0].allow_smt -or $deployment.estimated_duration_secs -ne 50) { throw 'PortableDeploymentPlanFailed' }
     $sensors = & (Join-Path $verified 'diag-cli.exe') --no-elevate sensors --pawnio off --format json | Out-String | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $sensors.pawnio_status -cne 'Disabled' -or $sensors.nodes.Count -lt 3) { throw 'PortableSensorDefaultFailed' }
-    if ($PawnioKit) {
-        & (Join-Path $verified 'diag-cli.exe') --no-elevate sensors --check-files | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'PortableSensorSignatureFailed' }
-    }
     & (Join-Path $verified 'diag-cli.exe') session record --help | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'PortableSessionFailed' }
-    foreach ($command in 'gpu', 'platform', 'devices', 'events', 'snapshot', 'diff', 'timeline', 'lookup', 'valorant', 'open-event') {
+    foreach ($command in 'gpu', 'platform', 'devices', 'events', 'snapshot', 'diff', 'timeline', 'lookup', 'valorant', 'open-event', 'pawnio') {
         & (Join-Path $verified 'diag-cli.exe') $command --help | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "PortableCliFailed $command" }
     }
@@ -170,15 +154,10 @@ try {
     if ($LASTEXITCODE -ne 0 -or @($entry)[0].decoded_params[0].symbol -cne 'PCI Express') { throw 'PortableDecodeFailed' }
 
     $dist = 'dist\pc-diag'
-    if ($PawnioKit) {
-        New-Item -ItemType Directory -Path "$dist\drivers\pawnio" -Force | Out-Null
-    }
     New-Item -ItemType Directory -Path "$dist\docs","$dist\data\scans","$dist\data\snapshots","$dist\data\sessions" -Force | Out-Null
     foreach ($name in $files.Keys) {
         $path = Join-Path $dist $name
         if ($name -eq 'config.toml' -and (Test-Path -LiteralPath $path)) { continue }
-        if ($name.StartsWith('drivers\') -and (Test-Path -LiteralPath $path) -and
-            ((Get-FileHash -LiteralPath $path).Hash -eq (Get-FileHash -LiteralPath (Join-Path $verified $name)).Hash)) { continue }
         $payload = Join-Path $verified $name
         try {
             Copy-Item -LiteralPath $payload -Destination $path -ErrorAction Stop
@@ -206,7 +185,7 @@ try {
             throw "PublishedHashMismatch $name"
         }
     }
-    Publish-PortableArchive $portable 'pc-diag-windows-x64-user-mode.zip'
+    Publish-PortableArchive $zip 'pc-diag-windows-x64-user-mode.zip'
     Publish-PortableArchive $zip 'pc-diag-windows-x64.zip'
 } finally {
     Pop-Location

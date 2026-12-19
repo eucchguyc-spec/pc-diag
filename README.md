@@ -1,6 +1,13 @@
-# pc-diag · 0.9.1
+# pc-diag · 0.10.0
 
 Windows 10 / 11 x64 免安裝診斷工具。解壓縮到受信任、可寫入的本機資料夾，雙擊 `diag-ui.exe` 開啟桌面版。兩個執行檔可獨立使用，無須安裝驅動或外部命令列工具。桌面版使用系統字型及 OpenGL 顯示驅動。顯卡讀數按需載入系統已有的廠商 DLL。
+
+## 下載與核心感測器
+
+- **完整版** `*-windows-x64-full.zip` 內有未修改的 [PawnIO Setup 2.2.0](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0)、六個微模組及相應文件。沒有獨立的 SYS 或 DLL。安裝程式採用上游專有授權，只在按下安裝按鈕後才會執行。
+- **純程式版** `*-windows-x64.zip` 只含兩個 EXE、README 和 LICENSE。適用於舊版更新器或自行管理感測器檔案的用戶。
+- **第三方授權**　pc-diag 使用 [PawnIO.Modules 0.2.12](https://github.com/namazso/PawnIO.Modules/tree/0.2.12)。模組及其使用受 LGPL 2.1 或以後版本保障。完整版的 `drivers/pawnio/` 內有完整條款 `COPYING-Modules.txt`、版權及免責聲明 `THIRD_PARTY_NOTICES.md`、對應原始碼及建置檔 `PawnIO.Modules-0.2.12-source.zip`。pc-diag 自用修改及偵錯權限見根目錄 LICENSE。
+- 桌面版保留 Windows 管理員啟動要求。全新設定會自動嘗試連接可用的 PawnIO。若只想使用一般監控，可在啟動前將 `[kernel_sensors]` 下的 `auto_enable` 設為 `false`。偵測到防外掛會顯示提示，使用感測器仍可能影響遊戲啟動或遭系統攔截。
 
 ## 已知錯誤規則庫
 
@@ -16,7 +23,7 @@ Windows 10 / 11 x64 免安裝診斷工具。解壓縮到受信任、可寫入的
 - 「稍後提醒」或 Esc 只關閉本次提示，保留更新徽章，下次啟動仍會提醒。
 - 「跳過此版本」只略過指定版本。目錄唯讀時只在本次執行生效。按右上角版本號可手動重新檢查、重設已跳過版本或切換「啟動時自動檢查更新」。規則庫開關獨立運作。
 
-保留 `config.toml`、`reports/`、`snapshots/`、`logs/` 及 `data/`。更新包附帶的 `drivers/pawnio/` 檔案會替換本機副本。若其他程式正在使用本機副本，請先關閉相關監控軟件。唯讀位置請另行下載及解壓。更新前請先結束進行中的診斷工作。
+更新保留 `config.toml`、`reports/`、`snapshots/`、`logs/`、`data/`、既有本機驅動和自訂模組。v0.9.1 舊更新器首次升級下載純程式版。支援完整版的更新器會在簽章、版本及雜湊符合時選用完整版。更新只儲存安裝程式，安裝需另行確認。唯讀位置請另行下載及解壓。
 
 ```powershell
 .\diag-cli.exe update check --format json
@@ -95,7 +102,7 @@ try {
 
 ## 硬體監控
 
-按「硬體監控」查看主板、CPU、記憶體、顯卡及磁碟的樹狀讀數。可搜尋、摺疊、重設最低及最高值、複製報表。啟動後切換頁面或縮小視窗仍會更新，可手動暫停。預設採用使用者模式。
+按「硬體監控」查看主板、CPU、記憶體、顯卡及磁碟的樹狀讀數。可搜尋、摺疊、重設最低及最高值、複製報表。啟動後切換頁面或縮小視窗仍會更新，可手動暫停。一般監控不依賴 PawnIO。
 
 ```powershell
 .\diag-cli.exe sensors --pawnio off
@@ -106,9 +113,18 @@ try {
 
 ### 選用核心感測器
 
-預設停用。按頂部「核心感測器 (PawnIO)」後，在「平台與韌體」查看核心及封裝溫度、功耗、主板、風扇與記憶體溫度。「系統總覽」顯示摘要。開啟前會檢查反作弊服務、數位簽章和版本。按「即時輪詢」只控制更新，關閉頂部開關才會結束連接和清理本程式建立的臨時服務。
+1. 開啟桌面程式後，背景先檢查標準系統安裝，再檢查舊式 2.1.0 免安裝套件。成功時開關會亮起。關閉開關會儲存選擇，若資料夾無法寫入則只在本次生效。舊設定 `enable_on_startup = false` 仍會保留。
+2. 若沒有驅動，完整版提供「一鍵安裝並啟用核心感測器」。按下後會重驗 SHA-256 及數位簽章，交由官方安裝程式互動安裝。請使用標準版。安裝完成後 pc-diag 會重新偵測及嘗試連接。若取消，仍可使用一般監控。
+3. 純程式版可從 [PawnIO 官網](https://pawnio.eu/) 取得安裝程式，再從 [官方模組發行頁](https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.12) 下載 `release_0_2_12.zip`，按「匯入模組 ZIP」。
+4. 自訂或新版模組會標記為 `CustomModule`。只使用來源可信且介面相容的檔案。若要限定已核實的模組，可設 `strict_module_hash_only = true`。Windows 與官方驅動各自的簽章政策維持生效。
 
-在執行檔目錄執行 `.\diag-cli.exe sensors --check-files` 可在不載入驅動的情況下檢查檔案。已有服務、臨時模式、指令、支援範圍及退出檢查見 [PawnIO 感測器手冊](docs/kernel-sensors.md)。
+```powershell
+.\diag-cli.exe pawnio status
+.\diag-cli.exe pawnio import-modules "$HOME\Downloads\release_0_2_12.zip"
+.\diag-cli.exe pawnio status
+```
+
+`status` 在偵測到系統版且通過檔案驗證後短暫開啟及關閉裝置，沒有載入微模組。要離線檢查舊式本機套件可執行 `.\diag-cli.exe sensors --check-files`。詳見 [PawnIO 感測器手冊](https://github.com/eucchguyc-spec/pc-diag/blob/main/docs/kernel-sensors.md)。
 
 ## 統一時間軸、代碼快查與 Vanguard 檢查
 
@@ -438,7 +454,7 @@ cargo build --release --workspace
 | `dist` 發行檔 | 內容 |
 | --- | --- |
 | `pc-diag-windows-x64-user-mode.zip` | 固定由乾淨目錄建立，僅含兩個執行檔、說明書、範例設定及空白資料夾。無 SYS、DLL 或 BIN |
-| `pc-diag-windows-x64.zip` | 預設與上列相同。建置時明確指定 `-PawnioKit` 才會額外包含選用模組、驅動及授權文件。預設設定維持關閉 |
+| `pc-diag-windows-x64.zip` | 與上列相同，保留原有檔名供既有使用者下載 |
 
 兩份 ZIP 均有同名 `.sha256`。使用 `Get-FileHash .\pc-diag-windows-x64-user-mode.zip` 可核對檔案。若要確保程式目錄內完全沒有舊驅動，請把純使用者模式版本解壓到新資料夾。
 

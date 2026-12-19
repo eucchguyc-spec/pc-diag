@@ -35,8 +35,8 @@ pub(super) struct Args {
     /// Verify all portable files without touching services or loading PawnIO.
     #[arg(long, conflicts_with_all=["pawnio","watch"])]
     check_files: bool,
-    /// Auto follows kernel_sensors.enable_on_startup (default false).
-    #[arg(long, value_enum, default_value = "auto")]
+    /// Off by default in the CLI. Auto follows kernel_sensors.auto_enable.
+    #[arg(long, value_enum, default_value = "off")]
     pawnio: Mode,
     /// Watch for this many seconds. Ctrl+C closes the session.
     #[arg(long, value_name="SECS",value_parser=clap::value_parser!(u32).range(1..))]
@@ -53,6 +53,42 @@ pub(super) fn display(status: &PawnioStatus) -> String {
             cell(&detected.join(" / "), false)
         ),
         PawnioStatus::LoadFailed { reason } => format!("LoadFailed ({})", cell(reason, false)),
+        PawnioStatus::SignatureOrTrustError { reason } => {
+            format!("SignatureOrTrustError ({})", cell(reason, false))
+        }
+        PawnioStatus::ActiveAttachedSystem {
+            detected_version,
+            dll_path,
+        } => format!(
+            "ActiveAttachedSystem v{detected_version} · {}",
+            cell(&dll_path.to_string_lossy(), false)
+        ),
+        PawnioStatus::ReadyPortableLocal {
+            version,
+            modules_loaded,
+            modules_total,
+        } => format!("ReadyPortableLocal v{version} · {modules_loaded}/{modules_total}"),
+        PawnioStatus::ReadySystem {
+            version,
+            modules_loaded,
+            modules_total,
+        } => format!("ReadySystem v{version} · {modules_loaded}/{modules_total}"),
+        PawnioStatus::SystemDriverReadyMissingModules { missing_modules } => format!(
+            "SystemDriverReadyMissingModules ({})",
+            cell(&missing_modules.join(", "), false)
+        ),
+        PawnioStatus::MissingPortableModules { missing_modules } => format!(
+            "MissingPortableModules ({})",
+            cell(&missing_modules.join(", "), false)
+        ),
+        PawnioStatus::UnlistedModules { modules } => {
+            let details = modules
+                .iter()
+                .map(|m| format!("{} {}", m.name, m.sha256))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("CustomModule ({})", cell(&details, false))
+        }
         other => format!("{other:?}"),
     }
 }
@@ -158,13 +194,12 @@ pub(super) fn run(args: Args, base: &Path, out: &mut dyn Write) -> Result<(), Er
     if args.check_files {
         return check_files(base, out, args.format);
     }
-    let mut config = match settings(base) {
+    let config = match settings(base) {
         Ok(c) => c,
         Err(_) if args.pawnio == Mode::Off => Default::default(),
         Err(e) => return Err(e),
     };
-    let enabled = args.pawnio.enabled(config.kernel_sensors.enable_on_startup);
-    config.kernel_sensors.enable_on_startup = false;
+    let enabled = args.pawnio.enabled(config.kernel_sensors.auto_enable);
     let interval = Duration::from_millis(config.sensors.poll_interval_ms);
     let stop = ConsoleStop::install()?;
     let ctrl = DiagController::new(config, PortablePaths::new(base));

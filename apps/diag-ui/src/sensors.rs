@@ -3,16 +3,41 @@ use crate::{
     state::{Lang, Page},
     theme::{self, AMBER, MUTED, RED},
 };
-use diag_model::{KernelSensorSnapshot, PawnioStatus, SystemSnapshot};
+use diag_model::{
+    KernelSensorSnapshot, PawnioAdvisory, PawnioModuleInfo, PawnioStatus, SystemSnapshot,
+};
 use eframe::egui::Color32;
 use std::sync::Arc;
 
+mod setup;
+pub(crate) use setup::{guidance, review};
+
 pub const CYAN: Color32 = theme::TEXT_SECONDARY;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Consent {
+    Install,
+    Elevate,
+}
 
 pub struct Panel {
     pub status: PawnioStatus,
     pub pending: Option<bool>,
     pub checking: bool,
+    pub importing: bool,
+    pub consent: Option<Consent>,
+    pub consent_available: bool,
+    pub advisory: PawnioAdvisory,
+    pub auto_enable: bool,
+    pub auto_prompt: bool,
+    pub strict: bool,
+    pub starting: bool,
+    pub session_only: bool,
+    // File inventory must never become a live controller status or a snapshot.
+    pub discovered: Option<PawnioStatus>,
+    pub show_setup: bool,
+    pub review: Option<Vec<PawnioModuleInfo>>,
+    pub review_summary: Option<String>,
     pub live: bool,
     pub interval_ms: u64,
     sample: Option<Box<KernelSensorSnapshot>>,
@@ -24,6 +49,19 @@ impl Default for Panel {
             status: PawnioStatus::Disabled,
             pending: None,
             checking: false,
+            importing: false,
+            consent: None,
+            consent_available: true,
+            advisory: PawnioAdvisory::default(),
+            auto_enable: true,
+            auto_prompt: true,
+            strict: false,
+            starting: false,
+            session_only: false,
+            discovered: None,
+            show_setup: false,
+            review: None,
+            review_summary: None,
             live: true,
             interval_ms: 1000,
             sample: None,
@@ -32,11 +70,16 @@ impl Default for Panel {
 }
 
 impl Panel {
-    pub fn blocked(&self) -> bool {
-        matches!(self.status, PawnioStatus::BlockedByAntiCheat { .. })
+    pub fn display_status(&self) -> &PawnioStatus {
+        if self.status.is_active() {
+            &self.status
+        } else {
+            self.discovered.as_ref().unwrap_or(&self.status)
+        }
     }
+
     pub fn can_toggle(&self) -> bool {
-        self.pending.is_none() && !self.checking && !self.blocked()
+        self.pending.is_none() && !self.checking && !self.importing && self.consent.is_none()
     }
     pub fn safe_status(&self) -> PawnioStatus {
         if self.pending.is_some() {
@@ -70,6 +113,17 @@ impl Panel {
             return;
         }
         let changed = !status.is_active() || status != self.status;
+        self.discovered = None;
+        self.review = None;
+        self.review_summary = None;
+        self.show_setup = Self::needs_setup(&status)
+            && (!self.starting
+                || status != PawnioStatus::BundledInstallerReady
+                || (self.auto_enable && self.auto_prompt));
+        self.starting = false;
+        if status == PawnioStatus::Disabled {
+            self.advisory = PawnioAdvisory::default();
+        }
         self.status = status;
         self.pending = None;
         if changed {
@@ -88,8 +142,23 @@ impl Panel {
     }
     pub fn label(&self, l: Lang) -> (String, Color32) {
         use PawnioStatus::*;
+        if let Some(action) = self.consent {
+            return (
+                match action {
+                    Consent::Install => l.t("等待官方安裝程式完成", "Waiting for PawnIO Setup"),
+                    Consent::Elevate => {
+                        l.t("等待系統管理員授權", "Waiting for administrator consent")
+                    }
+                }
+                .into(),
+                MUTED,
+            );
+        }
+        if self.importing {
+            return (l.t("匯入微模組中", "Importing modules").into(), MUTED);
+        }
         if self.checking {
-            return (l.t("檢查服務中", "Checking services").into(), theme::BLUE);
+            return (l.t("檢查 PawnIO 中", "Checking PawnIO").into(), theme::BLUE);
         }
         if let Some(enable) = self.pending {
             return (
@@ -102,33 +171,115 @@ impl Panel {
                 theme::BLUE,
             );
         }
-        match &self.status {
+        let (mut text, color): (String, Color32) = match self.display_status() {
             Disabled => (
                 l.t("未載入 (純 User-Mode)", "Off · User mode").into(),
                 MUTED,
             ),
             ActiveManaged => (
-                l.t(
-                    "已載入 · 臨時模式 (退出自動卸載)",
-                    "Temporary · Unloads on exit",
-                )
-                .into(),
+                l.t("本機免安裝套件 · 已啟用", "Portable kit · Active")
+                    .into(),
                 CYAN,
             ),
             ActiveAttached => (
                 l.t("已連接現有服務", "Attached to existing service").into(),
                 CYAN,
             ),
+            ActiveAttachedSystem {
+                detected_version, ..
+            } => (
+                format!(
+                    "{} (v{detected_version})",
+                    l.t("系統版 PawnIO", "System PawnIO")
+                ),
+                CYAN,
+            ),
+            ReadySystem {
+                version,
+                modules_loaded,
+                modules_total,
+            }
+            | ReadyPortableLocal {
+                version,
+                modules_loaded,
+                modules_total,
+            } => {
+                let source = if matches!(self.display_status(), ReadySystem { .. }) {
+                    l.t("系統版 PawnIO", "System PawnIO")
+                } else {
+                    l.t("本機免安裝套件", "Portable kit")
+                };
+                (
+                    format!(
+                        "{source} (v{version}) · {} {modules_loaded}/{modules_total}",
+                        l.t("檔案就緒", "Files ready")
+                    ),
+                    MUTED,
+                )
+            }
+            MissingPawnIoDriver => (
+                l.t("未偵測到官方 PawnIO", "Official PawnIO not detected")
+                    .into(),
+                AMBER,
+            ),
+            BundledInstallerReady => (
+                l.t(
+                    "隨附官方 PawnIO 安裝程式",
+                    "Official PawnIO installer available",
+                )
+                .into(),
+                CYAN,
+            ),
+            SystemDriverReadyMissingModules { .. } => (
+                l.t(
+                    "已偵測系統版 PawnIO，尚缺微模組",
+                    "System PawnIO · Missing modules",
+                )
+                .into(),
+                AMBER,
+            ),
+            MissingPortableModules { .. } => (
+                l.t("本機免安裝套件尚缺微模組", "Portable kit · Missing modules")
+                    .into(),
+                AMBER,
+            ),
+            SignatureOrTrustError { reason } => (
+                format!(
+                    "{} · {reason}",
+                    l.t("簽章或信任驗證失敗", "Signature or trust check failed")
+                ),
+                RED,
+            ),
+            RequiresElevation => (
+                l.t("需要系統管理員權限", "Administrator rights required")
+                    .into(),
+                AMBER,
+            ),
+            UnlistedModules { modules } => (
+                format!(
+                    "{} · {}",
+                    if self.strict {
+                        l.t(
+                            "嚴格模式 · 僅接受已核實模組",
+                            "Strict mode · verified modules only",
+                        )
+                    } else {
+                        "CustomModule"
+                    },
+                    modules.len()
+                ),
+                AMBER,
+            ),
             BlockedByAntiCheat { detected } => (
                 format!(
                     "{} ({})",
-                    l.t("反作弊避讓", "Anti-cheat block"),
+                    l.t("偵測到防外掛", "Anti-cheat detected"),
                     detected.join(" / ")
                 ),
                 AMBER,
             ),
             DriverFilesMissing => (
-                l.t("缺少 drivers/pawnio 檔案", "Missing drivers/pawnio files")
+                l.t("本機 PawnIO 套件不完整", "Incomplete portable kit")
                     .into(),
                 AMBER,
             ),
@@ -136,7 +287,15 @@ impl Panel {
                 format!("{} · {reason}", l.t("載入失敗", "Load failed")),
                 RED,
             ),
+        };
+        if self.status.is_active() {
+            text.push_str(if self.advisory.custom_modules.is_empty() {
+                " · OfficialVerified"
+            } else {
+                " · CustomModule"
+            });
         }
+        (text, color)
     }
 }
 
@@ -144,7 +303,7 @@ impl Panel {
 mod tests {
     use super::*;
     #[test]
-    fn late_samples_cannot_reappear_after_block_or_shutdown() {
+    fn late_samples_cannot_reappear_after_failure_or_shutdown() {
         let mut panel = Panel::default();
         let mut snapshot = Some(Arc::new(SystemSnapshot::new(
             std::time::SystemTime::now().into(),
@@ -169,13 +328,13 @@ mod tests {
         assert!(!panel.poll_on(Page::Platform));
         Arc::make_mut(snapshot.as_mut().unwrap()).kernel_sensors = Some(sample.clone());
         panel.transition(
-            PawnioStatus::BlockedByAntiCheat {
-                detected: vec!["vgk".into()],
+            PawnioStatus::LoadFailed {
+                reason: "PawnIO:Open:0x80070002".into(),
             },
             &mut snapshot,
         );
         panel.accept(Box::new(sample.clone()));
-        assert!(panel.reading().is_none() && !panel.can_toggle());
+        assert!(panel.reading().is_none() && panel.can_toggle());
         assert!(snapshot.unwrap().kernel_sensors.is_none());
         panel.pending = Some(false);
         panel.transition(sample.status, &mut None);

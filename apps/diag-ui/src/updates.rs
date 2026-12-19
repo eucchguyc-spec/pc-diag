@@ -298,10 +298,18 @@ fn release_notes(ui: &mut Ui, l: Lang, m: &UpdateManifest, screen_height: f32, l
                     );
                 });
         });
-    ui.label(RichText::new(l.t(
-        "保留 config.toml、reports/、snapshots/、logs/。若更新包含 drivers/pawnio/，會自動停用本程式管理的服務再覆寫。共用服務佔用本機副本時會中止更新。",
-        "Keeps config.toml, reports/, snapshots/ and logs/. Bundled drivers/pawnio/ files replace local copies after our managed service stops. A shared service using those files blocks installation."
-    )).color(MUTED).size(13.));
+    let files = if m.asset_name.ends_with("-windows-x64-full.zip") {
+        l.t(
+            "完整版保留設定、報告、本機 SYS、DLL 和自訂模組。更新官方微模組及安裝檔，安裝程式只會在你按下安裝按鈕後啟動。",
+            "Full package keeps settings, reports, local SYS/DLL files and custom modules. It updates official modules and saves PawnIO Setup. Only you can start the installer."
+        )
+    } else {
+        l.t(
+            "保留 config.toml、reports/、snapshots/、logs/ 和本機 PawnIO 檔案。此更新包只更新主程式及文件。",
+            "Keeps config.toml, reports/, snapshots/, logs/ and local PawnIO files. This package updates the apps and documentation only."
+        )
+    };
+    ui.label(RichText::new(files).color(MUTED).size(13.));
 }
 
 fn progress(downloaded: u64, total: u64, seconds: f64) -> (f32, String) {
@@ -698,7 +706,8 @@ pub(crate) fn fixture(s: &mut State, index: usize) {
     let lang = s.lang;
     let m=UpdateManifest{
         schema_version:1,
-        version:"0.9.2".into(),
+        // A synthetic future release keeps the startup prompt test independent of package bumps.
+        version:"999.0.1".into(),
         channel:"stable".into(),
         published_at_utc:"2026-12-18T02:30:00Z".parse().unwrap_or_default(),
         size_bytes:12_800_000,
@@ -741,7 +750,7 @@ pub(crate) fn fixture(s: &mut State, index: usize) {
         }),
         7 => p.accept(UpdateState::ReadOnlyLocation {
             manifest: UpdateManifest {
-                min_supported_from: Some("0.9.2".into()),
+                min_supported_from: Some("999.0.0".into()),
                 ..m
             },
             reason: "UpdateRequiresManualInstall".into(),

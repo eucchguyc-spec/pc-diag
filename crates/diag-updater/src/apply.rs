@@ -10,6 +10,13 @@ pub use crate::service::{AttachedServiceOverwriteDecision, evaluate_attached_ser
 pub(crate) use archive::extract_zip_safely;
 pub(crate) use transaction::replace_files_with_rollback;
 
+/// Shared Windows primitives for the portable module importer in diag-core.
+#[cfg(windows)]
+#[doc(hidden)]
+pub mod install_io {
+    pub use super::{archive::checked_zip, transaction::rename_by_handle};
+}
+
 #[cfg(windows)]
 use std::os::windows::{
     fs::{MetadataExt, OpenOptionsExt},
@@ -31,6 +38,8 @@ use windows::Win32::Storage::FileSystem::{
 
 pub const DEFAULT_PRESERVED_PATHS: &[&str] = &["config.toml", "reports/", "snapshots/", "logs/"];
 const ROOT_FILES: &[&str] = &["diag-ui.exe", "diag-cli.exe", "README.md", "LICENSE"];
+const INSTALLER: &str = "redist/PawnIO_setup.exe";
+const INSTALLER_NAME: &str = "PawnIO_setup.exe";
 const STAGING: &str = ".update_staging";
 const MARKER: &str = "rollback-required";
 const PAYLOAD: &str = "payload";
@@ -53,7 +62,8 @@ pub(crate) fn is_link(metadata: &Metadata) -> bool {
 
 // Keep directory handles open without FILE_SHARE_DELETE while modifying their
 // descendants. Do not follow a junction, including a substituted staging root.
-pub(crate) fn open_dir(path: &Path) -> io::Result<File> {
+#[doc(hidden)]
+pub fn open_dir(path: &Path) -> io::Result<File> {
     if is_link(&fs::symlink_metadata(path)?) {
         return Err(invalid("Update:ReparsePoint"));
     }
@@ -83,6 +93,35 @@ impl VerifiedPayload {
     pub(crate) fn iter(&self) -> impl ExactSizeIterator<Item = &PathBuf> {
         self.members.iter().map(|(path, _)| path)
     }
+
+    pub(crate) fn has_installer(&self) -> bool {
+        self.iter().any(|p| p == Path::new(INSTALLER))
+    }
+}
+
+fn module_hash<'a>(path: &Path, modules: &[(&str, &'a str); 6]) -> Option<&'a str> {
+    if path.parent()? != Path::new("drivers/pawnio") {
+        return None;
+    }
+    let leaf = path.file_name()?;
+    modules
+        .iter()
+        .find_map(|(name, hash)| (leaf == *name).then_some(*hash))
+}
+
+fn matches_digest(mut file: &File, expected: &str) -> io::Result<bool> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek};
+    // Hash the pinned handle, never a reopened path. The setup and module
+    // payloads are small. Avoid scanning arbitrary-size local replacements.
+    const LIMIT: u64 = 16 << 20;
+    if file.metadata()?.len() > LIMIT {
+        return Ok(false);
+    }
+    file.rewind()?;
+    let mut sha = Sha256::new();
+    let bytes = io::copy(&mut file.take(LIMIT + 1), &mut sha)?;
+    Ok(bytes <= LIMIT && crate::verify::verify_sha256(expected, sha.finalize().into()).is_ok())
 }
 
 #[derive(Default)]
@@ -203,13 +242,14 @@ pub fn is_directory_writable(exe_dir: &Path) -> bool {
 
 /// Shared by UI and CLI. In particular, a second launch cannot erase staging
 /// or backups while another instance is still downloading or rolling back.
-pub(crate) struct InstallLock {
+#[doc(hidden)]
+pub struct InstallLock {
     _claim: TemporaryFile,
     _directory: File,
 }
 
 impl InstallLock {
-    pub(crate) fn acquire(exe_dir: &Path) -> io::Result<Self> {
+    pub fn acquire(exe_dir: &Path) -> io::Result<Self> {
         let directory = checked_install_dir(exe_dir)?;
         let claim = TemporaryFile::create(exe_dir.join(".pc-diag-update.lock")).map_err(|err| {
             if err.kind() == io::ErrorKind::AlreadyExists {
@@ -259,12 +299,12 @@ pub(crate) fn prepare_staging(exe_dir: &Path) -> io::Result<()> {
     fs::create_dir(exe_dir.join(STAGING))
 }
 
-fn root_backup(name: &str) -> bool {
+fn named_backup(name: &str, originals: &[&str]) -> bool {
     let name = name.to_ascii_lowercase();
     let Some(original) = name.strip_suffix(".old") else {
         return false;
     };
-    ROOT_FILES.iter().any(|item| {
+    originals.iter().any(|item| {
         original.eq_ignore_ascii_case(item)
             || original.rsplit_once('.').is_some_and(|(base, stamp)| {
                 base.eq_ignore_ascii_case(item)
@@ -276,7 +316,12 @@ fn root_backup(name: &str) -> bool {
 
 // Return true if the visitor elects to stop at the first candidate.
 // The second pass revalidates entries under the update lock before deletion.
-fn visit_backups(dir: &Path, depth: usize, visit: &mut dyn FnMut(&Path) -> bool) -> bool {
+fn visit_backups(
+    dir: &Path,
+    depth: usize,
+    originals: Option<&[&str]>,
+    visit: &mut dyn FnMut(&Path) -> bool,
+) -> bool {
     let Ok(entries) = fs::read_dir(dir) else {
         return false;
     };
@@ -290,7 +335,7 @@ fn visit_backups(dir: &Path, depth: usize, visit: &mut dyn FnMut(&Path) -> bool)
         }
         if info.is_dir() && depth > 0 && depth < MAX_DEPTH {
             if let Ok(_guard) = open_dir(&path)
-                && visit_backups(&path, depth + 1, visit)
+                && visit_backups(&path, depth + 1, originals, visit)
             {
                 return true;
             }
@@ -298,7 +343,12 @@ fn visit_backups(dir: &Path, depth: usize, visit: &mut dyn FnMut(&Path) -> bool)
             && path
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("old"))
-            && (depth != 0 || entry.file_name().to_str().is_some_and(root_backup))
+            && originals.is_none_or(|names| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| named_backup(name, names))
+            })
             && visit(&path)
         {
             return true;
@@ -311,7 +361,15 @@ fn walk_backups(exe_dir: &Path, mut visit: impl FnMut(&Path) -> bool) -> bool {
     let Ok(_root) = open_dir(exe_dir) else {
         return false;
     };
-    if visit_backups(exe_dir, 0, &mut visit) {
+    if visit_backups(exe_dir, 0, Some(ROOT_FILES), &mut visit) {
+        return true;
+    }
+    // An installer-only update may not have created a drivers directory.
+    // Never recurse through redist or delete unrelated redistributables.
+    let redist = exe_dir.join("redist");
+    if let Ok(_redist) = open_dir(&redist)
+        && visit_backups(&redist, 0, Some(&[INSTALLER_NAME]), &mut visit)
+    {
         return true;
     }
     let drivers = exe_dir.join("drivers");
@@ -320,7 +378,7 @@ fn walk_backups(exe_dir: &Path, mut visit: impl FnMut(&Path) -> bool) -> bool {
     };
     let pawnio = drivers.join("pawnio");
     if let Ok(_pawnio) = open_dir(&pawnio) {
-        return visit_backups(&pawnio, 1, &mut visit);
+        return visit_backups(&pawnio, 1, None, &mut visit);
     }
     false
 }

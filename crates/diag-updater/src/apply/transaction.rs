@@ -2,10 +2,16 @@
 use super::*;
 use std::{collections::BTreeSet, thread, time::Duration};
 
-// Rename by the original handle. A second process cannot swap a newly
-// verified file for a different one in the interval before replacement.
 #[cfg(windows)]
 fn move_new(file: &File, _from: &Path, to: &Path) -> io::Result<()> {
+    rename_by_handle(file, to, false)
+}
+
+/// Rename a pinned file without re-opening the source by name. Updater
+/// destinations must be absent. The module importer can also atomically
+/// replace a validated destination after staging its rollback copy.
+#[cfg(windows)]
+pub fn rename_by_handle(file: &File, to: &Path, replace: bool) -> io::Result<()> {
     use std::mem::{align_of, offset_of, size_of};
     use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
     use windows::Win32::{
@@ -26,9 +32,10 @@ fn move_new(file: &File, _from: &Path, to: &Path) -> io::Result<()> {
     // SAFETY: aligned zeroed storage covers the whole header plus len
     // bytes. FileName[1] already provides a trailing zero. The filename
     // starts at its field offset, not at the padded end of the struct.
-    // Flags and RootDirectory remain zero (no replacement, absolute path).
+    // RootDirectory remains zero (absolute path).
     // The borrowed handle and both buffers outlive the synchronous call.
     unsafe {
+        (*raw.cast::<FILE_RENAME_INFO>()).Anonymous.ReplaceIfExists = u8::from(replace);
         (*raw.cast::<FILE_RENAME_INFO>()).FileNameLength = len as u32;
         std::ptr::copy_nonoverlapping(
             wide.as_ptr().cast::<u8>(),
@@ -75,27 +82,51 @@ fn regular(path: &Path) -> io::Result<bool> {
     }
 }
 
-fn make_backup(path: &Path) -> io::Result<Option<(PathBuf, File)>> {
+enum Previous {
+    Preserve,
+    Replace(Option<(PathBuf, File)>),
+}
+
+fn make_backup(path: &Path, module_pin: Option<&str>) -> io::Result<Previous> {
     if !regular(path)? {
-        return Ok(None);
+        return Ok(Previous::Replace(None));
+    }
+    if module_pin.is_some() && fs::symlink_metadata(path)?.permissions().readonly() {
+        return Ok(Previous::Preserve);
     }
     let mut opts = OpenOptions::new();
     opts.read(true);
     #[cfg(windows)]
-    opts.access_mode(windows::Win32::Storage::FileSystem::DELETE.0 | FILE_READ_ATTRIBUTES.0)
-        .share_mode(FILE_SHARE_READ.0)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0);
+    {
+        use windows::Win32::Storage::FileSystem::{DELETE, FILE_READ_DATA};
+        let read = if module_pin.is_some() {
+            FILE_READ_DATA.0
+        } else {
+            0
+        };
+        opts.access_mode(DELETE.0 | FILE_READ_ATTRIBUTES.0 | read)
+            .share_mode(FILE_SHARE_READ.0)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0);
+    }
     let file = retry(|| opts.open(path))?;
     let info = file.metadata()?;
     if is_link(&info) || !info.is_file() {
         return Err(invalid("Update:UnsafeBackup"));
+    }
+    // Preserve individually imported custom or newer modules. Inspect the
+    // exact handle used for rename, so a late file substitution cannot cause
+    // the update to overwrite bytes the user chose to keep.
+    if let Some(pin) = module_pin
+        && !matches_digest(&file, pin)?
+    {
+        return Ok(Previous::Preserve);
     }
     let mut base = path.as_os_str().to_owned();
     base.push(".old");
     let mut dest = PathBuf::from(base);
     for i in 0..64 {
         match retry(|| move_new(&file, path, &dest)) {
-            Ok(()) => return Ok(Some((dest, file))),
+            Ok(()) => return Ok(Previous::Replace(Some((dest, file)))),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
                 let mut name = path.as_os_str().to_owned();
                 name.push(format!(".{}.old", timestamp() + i));
@@ -175,13 +206,21 @@ fn apply(
     // Fail closed after an interrupted process or incomplete rollback: a
     // future startup must not silently remove the only remaining backups.
     let marker = stage.join(MARKER);
+    let bundle = files.has_installer();
     File::create_new(&marker)?.sync_all()?;
     let mut changes = Vec::with_capacity(files.members.len());
     let result = (|| {
         for (file, handle) in &files.members {
             let target = root.join(file);
             let staged = payload.join(file);
-            let backup = make_backup(&target)?;
+            let pin = if bundle {
+                module_hash(file, &diag_model::PAWNIO_MODULES)
+            } else {
+                None
+            };
+            let Previous::Replace(backup) = make_backup(&target, pin)? else {
+                continue;
+            };
             changes.push(Change {
                 file: handle,
                 target: target.clone(),
@@ -229,6 +268,21 @@ pub(crate) fn replace_files_with_rollback(
     files: VerifiedPayload,
 ) -> io::Result<()> {
     run(exe_dir, files, move_new)
+}
+
+#[cfg(test)]
+pub(super) fn fail_after_installer(root: &Path, files: VerifiedPayload) -> io::Result<()> {
+    run(root, files, |handle, from, to| {
+        if to.ends_with("diag-cli.exe") {
+            assert_eq!(fs::read(root.join(INSTALLER))?, b"official setup");
+            assert_eq!(
+                fs::read(root.join("drivers/pawnio/LpcIO.bin"))?,
+                b"official module"
+            );
+            return Err(invalid("Test:AfterInstaller"));
+        }
+        move_new(handle, from, to)
+    })
 }
 
 #[cfg(test)]

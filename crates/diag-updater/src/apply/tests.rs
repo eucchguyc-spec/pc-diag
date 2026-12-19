@@ -30,6 +30,166 @@ fn archive(root: &Path, files: &[(&str, &[u8])]) -> File {
     writer.finish().unwrap()
 }
 
+// Exercise the real extraction and rename code using synthetic bytes only.
+const BUNDLE: [(&str, &[u8]); 12] = [
+    ("diag-ui.exe", b"new UI"),
+    ("redist/PawnIO_setup.exe", b"official setup"),
+    ("drivers/pawnio/IntelMSR.bin", b"official module"),
+    ("drivers/pawnio/AMDFamily17.bin", b"official module"),
+    ("drivers/pawnio/LpcIO.bin", b"official module"),
+    ("drivers/pawnio/RyzenSMU.bin", b"official module"),
+    ("drivers/pawnio/SmbusI801.bin", b"official module"),
+    ("drivers/pawnio/SmbusPIIX4.bin", b"official module"),
+    ("drivers/pawnio/COPYING-Modules.txt", b"license"),
+    ("drivers/pawnio/THIRD_PARTY_NOTICES.md", b"notice"),
+    ("drivers/pawnio/PawnIO.Modules-0.2.12-source.zip", b"source"),
+    ("diag-cli.exe", b"new CLI"),
+];
+
+#[test]
+fn installer_pin_and_bundle_contract_checked_before_replacement() {
+    let dir = folder();
+    let root = dir.path();
+    put(root, INSTALLER, b"original setup");
+    let archive_file = archive(root, &BUNDLE);
+    assert!(matches!(
+        extract_zip_safely(archive_file, root),
+        Err(e) if e.to_string() == "Update:PawnioHashMismatch"
+    ));
+    assert!(!root.join(STAGING).exists());
+    for index in [1, 2] {
+        let mut tampered = BUNDLE;
+        tampered[index].1 = b"wrong";
+        let file = archive(root, &tampered);
+        assert!(matches!(
+            archive::synthetic_bundle(file, root),
+            Err(e) if e.to_string() == "Update:PawnioHashMismatch"
+        ));
+    }
+    for bad in [
+        "redist/other.exe",
+        "redist/pawnio_SETUP.exe",
+        "redist/nested/PawnIO_setup.exe",
+        "redist/../PawnIO_setup.exe",
+        "redist/PawnIO_setup.exe:secret",
+        "drivers/pawnio/PawnIO.sys",
+        "drivers/pawnio/PawnIOLib.dll",
+        "drivers/pawnio/file.exe",
+        "drivers/pawnio/misc.bin",
+        "drivers/pawnio/extra/misc.bin",
+    ] {
+        let file = archive(root, &[BUNDLE[0], BUNDLE[1], (bad, b"invalid")]);
+        assert!(
+            matches!(extract_zip_safely(file, root),
+            Err(e) if e.to_string() != "Update:PawnioHashMismatch"),
+            "{bad}"
+        );
+        assert!(!root.join(STAGING).exists());
+    }
+    for index in 2..=10 {
+        let mut incomplete = BUNDLE.to_vec();
+        incomplete.remove(index);
+        let file = archive(root, &incomplete);
+        assert!(matches!(extract_zip_safely(file, root),
+            Err(e) if e.to_string() == "Update:IncompletePawnioBundle"));
+    }
+    let file = archive(root, &[BUNDLE[0], ("redist/", b"")]);
+    assert!(matches!(extract_zip_safely(file, root),
+        Err(e) if e.to_string() == "Update:MissingPawnioInstaller"));
+    assert_eq!(fs::read(root.join(INSTALLER)).unwrap(), b"original setup");
+    assert!(!root.join("diag-ui.exe").exists());
+    assert!(!root.join("drivers").exists());
+}
+
+#[test]
+fn installer_only_update_cleans_only_owned_backups_without_driver_directory() {
+    let dir = folder();
+    let root = dir.path();
+    put(root, INSTALLER, b"old setup");
+    put(root, "redist/PawnIO_setup.exe.old", b"older backup");
+    let keep = [
+        "redist/other.exe.old",
+        "redist/PawnIO_setup.exe.text.old",
+        "redist/other/PawnIO_setup.exe.old",
+    ];
+    for name in keep {
+        put(root, name, b"user");
+    }
+    let file = archive(root, &[BUNDLE[0], ("redist/", b""), BUNDLE[1], BUNDLE[11]]);
+    let files = archive::synthetic_bundle(file, root).unwrap();
+    assert!(files.has_installer());
+    replace_files_with_rollback(root, files).unwrap();
+    assert_eq!(fs::read(root.join(INSTALLER)).unwrap(), b"official setup");
+    cleanup_old_artifacts(root);
+    assert!(!root.join("drivers").exists());
+    assert_eq!(fs::read_dir(root.join("redist")).unwrap().count(), 4);
+    for name in keep {
+        assert_eq!(fs::read(root.join(name)).unwrap(), b"user");
+    }
+}
+
+#[test]
+fn full_bundle_preserves_custom_modules_and_old_portable_images_even_after_restart() {
+    let dir = folder();
+    let root = dir.path();
+    put(root, INSTALLER, b"old setup");
+    for name in [
+        "PawnIO.sys",
+        "PawnIOLib.dll",
+        "COPYING-PawnIO.txt",
+        "IntelMSR.bin",
+    ] {
+        put(&root.join("drivers/pawnio"), name, b"user");
+    }
+    let file = archive(root, &BUNDLE);
+    let files = archive::synthetic_bundle(file, root).unwrap();
+    replace_files_with_rollback(root, files).unwrap();
+    cleanup_old_artifacts(root);
+    for (name, contents) in BUNDLE {
+        if name != "drivers/pawnio/IntelMSR.bin" {
+            assert_eq!(fs::read(root.join(name)).unwrap(), contents);
+        }
+    }
+    for name in [
+        "PawnIO.sys",
+        "PawnIOLib.dll",
+        "COPYING-PawnIO.txt",
+        "IntelMSR.bin",
+    ] {
+        assert_eq!(
+            fs::read(root.join("drivers/pawnio").join(name)).unwrap(),
+            b"user"
+        );
+    }
+    assert!(!root.join("redist/PawnIO_setup.exe.old").exists());
+    assert!(!root.join(STAGING).exists());
+}
+
+#[test]
+fn late_failure_rolls_back_application_installer_and_modules_as_one_batch() {
+    let dir = folder();
+    let root = dir.path();
+    put(root, "diag-ui.exe", b"old UI");
+    put(root, INSTALLER, b"old setup");
+    put(root, "drivers/pawnio/IntelMSR.bin", b"custom");
+    let file = archive(root, &BUNDLE);
+    let files = archive::synthetic_bundle(file, root).unwrap();
+    let err = transaction::fail_after_installer(root, files).unwrap_err();
+    assert_eq!(err.to_string(), "Test:AfterInstaller");
+    assert_eq!(fs::read(root.join("diag-ui.exe")).unwrap(), b"old UI");
+    assert_eq!(fs::read(root.join(INSTALLER)).unwrap(), b"old setup");
+    assert_eq!(
+        fs::read(root.join("drivers/pawnio/IntelMSR.bin")).unwrap(),
+        b"custom"
+    );
+    assert_eq!(
+        fs::read_dir(root.join("drivers/pawnio")).unwrap().count(),
+        1
+    );
+    assert!(!root.join("diag-cli.exe").exists());
+    assert!(!root.join(STAGING).exists());
+}
+
 #[test]
 fn rejects_windows_aliases_unsafe_names_and_case_duplicates_before_extraction() {
     let dir = folder();
@@ -195,6 +355,48 @@ fn installs_nested_payload_without_amending_preserved_data_and_optional_drivers(
     );
     for name in preserved {
         assert_eq!(fs::read(root.join(name)).unwrap(), b"user");
+    }
+}
+
+#[test]
+fn user_mode_release_and_restart_preserve_imported_modules_and_portable_kits() {
+    let kit = [
+        "AMDFamily17.bin",
+        "IntelMSR.bin",
+        "LpcIO.bin",
+        "RyzenSMU.bin",
+        "SmbusI801.bin",
+        "SmbusPIIX4.bin",
+        "COPYING-Modules.txt",
+        "PawnIOLib.dll",
+        "PawnIO.sys",
+        "COPYING-PawnIO.txt",
+    ];
+    for local in [&kit[..6], &kit[..7], &kit[..]] {
+        let dir = folder();
+        let root = dir.path();
+        let drivers = root.join("drivers/pawnio");
+        for name in local {
+            put(&drivers, name, name.as_bytes());
+        }
+        put(root, "diag-ui.exe", b"old UI");
+        let file = archive(
+            root,
+            &[
+                ("diag-ui.exe", b"new UI"),
+                ("diag-cli.exe", b"new CLI"),
+                ("README.md", b"notes"),
+                ("LICENSE", b"terms"),
+            ],
+        );
+        let files = extract_zip_safely(file, root).unwrap();
+        replace_files_with_rollback(root, files).unwrap();
+        cleanup_old_artifacts(root);
+        assert_eq!(fs::read(root.join("diag-ui.exe")).unwrap(), b"new UI");
+        assert_eq!(fs::read_dir(&drivers).unwrap().count(), local.len());
+        for name in local {
+            assert_eq!(fs::read(drivers.join(name)).unwrap(), name.as_bytes());
+        }
     }
 }
 

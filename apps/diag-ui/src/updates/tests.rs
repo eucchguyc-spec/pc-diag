@@ -215,7 +215,7 @@ fn only_verified_offer_enables_install_and_skip() {
         ..Default::default()
     };
     fixture(&mut state, 0);
-    click(&ctx, &mut state, "Update v0.9.2", false);
+    click(&ctx, &mut state, "Update v999.0.1", false);
     assert!(state.updates.visible && state.actions.is_empty());
     click(&ctx, &mut state, "Download and restart", false);
     assert!(state.actions.is_empty());

@@ -11,6 +11,15 @@ pub(crate) fn state(s: &PawnioStatus) -> String {
             format!("BlockedByAntiCheat ({})", clean(&detected.join(" / ")))
         }
         PawnioStatus::LoadFailed { reason } => format!("LoadFailed ({})", clean(reason)),
+        PawnioStatus::SignatureOrTrustError { reason } => {
+            format!("SignatureOrTrustError ({})", clean(reason))
+        }
+        PawnioStatus::ActiveAttachedSystem {
+            detected_version, ..
+        } => format!("ActiveAttachedSystem v{}", clean(detected_version)),
+        PawnioStatus::UnlistedModules { modules } => {
+            format!("CustomModule ({} unlisted)", modules.len())
+        }
         other => format!("{other:?}"),
     }
 }

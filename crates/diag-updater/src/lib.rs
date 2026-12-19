@@ -252,6 +252,14 @@ fn commit_release(
     }
     let files = apply::extract_zip_safely(archive, root)?;
     drop(pinned);
+    let full = signed.0.asset_name.ends_with("-windows-x64-full.zip");
+    if full != files.has_installer() || (full && files.iter().len() != 14) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Update:UnexpectedBundleContents",
+        )
+        .into());
+    }
     if !["diag-cli.exe", "diag-ui.exe"]
         .iter()
         .all(|&name| files.iter().any(|p| p == Path::new(name)))
@@ -266,7 +274,9 @@ fn commit_release(
     if cancelled() {
         return Err(Error::Cancelled);
     }
-    prepare(drivers)?;
+    // A full public package cannot replace a driver or DLL. The callback
+    // still shuts down any active session before the first file rename.
+    prepare(drivers && !full)?;
     if cancelled() {
         return Err(Error::Cancelled);
     }

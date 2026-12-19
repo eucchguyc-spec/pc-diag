@@ -112,6 +112,59 @@ pub fn should_offer_update(current: &str, candidate: &str) -> bool {
 }
 
 pub(crate) struct Verified(pub(crate) UpdateManifest);
+
+// Old clients deserialize the original top-level asset. The second asset
+// belongs to the very same signed document, tag, repository and channel.
+#[derive(serde::Deserialize)]
+struct ReleaseExtras {
+    pawnio_bundle: Option<Bundle>,
+}
+
+#[derive(serde::Deserialize)]
+struct Bundle {
+    asset_name: String,
+    download_url: String,
+    sha256: String,
+    size_bytes: u64,
+    installer_sha256: String,
+    modules_version: String,
+}
+
+impl Bundle {
+    fn select(self, m: &mut UpdateManifest, cfg: &UpdateConfig) -> Result<()> {
+        if self.asset_name != format!("pc-diag-v{}-windows-x64-full.zip", m.version)
+            || !(1..=crate::MAX_ASSET).contains(&self.size_bytes)
+            || !crate::verify::valid_sha256(&self.sha256)
+            || !crate::verify::valid_sha256(&self.installer_sha256)
+        {
+            return Err(Error::Manifest);
+        }
+        version(&self.modules_version)?;
+        validate_download_url(&self.download_url, cfg)?;
+        if self.download_url
+            != format!(
+                "{}/download/v{}/{}",
+                releases_url(cfg)?,
+                m.version,
+                self.asset_name
+            )
+        {
+            return Err(Error::Url);
+        }
+        // An older client must first receive a compatible app-only release
+        // if the incoming installer or module set uses new embedded pins.
+        if self.installer_sha256 == diag_model::PAWNIO_INSTALLER_SHA256
+            && self.modules_version == diag_model::PAWNIO_MODULES_VERSION
+        {
+            m.asset_name = self.asset_name;
+            m.download_url = self.download_url;
+            m.sha256 = self.sha256;
+            m.size_bytes = self.size_bytes;
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn authenticate(
     raw: &[u8],
     signature: &[u8],
@@ -127,7 +180,7 @@ pub(crate) fn authenticate(
     }
     use serde::Deserialize;
     let mut json = serde_json::Deserializer::from_slice(raw);
-    let m = UpdateManifest::deserialize(&mut json).map_err(|_| Error::Manifest)?;
+    let mut m = UpdateManifest::deserialize(&mut json).map_err(|_| Error::Manifest)?;
     json.end().map_err(|_| Error::Manifest)?;
     let parsed = version(&m.version)?;
     if m.schema_version != 1
@@ -153,6 +206,11 @@ pub(crate) fn authenticate(
     }
     if let Some(min) = &m.min_supported_from {
         version(min)?;
+    }
+    // Deserialize from the original bytes so repeated fields are rejected.
+    let extras: ReleaseExtras = serde_json::from_slice(raw).map_err(|_| Error::Manifest)?;
+    if let Some(bundle) = extras.pawnio_bundle {
+        bundle.select(&mut m, cfg)?;
     }
     Ok(Verified(m))
 }

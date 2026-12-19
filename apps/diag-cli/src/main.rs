@@ -15,6 +15,8 @@ mod open_event;
 mod output;
 mod paths;
 #[cfg(windows)]
+mod pawnio;
+#[cfg(windows)]
 mod ram;
 mod rules;
 #[cfg(windows)]
@@ -81,6 +83,12 @@ enum Command {
     /// Live CPU, memory, GPU and storage telemetry. PawnIO is optional.
     #[cfg(windows)]
     Sensors(sensors::Args),
+    /// Inspect a system or portable PawnIO installation, or import modules offline.
+    #[cfg(windows)]
+    Pawnio {
+        #[command(subcommand)]
+        action: pawnio::Action,
+    },
     /// Open a live Windows Event Viewer channel or a precise portable EVTX slice.
     #[cfg(windows)]
     OpenEvent(open_event::Args),
@@ -300,6 +308,8 @@ fn run(command: Command, base: &Path, stdout: &mut dyn Write) -> Result<(), Erro
         #[cfg(windows)]
         Command::Sensors(opts) => sensors::run(opts, base, stdout)?,
         #[cfg(windows)]
+        Command::Pawnio { action } => pawnio::run(action, base, stdout)?,
+        #[cfg(windows)]
         Command::OpenEvent(opts) => open_event::run(opts, stdout)?,
         Command::Lookup(opts) => activity::lookup(opts, base, stdout)?,
         #[cfg(windows)]
@@ -369,8 +379,14 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let cli = Cli::parse();
-    // A rules-only invocation must not touch executable update artifacts.
-    if !matches!(cli.command, Command::Rules { .. })
+    // Offline inspection and import must not touch executable update artifacts.
+    let cleanup = match &cli.command {
+        Command::Rules { .. } => false,
+        #[cfg(windows)]
+        Command::Pawnio { .. } => false,
+        _ => true,
+    };
+    if cleanup
         && let Ok(exe) = env::current_exe()
         && let Some(base) = exe.parent()
     {

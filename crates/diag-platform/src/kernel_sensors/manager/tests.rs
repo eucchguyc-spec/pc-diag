@@ -20,6 +20,7 @@ impl Fake {
 
     fn open(&self, managed: bool) -> Result<Activation<Self, Self>, PawnioStatus> {
         Activation::open(
+            &mut PawnioAdvisory::default(),
             || Ok(vec![]),
             || {
                 self.call("verify").map_err(failed)?;
@@ -57,42 +58,62 @@ impl Connection for Fake {
 }
 
 #[test]
-fn running_or_unknown_gates_never_attempt_to_load() {
-    let status = Activation::<Fake, Fake>::open(
+fn warn_only_reports_games_and_never_owns_or_stops_their_services() {
+    for name in MONITORED_SERVICES {
+        assert_eq!(detect(|s| Ok(s == name)).unwrap(), [name]);
+    }
+    let mut warnings = PawnioAdvisory::default();
+    let fake = Fake::default();
+    let attached = Activation::<Fake, Fake>::open(
+        &mut warnings,
         || {
             detect(|name| match name {
-                "vgk" | "EasyAntiCheat" => Ok(true),
+                "vgk" | "EasyAntiCheat" | "BEService" | "FACEIT" => Ok(true),
                 "vgc" => Err("denied".into()),
                 _ => Ok(false),
             })
         },
-        || panic!("unsafe activation"),
+        || Ok((None, fake.clone())),
     )
-    .err();
+    .unwrap();
+    assert!(attached.status.is_active());
     assert_eq!(
-        status,
-        Some(PawnioStatus::BlockedByAntiCheat {
-            detected: vec!["vgk".into(), "EasyAntiCheat".into()],
-        })
+        warnings.detected_anti_cheats,
+        ["vgk", "EasyAntiCheat", "BEService", "FACEIT"]
     );
-    for blocker in BLOCKERS {
-        let active = detect(|name| Ok(name == blocker)).unwrap();
-        assert_eq!(active, [blocker]);
-    }
-    let status = Activation::<Fake, Fake>::open(
-        || detect(|_| Err("access denied".into())),
-        || panic!("incomplete safety query"),
-    )
-    .err();
-    assert_eq!(status, Some(failed("access denied".into())));
+    drop(attached);
+    assert_eq!(&*fake.log.borrow(), &["connect", "disconnect"]);
 }
 
 #[test]
 fn absent_driver_files_do_not_create_a_service() {
-    let status =
-        Activation::<Fake, Fake>::open(|| Ok(vec![]), || Err(PawnioStatus::DriverFilesMissing))
-            .err();
+    let status = Activation::<Fake, Fake>::open(
+        &mut PawnioAdvisory::default(),
+        || Ok(vec![]),
+        || Err(PawnioStatus::DriverFilesMissing),
+    )
+    .err();
     assert_eq!(status, Some(PawnioStatus::DriverFilesMissing));
+}
+
+#[test]
+fn endpoint_probe_closes_without_starting_services_even_on_failure() {
+    for fail in [false, true] {
+        let mut probe = Fake {
+            fail: if fail { &["connect"] } else { &[] },
+            ..Default::default()
+        };
+        assert_eq!(probe_connection(&mut probe).is_err(), fail);
+        assert_eq!(&*probe.log.borrow(), &["connect", "disconnect"]);
+    }
+    assert_eq!(
+        failed("PawnIO:Open:0x80070005".into()),
+        PawnioStatus::RequiresElevation
+    );
+    assert!(matches!(
+        failed("PawnIO:Open:0x80070002".into()),
+        PawnioStatus::LoadFailed { .. }
+    ));
 }
 
 #[test]
@@ -171,33 +192,24 @@ fn managed_teardown_reports_every_failure_including_delete() {
 }
 
 #[test]
-fn changed_gate_before_first_open_and_during_sampling_unloads_owned_driver() {
+fn warn_only_incomplete_detection_still_uses_normal_managed_lifecycle() {
     let fake = Fake::default();
-    let mut checks = 0;
-    let status = Activation::open(
-        || {
-            checks += 1;
-            detect(|name| Ok(checks == 3 && name == "vgk"))
-        },
+    let mut warnings = PawnioAdvisory::default();
+    let mut session = Activation::open(
+        &mut warnings,
+        || Err("service query denied".into()),
         || Ok((Some(fake.clone()), fake.clone())),
     )
-    .err();
-    let blocked = PawnioStatus::BlockedByAntiCheat {
-        detected: vec!["vgk".into()],
-    };
-    assert_eq!(status, Some(blocked.clone()));
+    .unwrap();
+    assert_eq!(
+        warnings.detection_error.as_deref(),
+        Some("service query denied")
+    );
+    assert_eq!(session.status, PawnioStatus::ActiveManaged);
+    assert_eq!(&*fake.log.borrow(), &["start", "connect"]);
+    session.shutdown().unwrap();
     assert_eq!(
         &*fake.log.borrow(),
-        &["start", "disconnect", "stop", "delete"]
-    );
-
-    let fake = Fake::default();
-    let mut session = fake.open(true).unwrap();
-    assert_eq!(session.recheck(|| Ok(vec!["vgk".into()])), blocked);
-    assert!(session.connection.is_none());
-    assert!(
-        fake.log
-            .borrow()
-            .ends_with(&["disconnect", "stop", "delete"])
+        &["start", "connect", "disconnect", "stop", "delete"]
     );
 }

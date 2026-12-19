@@ -81,8 +81,10 @@ pub struct EventsConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KernelSensorsConfig {
-    pub enable_on_startup: bool,
-    pub block_on_anticheat: bool,
+    #[serde(alias = "enable_on_startup")]
+    pub auto_enable: bool,
+    pub auto_prompt_bundled_installer: bool,
+    pub strict_module_hash_only: bool,
     pub poll_interval_ms: u64,
 }
 
@@ -141,8 +143,9 @@ impl CpuDefaults {
 impl Default for KernelSensorsConfig {
     fn default() -> Self {
         Self {
-            enable_on_startup: false,
-            block_on_anticheat: true,
+            auto_enable: true,
+            auto_prompt_bundled_installer: true,
+            strict_module_hash_only: false,
             poll_interval_ms: 1000,
         }
     }
@@ -247,10 +250,6 @@ impl AppConfig {
     pub fn validate(&self) -> io::Result<()> {
         self.cpu_diag.validate()?;
         let invalid = |key| io::Error::new(io::ErrorKind::InvalidInput, key);
-        // The service gate is mandatory. A configuration typo cannot silently bypass it.
-        if !self.kernel_sensors.block_on_anticheat {
-            return Err(invalid("kernel_sensors.block_on_anticheat"));
-        }
         if !matches!(self.sensors.poll_interval_ms, 500 | 1000 | 2000) {
             return Err(invalid("sensors.poll_interval_ms"));
         }
@@ -404,13 +403,30 @@ mod tests {
         assert!(c.validate().is_ok());
     }
     #[test]
+    fn pawnio_migrates_startup_flag_and_ignores_obsolete_block_setting() {
+        let old: AppConfig =
+            toml::from_str("[kernel_sensors]\nenable_on_startup=false\nblock_on_anticheat=false")
+                .unwrap();
+        assert!(old.validate().is_ok());
+        assert!(!old.kernel_sensors.auto_enable);
+        let fresh: AppConfig = toml::from_str("[kernel_sensors]\npoll_interval_ms=500").unwrap();
+        assert!(
+            fresh.kernel_sensors.auto_enable && fresh.kernel_sensors.auto_prompt_bundled_installer
+        );
+        assert!(!fresh.kernel_sensors.strict_module_hash_only);
+        assert!(
+            toml::from_str::<AppConfig>("[kernel_sensors]\nstrict_module_hash_only=3").is_err()
+        );
+    }
+
+    #[test]
     fn rejects_invalid_thresholds_and_intervals() {
         for source in [
             "[cpu_diag]\nloops=51",
             "[cpu_diag]\npkg_temp_limit_c=115",
             "[kernel_sensors]\npoll_interval_ms=0",
             "[sensors]\npoll_interval_ms=200",
-            "[kernel_sensors]\nblock_on_anticheat=false",
+            "[kernel_sensors]\npoll_interval_ms=60001",
             "[session]\ninterval_ms = 99",
             "[session]\ninterval_ms = 501",
             "[session]\ncopy_pct = nan",

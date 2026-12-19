@@ -141,7 +141,7 @@ fn each_sidebar_label_still_opens_its_original_page() {
 }
 
 #[test]
-fn sensor_toggle_locks_during_transitions_and_blocked_services() {
+fn sensor_toggle_locks_during_transitions_but_anti_cheat_is_advisory() {
     use diag_model::PawnioStatus;
     let ctx = Context::default();
     theme::install(&ctx);
@@ -161,14 +161,15 @@ fn sensor_toggle_locks_during_transitions_and_blocked_services() {
         click(&ctx, &mut s, pos2(574., 31.));
         assert!(matches!(s.actions.as_slice(), [Action::Pawnio(false)]));
         s.actions.clear();
-        s.sensors.transition(
-            PawnioStatus::BlockedByAntiCheat {
-                detected: vec!["vgk".into()],
-            },
-            &mut s.snapshot,
-        );
+        s.sensors
+            .transition(PawnioStatus::Disabled, &mut s.snapshot);
+        s.sensors.advisory.detected_anti_cheats = vec!["vgk".into()];
+        click(&ctx, &mut s, pos2(574., 31.));
+        assert!(matches!(s.actions.pop(), Some(Action::Pawnio(true))));
+        s.sensors.consent = Some(crate::sensors::Consent::Install);
         click(&ctx, &mut s, pos2(574., 31.));
         assert!(s.actions.is_empty());
+        s.sensors.consent = None;
     }
 }
 

@@ -46,7 +46,7 @@ pub struct SensorInputs<'a> {
 
 impl SensorTreeCollector {
     pub fn collect(&mut self, input: SensorInputs<'_>) -> UnifiedSensorTreeReport {
-        // Discard old readings if the gate was closed or a stale sample
+        // Discard old readings if the session ended or a stale sample
         // outlived the session that produced it.
         let kernel = input
             .kernel

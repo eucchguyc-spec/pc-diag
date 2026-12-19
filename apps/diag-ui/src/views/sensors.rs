@@ -67,29 +67,24 @@ pub(super) fn panel(ui: &mut Ui, s: &mut State) {
         if !s.sensors.status.is_active() || s.sensors.pending.is_some() {
             let (caption, color) = s.sensors.label(l);
             ui.horizontal_wrapped(|ui| {
-                if s.sensors.blocked() {
+                ui.add_enabled_ui(s.sensors.can_toggle(), |ui| {
                     if ui
-                        .add_enabled(
-                            !s.sensors.checking,
-                            egui::Button::new(l.t("重新檢查服務", "Recheck services")),
-                        )
+                        .button(l.t("啟用核心感測器 (PawnIO)", "Enable kernel sensors (PawnIO)"))
                         .clicked()
                     {
-                        s.send(Action::RecheckGate);
+                        s.send(Action::Pawnio(true));
                     }
-                } else {
-                    ui.add_enabled_ui(s.sensors.can_toggle(), |ui| {
-                        if ui
-                            .button(
-                                l.t("啟用核心感測器 (PawnIO)", "Enable kernel sensors (PawnIO)"),
-                            )
-                            .clicked()
-                        {
-                            s.send(Action::Pawnio(true));
-                        }
-                    });
-                }
+                });
                 ui.label(RichText::new(caption).size(13.).color(color));
+                if !s.sensors.show_setup
+                    && s.sensors.can_import()
+                    && !s.updates.installing()
+                    && ui
+                        .button(l.t("匯入模組 ZIP", "Import module ZIP"))
+                        .clicked()
+                {
+                    s.send(Action::ImportPawnio);
+                }
             });
             return;
         }

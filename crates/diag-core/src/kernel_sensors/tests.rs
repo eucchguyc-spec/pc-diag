@@ -9,7 +9,8 @@ struct Log {
     closes: AtomicUsize,
     drops: AtomicUsize,
     attached: AtomicBool,
-    block: AtomicBool,
+    device_failed: AtomicBool,
+    game_running: AtomicBool,
     fail_close: AtomicBool,
 }
 
@@ -43,21 +44,33 @@ impl worker::Session for Fake {
         }
     }
 
-    fn check_gate(&mut self) -> PawnioStatus {
+    fn refresh_advisory(&mut self) -> PawnioStatus {
         assert_eq!(self.owner, thread::current().id());
-        if self.log.block.load(Ordering::Acquire) {
-            PawnioStatus::BlockedByAntiCheat {
-                detected: vec!["vgk".into()],
+        if self.log.device_failed.load(Ordering::Acquire) {
+            PawnioStatus::LoadFailed {
+                reason: "PawnIO:DeviceLost".into(),
             }
         } else {
             self.status()
         }
     }
 
+    fn advisory(&self) -> PawnioAdvisory {
+        PawnioAdvisory {
+            detected_anti_cheats: if self.log.game_running.load(Ordering::Acquire) {
+                vec!["vgk".into()]
+            } else {
+                vec![]
+            },
+            ..Default::default()
+        }
+    }
+
     fn poll(&mut self) -> KernelSensorSnapshot {
         self.log.polls.fetch_add(1, Ordering::AcqRel);
         KernelSensorSnapshot {
-            status: self.check_gate(),
+            status: self.refresh_advisory(),
+            advisory: self.advisory(),
             cpu_package_temp_c: Some(48.),
             ..Default::default()
         }
@@ -86,7 +99,10 @@ fn fake() -> (DiagController, Arc<Log>) {
             ctrl.sensors.events.clone(),
             false,
             Duration::from_millis(20),
-            move || {
+            move |warnings| {
+                if record.game_running.load(Ordering::Acquire) {
+                    warnings.detected_anti_cheats.push("vgk".into());
+                }
                 Ok(Fake {
                     log: record.clone(),
                     owner: thread::current().id(),
@@ -102,7 +118,7 @@ fn fake() -> (DiagController, Arc<Log>) {
 #[test]
 fn disabled_controller_stays_dormant_even_if_refresh_is_requested() {
     let mut ctrl = controller();
-    ctrl.config.kernel_sensors.enable_on_startup = true;
+    ctrl.config.kernel_sensors.auto_enable = true;
     ctrl.set_kernel_sensor_polling(true).unwrap();
     ctrl.request_kernel_sensor_poll().unwrap();
     assert!(ctrl.poll_kernel_sensors_now().is_none());
@@ -158,7 +174,7 @@ fn expired_watchdog_sample_is_dropped_before_native_io() {
 }
 
 #[test]
-fn priming_does_not_publish_a_previous_interval_but_still_reports_gate_changes() {
+fn priming_does_not_publish_a_previous_interval_but_still_reports_device_loss() {
     let (ctrl, log) = fake();
     let rx = ctrl.kernel_sensor_events();
     ctrl.sensors.prime_monitor();
@@ -178,12 +194,12 @@ fn priming_does_not_publish_a_previous_interval_but_still_reports_gate_changes()
         rx.try_recv(),
         Ok(DiagEvent::KernelSensorSample(_))
     ));
-    log.block.store(true, Ordering::Release);
+    log.device_failed.store(true, Ordering::Release);
     ctrl.sensors.prime_monitor();
     assert!(matches!(
         rx.try_recv(),
         Ok(DiagEvent::KernelSensorStatusChanged(
-            PawnioStatus::BlockedByAntiCheat { .. }
+            PawnioStatus::LoadFailed { .. }
         ))
     ));
     assert_eq!(log.closes.load(Ordering::Acquire), 1);
@@ -246,6 +262,67 @@ fn manual_read_and_synchronous_shutdown_broadcast_to_every_subscriber() {
 }
 
 #[test]
+fn startup_honors_opt_out_and_warn_only_does_not_block_activation_or_sampling() {
+    let (mut ctrl, log) = fake();
+    ctrl.config.kernel_sensors.auto_enable = false;
+    assert!(!ctrl.request_pawnio_startup().unwrap());
+    assert_eq!(ctrl.pawnio_status(), PawnioStatus::Disabled);
+    let rx = ctrl.kernel_sensor_events();
+    ctrl.config.kernel_sensors.auto_enable = true;
+    log.game_running.store(true, Ordering::Release);
+    assert!(ctrl.request_pawnio_startup().unwrap());
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(3)),
+        Ok(DiagEvent::KernelSensorStatusChanged(
+            PawnioStatus::ActiveManaged
+        ))
+    ));
+    assert_eq!(ctrl.pawnio_advisory().detected_anti_cheats, ["vgk"]);
+    assert_eq!(
+        ctrl.poll_kernel_sensors_now()
+            .unwrap()
+            .advisory
+            .detected_anti_cheats,
+        ["vgk"]
+    );
+    log.game_running.store(false, Ordering::Release);
+    assert!(ctrl.poll_kernel_sensors_now().unwrap().status.is_active());
+    assert!(ctrl.pawnio_advisory().detected_anti_cheats.is_empty());
+    assert_eq!(log.closes.load(Ordering::Acquire), 0);
+    ctrl.set_pawnio_enabled(false).unwrap();
+    log.game_running.store(true, Ordering::Release);
+    assert!(ctrl.set_pawnio_enabled(true).unwrap().is_active());
+    assert_eq!(ctrl.pawnio_advisory().detected_anti_cheats, ["vgk"]);
+}
+
+#[test]
+fn startup_reports_installer_or_elevation_without_executing_an_external_process() {
+    for expected in [
+        PawnioStatus::BundledInstallerReady,
+        PawnioStatus::RequiresElevation,
+        PawnioStatus::MissingPawnIoDriver,
+    ] {
+        let ctrl = controller();
+        let result = expected.clone();
+        lock(&ctrl.sensors.slot).worker = Some(
+            Worker::start::<Fake>(
+                ctrl.sensors.events.clone(),
+                false,
+                Duration::from_secs(1),
+                move |_| Err(result.clone()),
+            )
+            .unwrap(),
+        );
+        let rx = ctrl.kernel_sensor_events();
+        assert!(ctrl.request_pawnio_startup().unwrap());
+        assert!(
+            matches!(rx.recv_timeout(Duration::from_secs(3)),Ok(DiagEvent::KernelSensorStatusChanged(status)) if status==expected)
+        );
+        assert!(ctrl.poll_kernel_sensors_now().is_none());
+    }
+}
+
+#[test]
 fn polling_emits_periodic_samples_then_last_owner_joins_shutdown() {
     let (ctrl, log) = fake();
     let rx = ctrl.kernel_sensor_events();
@@ -263,33 +340,33 @@ fn polling_emits_periodic_samples_then_last_owner_joins_shutdown() {
 }
 
 #[test]
-fn safety_recheck_runs_while_sensor_polling_is_paused_and_does_not_reopen() {
+fn device_loss_while_sensor_polling_is_paused_does_not_reopen() {
     let (ctrl, log) = fake();
     let rx = ctrl.kernel_sensor_events();
     ctrl.set_pawnio_enabled(true).unwrap();
-    log.block.store(true, Ordering::Release);
+    log.device_failed.store(true, Ordering::Release);
     rx.try_recv().unwrap();
     assert!(matches!(
         rx.recv_timeout(Duration::from_secs(4)),
         Ok(DiagEvent::KernelSensorStatusChanged(
-            PawnioStatus::BlockedByAntiCheat { .. }
+            PawnioStatus::LoadFailed { .. }
         ))
     ));
-    log.block.store(false, Ordering::Release);
+    log.device_failed.store(false, Ordering::Release);
     assert!(ctrl.poll_kernel_sensors_now().is_none());
     assert_eq!(log.polls.load(Ordering::Acquire), 0);
     assert_eq!(log.closes.load(Ordering::Acquire), 1);
 }
 
 #[test]
-fn gate_denial_during_manual_poll_discards_even_a_populated_sample() {
+fn device_loss_during_manual_poll_discards_even_a_populated_sample() {
     let (ctrl, log) = fake();
     ctrl.set_pawnio_enabled(true).unwrap();
-    log.block.store(true, Ordering::Release);
+    log.device_failed.store(true, Ordering::Release);
     assert!(ctrl.poll_kernel_sensors_now().is_none());
     assert!(matches!(
         ctrl.pawnio_status(),
-        PawnioStatus::BlockedByAntiCheat { .. }
+        PawnioStatus::LoadFailed { .. }
     ));
     assert_eq!(log.closes.load(Ordering::Acquire), 1);
 }

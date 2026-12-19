@@ -19,8 +19,9 @@ pkg_temp_limit_c = 100
 poll_interval_ms = 1000
 
 [kernel_sensors]
-enable_on_startup = false
-block_on_anticheat = true
+auto_enable = true
+auto_prompt_bundled_installer = true
+strict_module_hash_only = false
 poll_interval_ms = 1000
 
 [session]

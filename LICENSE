@@ -1,8 +1,21 @@
 pc-diag
 Copyright (c) 2026 pc-diag contributors. All rights reserved.
 
-The source is made available for inspection. No license to modify, redistribute,
-or sublicense pc-diag is granted by this notice. Please obtain permission from
-the copyright holders for those uses.
+The source is available for inspection. Except as provided below, this notice
+does not grant permission to modify, redistribute or sublicense pc-diag.
+
+Limited permission for use with LGPL components
+
+When using pc-diag with PawnIO.Modules, you may modify the work for your own
+use and reverse engineer it to debug those modifications, including to replace
+or relink the modules. This permission implements section 6 of the GNU Lesser
+General Public License version 2.1. It does not grant a general right to
+redistribute pc-diag or its modifications.
 
 Third-party components retain their own copyrights and license terms.
+PawnIO.Modules and their use are covered by the LGPL version 2.1 or later.
+In the full distribution see drivers/pawnio/COPYING-Modules.txt,
+drivers/pawnio/THIRD_PARTY_NOTICES.md and the corresponding source archive
+in that directory. Nothing here limits any rights under those terms.
+The unmodified official PawnIO installer is separately licensed by its
+publisher. It is not part of the LGPL grant.

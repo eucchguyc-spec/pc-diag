@@ -129,6 +129,57 @@ fn filtered_rows_keep_parent_nodes_and_missing_values_are_not_zeroes() {
 }
 
 #[test]
+fn unavailable_kernel_provider_leaves_user_mode_cpu_ram_gpu_and_smart_live() {
+    let cpu = CpuMemorySample {
+        total_pct: Some(43.),
+        load_pct: Some(62.),
+        ..Default::default()
+    };
+    let disk = DriveStorageReport {
+        device_index: 2,
+        media_kind: DriveMediaKind::Nvme,
+        nvme_smart: Some(NvmeSmartData {
+            temperature_c: Some(38),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let gpu = GpuAdapterReport {
+        adapter_index: 3,
+        telemetry: Some(GpuTelemetry {
+            hotspot_temp_c: Some(68),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut monitor = SensorTreeCollector::default();
+    for status in [
+        PawnioStatus::Disabled,
+        PawnioStatus::MissingPawnIoDriver,
+        PawnioStatus::BundledInstallerReady,
+        PawnioStatus::RequiresElevation,
+        PawnioStatus::LoadFailed {
+            reason: "Open failed".into(),
+        },
+    ] {
+        let report = monitor.collect(SensorInputs {
+            status,
+            disks: std::slice::from_ref(&disk),
+            gpus: std::slice::from_ref(&gpu),
+            ..input(&cpu, None)
+        });
+        for (id, value) in [
+            ("cpu.load.total", 43.),
+            ("ram.load", 62.),
+            ("gpu.3.temp.hotspot", 68.),
+            ("disk.2.temp.drive", 38.),
+        ] {
+            assert_eq!(row(&report, id).value, Some(value), "{id}");
+        }
+    }
+}
+
+#[test]
 fn gpu_indices_and_disk_replacement_do_not_mix_measurements() {
     let cpu = CpuMemorySample::default();
     let mut monitor = SensorTreeCollector::default();

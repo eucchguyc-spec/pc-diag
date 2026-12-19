@@ -1,6 +1,6 @@
 use super::{Command, Events, KernelSensorSnapshot, PawnioSession, PawnioStatus, Reading, lock};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
-use diag_model::{CpuDiagTelemetry, CpuTopologyMap};
+use diag_model::{CpuDiagTelemetry, CpuTopologyMap, PawnioAdvisory};
 use std::{
     io,
     sync::{
@@ -11,11 +11,12 @@ use std::{
 };
 
 // Independent from the visibility of telemetry cards and the sample rate.
-const GUARD_PERIOD: Duration = Duration::from_secs(1);
+const ADVISORY_PERIOD: Duration = Duration::from_secs(1);
 
 pub(super) trait Session: 'static {
     fn status(&self) -> PawnioStatus;
-    fn check_gate(&mut self) -> PawnioStatus;
+    fn refresh_advisory(&mut self) -> PawnioStatus;
+    fn advisory(&self) -> PawnioAdvisory;
     fn poll(&mut self) -> KernelSensorSnapshot;
     fn poll_cpu(&mut self, map: &CpuTopologyMap) -> Option<CpuDiagTelemetry>;
     fn close(&mut self) -> Result<(), String>;
@@ -25,8 +26,11 @@ impl Session for PawnioSession {
     fn status(&self) -> PawnioStatus {
         PawnioSession::status(self)
     }
-    fn check_gate(&mut self) -> PawnioStatus {
-        PawnioSession::check_gate(self)
+    fn refresh_advisory(&mut self) -> PawnioStatus {
+        PawnioSession::refresh_advisory(self)
+    }
+    fn advisory(&self) -> PawnioAdvisory {
+        PawnioSession::advisory(self).clone()
     }
     fn poll(&mut self) -> KernelSensorSnapshot {
         PawnioSession::poll(self)
@@ -60,15 +64,25 @@ impl<S: Session> Actor<'_, S> {
             });
             return Err(io::Error::other(reason));
         }
-        lock(self.events).status(status.clone());
+        let mut events = lock(self.events);
+        if status == PawnioStatus::Disabled {
+            events.advisory = PawnioAdvisory::default();
+        }
+        events.status(status.clone());
         Ok(status)
     }
 
-    fn open(&mut self, open: &impl Fn() -> Result<S, PawnioStatus>) -> PawnioStatus {
+    fn open(
+        &mut self,
+        open: &impl Fn(&mut PawnioAdvisory) -> Result<S, PawnioStatus>,
+    ) -> PawnioStatus {
+        let mut warnings = PawnioAdvisory::default();
         let status = if let Some(s) = self.session.as_mut() {
-            s.check_gate()
+            let status = s.refresh_advisory();
+            warnings = s.advisory();
+            status
         } else {
-            match open() {
+            match open(&mut warnings) {
                 Ok(session) => {
                     let status = session.status();
                     self.session = Some(session);
@@ -81,16 +95,19 @@ impl<S: Session> Actor<'_, S> {
         if !status.is_active() {
             self.session.take();
         }
-        lock(self.events).status(status.clone());
+        let mut events = lock(self.events);
+        events.advisory = warnings;
+        events.status(status.clone());
         status
     }
 
     fn read(&mut self, mode: Reading) -> Option<KernelSensorSnapshot> {
-        let sample = self.session.as_mut()?.poll();
+        let session = self.session.as_mut()?;
+        let sample = session.poll();
+        lock(self.events).advisory = session.advisory();
         self.last_check = Instant::now();
         if !sample.status.is_active() {
-            // The native gate closed the session. Never emit a stale reading
-            // or silently retry a blocked driver when the gate later clears.
+            // Never publish a stale measurement after an I/O failure.
             let _ = self.close(sample.status);
             return None;
         }
@@ -113,18 +130,19 @@ impl<S: Session> Actor<'_, S> {
         if self.session.is_none() {
             return rx.recv().map_err(|_| RecvTimeoutError::Disconnected);
         }
-        let gate = GUARD_PERIOD.saturating_sub(self.last_check.elapsed());
-        let wait = self.next_poll().map_or(gate, |p| p.min(gate));
+        let refresh = ADVISORY_PERIOD.saturating_sub(self.last_check.elapsed());
+        let wait = self.next_poll().map_or(refresh, |p| p.min(refresh));
         rx.recv_timeout(wait)
     }
 
     fn tick(&mut self) {
         if self.next_poll() == Some(Duration::ZERO) {
             self.read(Reading::Periodic);
-        } else if self.last_check.elapsed() >= GUARD_PERIOD
+        } else if self.last_check.elapsed() >= ADVISORY_PERIOD
             && let Some(s) = &mut self.session
         {
-            let status = s.check_gate();
+            let status = s.refresh_advisory();
+            lock(self.events).advisory = s.advisory();
             self.last_check = Instant::now();
             if !status.is_active() {
                 let _ = self.close(status);
@@ -139,7 +157,7 @@ pub(super) fn run<S: Session>(
     stop: &AtomicBool,
     live: bool,
     interval: Duration,
-    open: impl Fn() -> Result<S, PawnioStatus>,
+    open: impl Fn(&mut PawnioAdvisory) -> Result<S, PawnioStatus>,
 ) -> io::Result<bool> {
     let mut actor = Actor {
         events,
@@ -188,6 +206,7 @@ pub(super) fn run<S: Session>(
                 let mut data = None;
                 if let Some(session) = actor.session.as_mut() {
                     data = session.poll_cpu(&map);
+                    lock(events).advisory = session.advisory();
                     let status = session.status();
                     actor.last_check = Instant::now();
                     if !status.is_active() {
