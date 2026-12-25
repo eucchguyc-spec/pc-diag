@@ -2,6 +2,7 @@
 mod activity;
 mod query;
 
+use crate::windows_target::process_names;
 use std::collections::HashMap;
 
 use diag_model::{BackgroundProcessPeak, SessionConfig, SessionSample, SessionThresholds};
@@ -74,12 +75,12 @@ impl Sampler {
             q.array(Counter::ProcessCpu, reasons, |name, pct| {
                 activity.cpu(&self.previous, self.logical_cpus, name, pct)
             });
-            activity.snapshot_if_needed(reasons);
+            activity.snapshot_if_needed(&self.target, reasons, process_names);
             q.array(Counter::Engines, reasons, |name, pct| {
                 activity.engine(name, pct)
             });
         } else {
-            activity.snapshot_if_needed(reasons);
+            activity.snapshot_if_needed(&self.target, reasons, process_names);
         }
         let foreground = match self.target {
             Target::Pid(_) | Target::Selected(_, _) => None,

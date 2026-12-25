@@ -319,6 +319,51 @@ pub struct SessionReport {
     pub samples: Vec<SessionSample>,
 }
 
+impl SessionReport {
+    /// ETW can deliver a buffer several ticks late. Never carry a reading
+    /// across a target loss, foreground change or a prolonged stall.
+    pub fn recent_frame(&self) -> Option<&SessionSample> {
+        let last = self.samples.last()?;
+        let pid = last.target_pid?;
+        self.samples
+            .iter()
+            .rev()
+            .take_while(|s| {
+                !s.target_missing
+                    && s.target_pid == Some(pid)
+                    && last.offset_ms.saturating_sub(s.offset_ms) <= 2000
+            })
+            .find(|s| {
+                s.frame_pid == Some(pid) && s.fps_avg.is_some_and(|n| n.is_finite() && n > 0.)
+            })
+    }
+}
+
+#[test]
+fn delayed_fps_expires_and_does_not_cross_target_switches() {
+    let mut r = SessionReport::default();
+    let tick = |offset_ms, target_pid| SessionSample {
+        offset_ms,
+        target_pid,
+        ..Default::default()
+    };
+    r.samples.push(SessionSample {
+        fps_avg: Some(75.),
+        frame_pid: Some(5),
+        ..tick(100, Some(5))
+    });
+    r.samples.push(tick(1100, Some(5)));
+    assert_eq!(r.recent_frame().unwrap().offset_ms, 100);
+    for transition in [None, Some(6)] {
+        r.samples[1].target_pid = transition;
+        r.samples.push(tick(1200, Some(5)));
+        assert!(r.recent_frame().is_none());
+        r.samples.pop();
+    }
+    r.samples[1] = tick(2101, Some(5));
+    assert!(r.recent_frame().is_none());
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GpuEventBinding {

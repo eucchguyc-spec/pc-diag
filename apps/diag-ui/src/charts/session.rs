@@ -25,11 +25,95 @@ impl Default for SessionView {
 mod target;
 pub(crate) use target::WindowGallery;
 
+fn hud_controls(ui: &mut Ui, s: &mut State, pinned: &mut Option<u64>) {
+    let l = s.lang;
+    let idle = !s.busy() && s.picker.is_none() && !s.gallery.visible;
+    let hud_help = l.t(
+        "只在錄製目標位於前景時顯示。建議使用無邊框或視窗模式。",
+        "Shown only over the foreground target. Use borderless or windowed mode.",
+    );
+    let countdown_help = l.t(
+        "按下後切入遊戲。倒數完結時鎖定前景程序並開始錄製。",
+        "Switch to the game. At zero the recorder locks its PID and starts.",
+    );
+    ui.horizontal(|ui| {
+        ui.add_enabled_ui(idle, |ui| {
+            ui.checkbox(&mut s.fps_hud, l.t("遊戲內監測 HUD", "In-game HUD"))
+                .on_hover_text(hud_help);
+            if s.fps_hud {
+                ui.add_space(6.);
+                for (i, cn, en) in [
+                    (0, "左上", "Top left"),
+                    (1, "右上", "Top right"),
+                    (2, "左下", "Bottom left"),
+                    (3, "右下", "Bottom right"),
+                ] {
+                    theme::tab_value(ui, &mut s.fps_hud_corner, i, l.t(cn, en));
+                }
+                ui.add_space(5.);
+                let time = s.fps_hud_graph_secs;
+                let label = if time == 0 {
+                    l.t("純數字", "Numbers").to_owned()
+                } else {
+                    format!("{}  {time} s", l.t("波形", "Graph"))
+                };
+                egui::ComboBox::from_id_salt("hud-history")
+                    .width(108.)
+                    .selected_text(label)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut s.fps_hud_graph_secs, 0, l.t("純數字", "Numbers"));
+                        for secs in [5, 10, 30] {
+                            ui.selectable_value(
+                                &mut s.fps_hud_graph_secs,
+                                secs,
+                                format!("{}  {secs} s", l.t("波形", "Graph")),
+                            );
+                        }
+                    })
+                    .response
+                    .on_hover_text(l.t(
+                        "顯示 FPS、P99 幀時間、CPU 及 GPU 使用率。空白代表未有讀數。",
+                        "Show FPS, P99 frame time, CPU and GPU usage. Gaps mean no reading.",
+                    ));
+            }
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if let Some(n) = s.session_countdown {
+                if n == 0 {
+                    theme::mono(ui, l.t("辨識前景視窗", "Finding foreground"));
+                } else {
+                    let hint = l.t("切入遊戲 · Esc 取消", "Switch to game · Esc cancels");
+                    theme::mono(ui, &format!("{n}s · {hint}"));
+                }
+            } else if s.job == Some(Job::Session) {
+                if let Some(pid) = s
+                    .recording
+                    .as_ref()
+                    .and_then(|r| r.samples.last()?.target_pid)
+                {
+                    theme::mono(ui, &format!("REC · PID {pid}"));
+                }
+            } else if ui
+                .add_enabled(
+                    idle,
+                    egui::Button::new(l.t("3 秒後鎖定並錄製", "Record foreground in 3s")),
+                )
+                .on_hover_text(countdown_help)
+                .clicked()
+            {
+                *pinned = None;
+                s.send(Action::RecordForeground);
+            }
+        });
+    });
+}
+
 fn setup(ui: &mut Ui, s: &mut State, search: &mut String, pinned: &mut Option<u64>) {
     let l = s.lang;
     theme::section().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.add_enabled_ui(!s.busy(), |ui| target::show(ui, s, search));
+        hud_controls(ui, s, pinned);
         ui.horizontal(|ui| {
             let size = vec2((ui.available_width() - 154.).max(1.), 32.);
             ui.allocate_ui_with_layout(
@@ -74,7 +158,12 @@ fn setup(ui: &mut Ui, s: &mut State, search: &mut String, pinned: &mut Option<u6
                     if ui
                         .add(
                             egui::Button::new(
-                                RichText::new(l.t("停止錄製", "Stop recording")).color(RED),
+                                RichText::new(if s.session_countdown.is_some() {
+                                    l.t("取消倒數", "Cancel countdown")
+                                } else {
+                                    l.t("停止錄製", "Stop recording")
+                                })
+                                .color(RED),
                             )
                             .min_size(vec2(100., 32.)),
                         )
@@ -104,7 +193,9 @@ fn overview(ui: &mut Ui, report: Option<&SessionReport>, active: bool, l: Lang) 
     let samples = report.map_or(&[][..], |r| r.samples.as_slice());
     let last = samples.last();
     let fps = if active {
-        last.and_then(|s| s.fps_avg)
+        report
+            .and_then(SessionReport::recent_frame)
+            .and_then(|s| s.fps_avg)
     } else {
         summary.and_then(|s| s.fps_avg)
     };
@@ -312,7 +403,13 @@ impl SessionView {
         ui.horizontal(|ui| {
             theme::title(ui, l.t("FPS 錄製", "FPS Session"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (text, color) = if active {
+                let (text, color) = if active && s.stopping {
+                    (l.t("正在停止及儲存", "Stopping and saving"), AMBER)
+                } else if active && s.session_countdown.is_some() {
+                    (l.t("等待鎖定前景", "Waiting for foreground"), AMBER)
+                } else if active && s.recording.as_ref().is_none_or(|r| r.samples.is_empty()) {
+                    (l.t("正在啟動取樣", "Starting capture"), MUTED)
+                } else if active {
                     if s.recording
                         .as_ref()
                         .and_then(|r| r.samples.last())
@@ -320,6 +417,23 @@ impl SessionView {
                     {
                         (
                             l.t("錄製中 · 找不到目標程序", "Recording · target unavailable"),
+                            AMBER,
+                        )
+                    } else if s.recording.as_ref().is_some_and(|r| !r.etw_present_active) {
+                        (
+                            l.t(
+                                "錄製中 · ETW 未啟用，沒有 FPS",
+                                "Recording · ETW off, no FPS",
+                            ),
+                            AMBER,
+                        )
+                    } else if s
+                        .recording
+                        .as_ref()
+                        .is_some_and(|r| r.recent_frame().is_none())
+                    {
+                        (
+                            l.t("錄製中 · 等待目標幀", "Recording · waiting for frames"),
                             AMBER,
                         )
                     } else {
@@ -335,6 +449,15 @@ impl SessionView {
                     (l.t("待機", "Idle"), MUTED)
                 };
                 theme::badge(ui, text, color);
+                if !active
+                    && let Some(path) = &s.session_file
+                    && ui
+                        .button(l.t("開啟錄製資料夾", "Open recordings"))
+                        .on_hover_text(path.display().to_string())
+                        .clicked()
+                {
+                    s.send(Action::OpenSessionFolder);
+                }
             });
         });
         theme::group_gap(ui);

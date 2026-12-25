@@ -46,6 +46,18 @@ pub enum DiagEvent {
     Done,
     Progress(TaskProgress),
     Sample(Box<SessionSample>),
+    #[cfg(windows)]
+    SessionCountdown(u32),
+    #[cfg(windows)]
+    SessionTarget(diag_model::WindowTargetInfo),
+    #[cfg(windows)]
+    SessionNotice(String),
+    #[cfg(windows)]
+    SessionTick {
+        samples: Vec<SessionSample>,
+        present: bool,
+        dpc: bool,
+    },
     Spike(SessionSpikeEvent),
     Snapshot(Box<SystemSnapshot>),
     Session(Box<SessionReport>),

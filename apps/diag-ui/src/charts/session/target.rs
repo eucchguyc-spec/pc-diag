@@ -246,7 +246,7 @@ pub(super) fn show(ui: &mut Ui, s: &mut State, search: &mut String) {
             });
         }
         let lock = delay.map_or_else(
-            || l.t("3s 鎖定前景", "Lock in 3s").to_owned(),
+            || l.t("3s 只選前景", "Lock in 3s").to_owned(),
             |n| format!("{n}s…"),
         );
         if action(

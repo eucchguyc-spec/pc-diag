@@ -31,10 +31,9 @@ fn next_tick(previous: u64, elapsed: u64, step: u64) -> u64 {
     (previous + step).max((elapsed / step + 1) * step)
 }
 
-// A foreground transition can leave PDH without a target. ETW then picks
-// one presenting PID, possibly only after delayed buffers are replayed.
-// Retain the two best candidates for just those samples, never an entire
-// process inventory. Neither candidate may accuse the selected renderer.
+// A foreground transition can leave PDH without a target. Withhold a
+// provisional background diagnosis until final replay. An unbound tick
+// must not borrow an unrelated window's FPS.
 struct AutomaticPeak {
     first: BackgroundProcessPeak,
     second: Option<BackgroundProcessPeak>,
@@ -70,6 +69,7 @@ pub(super) fn capture(
     expected_exe: Option<&str>,
     cancel: &AtomicBool,
     mut emit: impl FnMut(Update),
+    mut observe: impl FnMut(&SessionReport, usize),
 ) -> SessionReport {
     let mut report = SessionReport {
         config,
@@ -135,7 +135,7 @@ pub(super) fn capture(
         if let Some(gpu) = &mut gpu {
             gpu.sample(&mut sample);
         }
-        let alternate = pdh.sample(&mut sample, reasons);
+        let alternate = pdh.sample(&mut sample, &mut report.degraded_reasons);
         let pid = sample.target_pid;
         etw.drain(&mut sample, pid);
         if report.etw_present_active
@@ -143,8 +143,11 @@ pub(super) fn capture(
         {
             automatic_peaks.push((report.samples.len(), pair));
         }
-        emit(Update::Sample(Box::new(sample.clone())));
         report.samples.push(sample);
+        let last = report.samples.len() - 1;
+        let first = etw.refresh_recent(&mut report.samples).unwrap_or(last);
+        observe(&report, first);
+        emit(Update::Sample(Box::new(report.samples[last].clone())));
         if let Some(spike) =
             rules::live(&report.samples, cfg, report.etw_dpc_active, ram_base_clock)
         {
@@ -159,6 +162,8 @@ pub(super) fn capture(
         missed += (next - due) / step - 1;
         due = next;
     }
+    drop(observe);
+    let reasons = &mut report.degraded_reasons;
     report.ended_at_utc = now();
     let end = Instant::now();
     report.cancelled = stopped();
@@ -221,6 +226,7 @@ mod tests {
             None,
             &AtomicBool::new(true),
             |_| panic!(),
+            |_, _| panic!(),
         );
         assert!(r.cancelled && r.samples.is_empty() && !r.etw_present_active && !r.etw_dpc_active);
     }

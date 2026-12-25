@@ -166,6 +166,30 @@ fn point(frame: &FullOutput, label: &str) -> Pos2 {
 }
 
 #[test]
+fn recording_countdown_is_distinct_from_selection_and_hud_corners_fit() {
+    for lang in [Lang::Zh, Lang::En] {
+        let mut p = Panel::new();
+        p.state.lang = lang;
+        p.state.fps_hud = true;
+        p.state.fps_hud_graph_secs = 10;
+        p.click(lang.t("波形  10 s", "Graph  10 s"));
+        p.click(lang.t("波形  30 s", "Graph  30 s"));
+        assert_eq!(p.state.fps_hud_graph_secs, 30);
+        p.click(lang.t("右下", "Bottom right"));
+        assert_eq!(p.state.fps_hud_corner, 3);
+        p.click(lang.t("3 秒後鎖定並錄製", "Record foreground in 3s"));
+        assert!(matches!(
+            p.state.actions.pop(),
+            Some(Action::RecordForeground)
+        ));
+        p.state.job = Some(crate::state::Job::Session);
+        p.state.session_countdown = Some(3);
+        p.click(lang.t("取消倒數", "Cancel countdown"));
+        assert!(matches!(p.state.actions.pop(), Some(Action::StopSession)));
+    }
+}
+
+#[test]
 fn window_grid_excludes_services_until_checked_and_auto_resets_selection() {
     let mut p = Panel::new();
     p.click(automatic(Lang::En));

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::windows_target::{frame_child_pid, process_names, root_identity};
+use crate::windows_target::{frame_child_pid, root_identity};
 use diag_model::{BackgroundProcessPeak, SessionConfig, SessionSample, SessionThresholds};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
@@ -107,7 +107,7 @@ pub(super) enum Target {
 impl Target {
     pub(super) fn selected(config: &SessionConfig, expected_exe: Option<&str>) -> Self {
         if let (Some(pid), Some(exe)) = (config.target_pid, expected_exe) {
-            return Self::Selected(pid, stem(filename(exe)).to_owned());
+            return Self::Selected(pid, filename(exe).to_owned());
         }
         Self::new(config)
     }
@@ -127,7 +127,9 @@ impl Target {
         match self {
             Self::Pid(wanted) => pid == *wanted,
             // PDH names omit ".exe"; fallback process snapshots include it.
-            Self::Selected(wanted, expected) => pid == *wanted && same_name(stem(name), expected),
+            Self::Selected(wanted, expected) => {
+                pid == *wanted && (same_name(name, expected) || same_name(name, stem(expected)))
+            }
             Self::Exe(wanted) => same_name(stem(name), wanted),
             Self::Foreground => foreground == Some(pid),
         }
@@ -207,19 +209,45 @@ impl Activity {
         *metric = Some((metric.unwrap_or_default() + pct as f32).min(100.));
     }
 
-    // A read-only process snapshot preserves target selection and ETW when the
-    // performance library or just the Process object is unavailable.
-    pub(super) fn snapshot_if_needed(&mut self, reasons: &mut Vec<String>) {
-        if !self.processes.is_empty() {
-            return;
-        }
-        if let Some(names) = process_names() {
-            for (pid, name) in names {
-                self.processes.entry(pid).or_default().name = name;
+    // A nonempty PDH inventory can still omit the game or shorten its instance
+    // name. Recover the selected PID before the engine counters and ETW filter
+    // consume this tick. Never borrow another process's CPU rate or PID.
+    pub(super) fn snapshot_if_needed(
+        &mut self,
+        target: &Target,
+        reasons: &mut Vec<String>,
+        snapshot: impl FnOnce() -> Option<HashMap<u32, String>>,
+    ) {
+        let all = self.processes.is_empty();
+        if !all {
+            let (Target::Pid(pid) | Target::Selected(pid, _)) = target else {
+                return;
+            };
+            if self
+                .processes
+                .get(pid)
+                .is_some_and(|p| target.matches(*pid, &p.name, None))
+            {
+                return;
             }
         }
-        if self.processes.is_empty() {
+        let Some(names) = snapshot().filter(|names| !names.is_empty()) else {
             super::note(reasons, "Process snapshot unavailable");
+            return;
+        };
+        for (pid, name) in names {
+            if !all && !target.matches(pid, &name, None) {
+                continue;
+            }
+            // Toolhelp has the actual file name, so apply the same exact
+            // image check as verify_selection, not PDH's suffix tolerance.
+            if let Target::Selected(wanted, expected) = target
+                && pid == *wanted
+                && !same_name(filename(&name), expected)
+            {
+                continue;
+            }
+            self.processes.entry(pid).or_default().name = name;
         }
     }
 

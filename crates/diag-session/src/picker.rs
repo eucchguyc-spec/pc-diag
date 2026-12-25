@@ -152,6 +152,26 @@ fn remaining(delay_secs: u32, elapsed: Duration) -> u32 {
     u64::from(delay_secs).saturating_sub(elapsed.as_secs()) as u32
 }
 
+// During Alt+Tab the foreground can briefly be null or point at the
+// switcher. Only accept a window that still has focus after PID resolution.
+fn foreground_pick(
+    delay: u32,
+    elapsed: Duration,
+    target: Option<WindowTargetInfo>,
+    still_foreground: bool,
+) -> Option<PickerUpdate> {
+    if let Some(target) = target.filter(|t| t.is_foreground && still_foreground) {
+        return Some(PickerUpdate::Picked(target));
+    }
+    let deadline = Duration::from_secs(u64::from(delay)) + Duration::from_millis(1500);
+    (elapsed >= deadline).then_some(PickerUpdate::Unavailable)
+}
+
+fn cancel_requested(delay: Option<u32>, key_down: &impl Fn(VIRTUAL_KEY) -> bool) -> bool {
+    // Right-click belongs to the game during a foreground countdown.
+    key_down(VK_ESCAPE) || (delay.is_none() && key_down(VK_RBUTTON))
+}
+
 fn run(
     delay: Option<u32>,
     stop: &Receiver<()>,
@@ -164,7 +184,7 @@ fn run(
     let mut last_count = None;
     loop {
         let now = Instant::now();
-        if !stop.is_empty() || key_down(VK_ESCAPE) || key_down(VK_RBUTTON) {
+        if !stop.is_empty() || cancel_requested(delay, &key_down) {
             break;
         }
         if let Some(secs) = delay {
@@ -179,10 +199,17 @@ fn run(
                 // SAFETY: no ownership transfer. Revalidate in the same
                 // resolver as the pointer picker, including hosted windows.
                 let hwnd = unsafe { GetForegroundWindow() };
-                let event =
-                    resolve_root(hwnd).map_or(PickerUpdate::Unavailable, PickerUpdate::Picked);
-                let _ = tx.send(event);
-                return;
+                let target = resolve_root(hwnd);
+                // SAFETY: borrowed HWND, compared without dereferencing.
+                let same = unsafe { GetForegroundWindow() } == hwnd;
+                if let Some(event) = foreground_pick(secs, started.elapsed(), target, same) {
+                    let _ = tx.send(event);
+                    return;
+                }
+                match stop.recv_timeout(Duration::from_millis(100)) {
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    _ => break,
+                }
             }
         } else if let Some(event) = click.step(key_down(VK_LBUTTON), |force| cache.probe(force)) {
             let picked = matches!(event, PickerUpdate::Picked(_));

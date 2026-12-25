@@ -51,8 +51,7 @@ pub struct Desktop {
     start_rules: bool,
     restart_pending: bool,
     restart_signal: Arc<AtomicBool>,
-    auxiliary: Vec<(Option<u64>, TaskHandle)>,
-    job_generation: u64,
+    auxiliary: Vec<TaskHandle>,
     volume_query: Option<(u32, TaskHandle)>,
     topology_query: Option<TaskHandle>,
     prefs: UiPreferences,
@@ -96,6 +95,9 @@ impl Desktop {
             error,
             days: config.events.lookback_days,
             session_config: config.session.config(),
+            fps_hud: prefs.fps_hud,
+            fps_hud_corner: prefs.fps_hud_corner,
+            fps_hud_graph_secs: prefs.fps_hud_graph_secs,
             ..Default::default()
         };
         #[cfg(debug_assertions)]
@@ -162,7 +164,6 @@ impl Desktop {
             restart_pending: false,
             restart_signal: Arc::new(AtomicBool::new(false)),
             auxiliary: vec![],
-            job_generation: 0,
             volume_query: None,
             topology_query: None,
             prefs,
@@ -455,7 +456,10 @@ impl Desktop {
                 }
                 return Ok(());
             }
-            Action::ListProcesses | Action::ListSnapshots | Action::OpenFolder => {
+            Action::ListProcesses
+            | Action::ListSnapshots
+            | Action::OpenFolder
+            | Action::OpenSessionFolder => {
                 if self.auxiliary.len() < 3 {
                     let task = match action {
                         Action::ListProcesses if s.page != Page::Session || !s.show_background => {
@@ -463,6 +467,12 @@ impl Desktop {
                         }
                         Action::ListProcesses => ctrl.list_processes()?,
                         Action::ListSnapshots => ctrl.list_snapshots()?,
+                        Action::OpenSessionFolder => {
+                            let Some(path) = &s.session_file else {
+                                return Ok(());
+                            };
+                            ctrl.show_folder(path.clone())?
+                        }
                         _ => {
                             if let Some(p) = &s.saved {
                                 ctrl.show_folder(p.clone())?
@@ -471,7 +481,7 @@ impl Desktop {
                             }
                         }
                     };
-                    self.auxiliary.push((None, task));
+                    self.auxiliary.push(task);
                 }
                 return Ok(());
             }
@@ -570,11 +580,21 @@ impl Desktop {
                 s.bench_progress = None;
                 (Job::Benchmark, task)
             }
-            Action::StartSession => {
-                let task = ctrl.start_selected_session_record(
+            Action::StartSession | Action::RecordForeground => {
+                use diag_core::HudCorner::*;
+                let delay = matches!(action, Action::RecordForeground);
+                let corner = [TopLeft, TopRight, BottomLeft, BottomRight]
+                    .get(s.fps_hud_corner as usize)
+                    .copied()
+                    .unwrap_or_default();
+                let task = ctrl.start_desktop_session_with_graph(
                     s.session_config.clone(),
                     s.target_name.clone(),
+                    delay,
+                    s.fps_hud.then_some(corner),
+                    s.fps_hud_graph_secs,
                 )?;
+                s.session_countdown = delay.then_some(3);
                 self.prior_recording = s.recording.take();
                 s.recording = Some(Arc::new(SessionReport {
                     config: s.session_config.clone(),
@@ -584,7 +604,6 @@ impl Desktop {
             }
         };
         self.active = Some(task);
-        self.job_generation = self.job_generation.wrapping_add(1);
         s.job = Some(job);
         s.stopping = false;
         s.completed_modules = 0;
@@ -794,13 +813,38 @@ impl Desktop {
             DiagEvent::Files(files) => s.files = files,
             DiagEvent::Diff(diff) => s.diff = Some(*diff),
             DiagEvent::Saved(path) => {
+                if s.job == Some(Job::Session) {
+                    s.session_file = Some(path.clone());
+                    if s.error
+                        .as_deref()
+                        .is_some_and(|msg| msg.starts_with("Session:Checkpoint"))
+                    {
+                        s.error = None;
+                    }
+                }
                 s.saved = Some(path);
                 if s.page == Page::Diff {
                     s.send(Action::ListSnapshots);
                 }
             }
             DiagEvent::Failed(error) => {
-                s.error = Some(if error.starts_with("Target:") {
+                s.error = Some(if error == "Session:NoForeground" {
+                    s.lang
+                        .t(
+                            "未鎖定前景視窗，請在倒數結束前切入遊戲",
+                            "No target. Switch to the game before the countdown ends.",
+                        )
+                        .into()
+                } else if error == "Session:CountdownCancelled" {
+                    s.lang.t("已取消倒數", "Countdown cancelled").into()
+                } else if error == "Session:NoSamples" {
+                    s.lang
+                        .t(
+                            "尚未取得樣本，沒有建立錄製檔",
+                            "Stopped before the first sample. No recording was saved.",
+                        )
+                        .into()
+                } else if error.starts_with("Target:") {
                     format!(
                         "{error}  ·  {}",
                         s.lang.t(
@@ -811,6 +855,44 @@ impl Desktop {
                 } else {
                     error
                 })
+            }
+            DiagEvent::SessionCountdown(n) => s.session_countdown = Some(n),
+            DiagEvent::SessionTarget(target) => {
+                s.select_window(&target);
+                s.session_countdown = None;
+                if let Some(r) = s.recording.as_mut().map(Arc::make_mut) {
+                    r.config = s.session_config.clone();
+                }
+            }
+            DiagEvent::SessionNotice(message) => {
+                if message.starts_with("Session:SaveFailed:") {
+                    s.session_file = None;
+                }
+                s.error = Some(message);
+            }
+            DiagEvent::SessionTick {
+                samples,
+                present,
+                dpc,
+            } => {
+                if let Some(r) = s.recording.as_mut().map(Arc::make_mut)
+                    && let Some(first) = samples.first()
+                {
+                    let pos = r.samples.partition_point(|s| s.offset_ms < first.offset_ms);
+                    r.samples.truncate(pos);
+                    r.samples.extend(samples);
+                    r.etw_present_active = present;
+                    r.etw_dpc_active = dpc;
+                    if let Some(sample) = r.samples.last()
+                        && !s.stopping
+                    {
+                        s.status = format!(
+                            "{:.1} / {} s",
+                            sample.offset_ms as f64 / 1000.,
+                            r.config.duration_secs
+                        );
+                    }
+                }
             }
             DiagEvent::Sample(sample) => {
                 if let Some(r) = s.recording.as_mut().map(Arc::make_mut) {
@@ -835,17 +917,8 @@ impl Desktop {
             }
             DiagEvent::Session(report) => {
                 self.prior_recording = None;
-                let report: Arc<SessionReport> = Arc::from(report);
-                if !report.samples.is_empty() {
-                    match self
-                        .controller
-                        .export(None, Some(report.clone()), Export::Json)
-                    {
-                        Ok(t) => self.auxiliary.push((Some(self.job_generation), t)),
-                        Err(e) => s.error = Some(e.to_string()),
-                    }
-                }
-                s.recording = Some(report);
+                // The desktop worker has already saved or sent a failure notice.
+                s.recording = Some(Arc::from(report));
             }
             DiagEvent::Progress(TaskProgress::Snapshot { module, finished }) => {
                 use diag_core::SnapshotModule::*;
@@ -1033,13 +1106,8 @@ impl Desktop {
         for event in messages.drain(..) {
             self.primary_event(event);
         }
-        for (origin, t) in &self.auxiliary {
-            // An earlier automatic FPS save may finish after the next job.
-            // Keep failures visible without replacing newer export feedback.
-            messages.extend(t.events.try_iter().take(16).filter(|e| {
-                !matches!(e, DiagEvent::Saved(_))
-                    || origin.is_none_or(|id| id == self.job_generation)
-            }));
+        for t in &self.auxiliary {
+            messages.extend(t.events.try_iter().take(16));
         }
         if let Some(t) = &self.saving {
             messages.extend(t.events.try_iter());
@@ -1059,12 +1127,13 @@ impl Desktop {
             self.state.bench_progress = None;
             self.state.ram.progress = None;
             self.state.job = None;
+            self.state.session_countdown = None;
             self.state.stopping = false;
             self.state.completed_modules = 0;
             self.state.paused = false;
             self.state.status.clear();
         }
-        self.auxiliary.retain(|(_, t)| !ready(t));
+        self.auxiliary.retain(|t| !ready(t));
         if self.saving.as_ref().is_some_and(ready) {
             self.saving.take();
         }
@@ -1087,6 +1156,9 @@ impl Desktop {
         let old = self.prefs.clone();
         let prefs = &mut self.prefs;
         prefs.local_time = self.state.local_time;
+        prefs.fps_hud = self.state.fps_hud;
+        prefs.fps_hud_corner = self.state.fps_hud_corner;
+        prefs.fps_hud_graph_secs = self.state.fps_hud_graph_secs;
         prefs.language = match self.state.lang {
             Lang::Zh => "zh-Hant",
             Lang::En => "en",
@@ -1126,10 +1198,8 @@ impl Desktop {
             if let Some(task) = &self.update_task {
                 task.cancel();
             }
-            for (origin, task) in &self.auxiliary {
-                if origin.is_none() {
-                    task.cancel();
-                }
+            for task in &self.auxiliary {
+                task.cancel();
             }
             if let Some((_, task)) = &self.volume_query {
                 task.cancel();
@@ -1394,6 +1464,52 @@ mod tests {
             Some(&report)
         );
     }
+    #[test]
+    fn late_frames_replace_stale_ticks_and_final_result_is_not_exported_twice() {
+        let mut app = Desktop::new(
+            PortablePaths::current().unwrap(),
+            AppConfig::default(),
+            false,
+            UiPreferences::default(),
+            None,
+        );
+        app.state.job = Some(Job::Session);
+        app.state.recording = Some(Arc::default());
+        let tick = |ms, fps| diag_model::SessionSample {
+            offset_ms: ms,
+            target_pid: Some(8),
+            frame_pid: Some(8),
+            fps_avg: fps,
+            ..Default::default()
+        };
+        for samples in [
+            vec![tick(200, None)],
+            vec![tick(200, Some(72.)), tick(400, None)],
+        ] {
+            app.primary_event(DiagEvent::SessionTick {
+                samples,
+                present: true,
+                dpc: false,
+            });
+        }
+        let r = app.state.recording.as_ref().unwrap().as_ref().clone();
+        assert_eq!(r.samples.len(), 2);
+        assert_eq!(r.recent_frame().unwrap().fps_avg, Some(72.));
+        app.primary_event(DiagEvent::SessionNotice(
+            "Session:SaveFailed:example".into(),
+        ));
+        app.primary_event(DiagEvent::Session(Box::new(r)));
+        assert_eq!(app.state.recording.as_ref().unwrap().samples.len(), 2);
+        assert!(app.auxiliary.is_empty());
+        assert!(
+            app.state
+                .error
+                .as_ref()
+                .unwrap()
+                .starts_with("Session:SaveFailed")
+        );
+    }
+
     #[test]
     fn only_failed_primary_recording_discards_live_preview() {
         let mut app = Desktop::new(

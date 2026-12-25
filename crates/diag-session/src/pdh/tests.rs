@@ -34,6 +34,76 @@ fn picker_startup_checks_the_selected_pid_and_executable_before_sampling() {
 }
 
 #[test]
+fn partial_pdh_inventory_rechecks_the_selected_pid_before_engine_sampling() {
+    let config = SessionConfig {
+        target_pid: Some(32),
+        ..Default::default()
+    };
+    let target = Target::selected(&config, Some("Game-Win64-Shipping.exe"));
+    for initial in [None, Some("Game-Win64-Ship")] {
+        let mut data = Activity::default();
+        data.identify("Other", 99.);
+        if let Some(name) = initial {
+            data.identify(name, 32.);
+        }
+        let mut reasons = vec![];
+        data.snapshot_if_needed(&target, &mut reasons, || {
+            Some(HashMap::from([(32, "GAME-WIN64-SHIPPING.EXE".into())]))
+        });
+        data.snapshot_if_needed(&target, &mut reasons, || panic!("matched PID"));
+        data.engine(&instance(32, "3D"), 71.);
+        data.engine(&instance(99, "3D"), 92.);
+        let mut sample = SessionSample::default();
+        data.populate(&mut sample, &target, Some(99), 42, &config.thresholds);
+        assert_eq!(sample.target_pid, Some(32));
+        assert_eq!(sample.gpu_3d_pct, Some(71.));
+        assert_eq!(sample.top_background_process.unwrap().pid, 99);
+        assert!(!sample.target_missing && reasons.is_empty());
+    }
+}
+
+#[test]
+fn snapshot_fallback_rejects_reuse_and_cannot_switch_to_a_sibling() {
+    let config = SessionConfig {
+        target_pid: Some(32),
+        ..Default::default()
+    };
+    let target = Target::selected(&config, Some("Game.exe"));
+    for original in [None, Some("Unrelated")] {
+        for snapshot in [
+            None,
+            Some(HashMap::from([(80, "Game.exe".into())])),
+            Some(HashMap::from([(32, "Editor.exe".into())])),
+            Some(HashMap::from([(32, "Game".into())])),
+        ] {
+            let mut data = Activity::default();
+            if let Some(name) = original {
+                data.identify(name, 32.);
+            }
+            data.snapshot_if_needed(&target, &mut vec![], || snapshot);
+            let mut sample = SessionSample::default();
+            data.populate(&mut sample, &target, Some(80), 42, &config.thresholds);
+            assert!(sample.target_missing);
+            assert!(sample.target_pid.is_none());
+        }
+    }
+}
+
+#[test]
+fn complete_pdh_identity_and_automatic_targets_skip_toolhelp() {
+    let mut data = Activity::default();
+    data.identify("Game#1", 7.);
+    for target in [
+        Target::Selected(7, "Game.exe".into()),
+        Target::Pid(7),
+        Target::Foreground,
+        Target::Exe("Other".into()),
+    ] {
+        data.snapshot_if_needed(&target, &mut vec![], || panic!("unnecessary snapshot"));
+    }
+}
+
+#[test]
 fn a_recycled_pid_during_recording_never_matches_another_image_or_foreground() {
     let config = SessionConfig {
         target_pid: Some(32),

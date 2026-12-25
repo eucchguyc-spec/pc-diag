@@ -1,5 +1,7 @@
 //! Time-aligned, read-only session diagnostics.
 #[cfg(windows)]
+pub mod hud;
+#[cfg(windows)]
 mod pdh;
 #[cfg(windows)]
 mod windows_target;
@@ -45,6 +47,18 @@ pub fn record_selected(
     cancel: &AtomicBool,
     emit: impl FnMut(Update),
 ) -> io::Result<SessionReport> {
+    record_observed(config, expected_exe, cancel, emit, |_, _| {})
+}
+
+/// The observer runs on the sampler thread after late ETW events have been
+/// applied. Its index is the first changed sample, including the new tick.
+pub fn record_observed(
+    config: SessionConfig,
+    expected_exe: Option<&str>,
+    cancel: &AtomicBool,
+    emit: impl FnMut(Update),
+    observe: impl FnMut(&SessionReport, usize),
+) -> io::Result<SessionReport> {
     config.validate()?;
     #[cfg(windows)]
     {
@@ -55,11 +69,17 @@ pub fn record_selected(
                 windows_target::process_names,
             )?;
         }
-        Ok(runtime::capture(config, expected_exe, cancel, emit))
+        Ok(runtime::capture(
+            config,
+            expected_exe,
+            cancel,
+            emit,
+            observe,
+        ))
     }
     #[cfg(not(windows))]
     {
-        let _ = (expected_exe, cancel, emit);
+        let _ = (expected_exe, cancel, emit, observe);
         Err(io::Error::from(io::ErrorKind::Unsupported))
     }
 }

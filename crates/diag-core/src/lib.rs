@@ -148,8 +148,12 @@ pub use surface::{SurfaceCell, SurfaceMap};
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
+mod desktop_session;
+#[cfg(windows)]
 pub use desktop::{
     Export, FileKind, ProcessInfo, pick_pawnio_zip, report_startup_error, title_bar_visible,
 };
+#[cfg(windows)]
+pub use diag_session::hud::Corner as HudCorner;
 mod preferences;
 pub use preferences::UiPreferences;

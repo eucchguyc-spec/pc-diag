@@ -1,5 +1,24 @@
 use super::*;
 
+#[test]
+fn deadline_allows_transient_alt_tab_but_never_locks_a_stale_window() {
+    let game = WindowTargetInfo {
+        pid: 123,
+        is_foreground: true,
+        ..Default::default()
+    };
+    let at = |ms| Duration::from_millis(ms);
+    assert!(foreground_pick(3, at(3000), None, false).is_none());
+    assert!(foreground_pick(3, at(3100), Some(game.clone()), false).is_none());
+    assert!(
+        matches!(foreground_pick(3,at(3300),Some(game.clone()),true),Some(PickerUpdate::Picked(w)) if w.pid==123)
+    );
+    assert_eq!(
+        foreground_pick(3, at(4500), Some(game), false),
+        Some(PickerUpdate::Unavailable)
+    );
+}
+
 fn item(pid: u32) -> WindowTargetInfo {
     WindowTargetInfo {
         hwnd: 12,
@@ -79,9 +98,14 @@ fn cancellation_precedes_input_and_never_sends_a_late_selection() {
 }
 
 #[test]
-fn escape_and_right_click_each_cancel_before_picking_or_countdown() {
+fn escape_cancels_both_modes_and_right_click_cancels_only_mouse_picking() {
     for cancel_key in [VK_ESCAPE, VK_RBUTTON] {
-        for delay in [None, Some(0), Some(3)] {
+        let delays = if cancel_key == VK_ESCAPE {
+            &[None, Some(0), Some(3)][..]
+        } else {
+            &[None][..]
+        };
+        for &delay in delays {
             let (tx, updates) = unbounded();
             let (_cancel, stop) = unbounded();
             run(delay, &stop, &tx, |key| {
@@ -93,5 +117,12 @@ fn escape_and_right_click_each_cancel_before_picking_or_countdown() {
                 [PickerUpdate::Cancelled]
             );
         }
+    }
+}
+
+#[test]
+fn aiming_during_countdown_does_not_cancel_target_selection() {
+    for delay in [0, 3] {
+        assert!(!cancel_requested(Some(delay), &|key| key == VK_RBUTTON));
     }
 }

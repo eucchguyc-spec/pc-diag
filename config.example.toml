@@ -62,6 +62,11 @@ rules_manifest_url = "https://eucchguyc-spec.github.io/pc-diag/rules/known-error
 
 [ui]
 local_time = true
+fps_hud = true
+# 0 top left, 1 top right, 2 bottom left, 3 bottom right
+fps_hud_corner = 0
+# HUD history in seconds: 0 (numbers only), 5, 10, or 30
+fps_hud_graph_secs = 10
 language = "zh-Hant"
 width = 1320.0
 height = 860.0

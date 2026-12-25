@@ -10,6 +10,9 @@ use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 pub struct UiPreferences {
     pub language: String,
     pub local_time: bool,
+    pub fps_hud: bool,
+    pub fps_hud_corner: u8,
+    pub fps_hud_graph_secs: u8,
     pub width: f32,
     pub height: f32,
     pub maximized: bool,
@@ -21,6 +24,9 @@ impl Default for UiPreferences {
         Self {
             language: "zh-Hant".into(),
             local_time: true,
+            fps_hud: true,
+            fps_hud_corner: 0,
+            fps_hud_graph_secs: 10,
             width: 1320.,
             height: 860.,
             maximized: false,
@@ -111,6 +117,8 @@ pub(crate) fn read(paths: &PortablePaths) -> io::Result<toml::Table> {
 impl UiPreferences {
     fn valid(&self) -> bool {
         matches!(self.language.as_str(), "zh-Hant" | "en")
+            && self.fps_hud_corner < 4
+            && matches!(self.fps_hud_graph_secs, 0 | 5 | 10 | 30)
             && (960.0..=16384.).contains(&self.width)
             && (560.0..=16384.).contains(&self.height)
             && [self.x, self.y]
@@ -138,6 +146,9 @@ impl UiPreferences {
         edit(&writer(), paths, "ui", |ui| {
             assign(ui, "language", self.language);
             assign(ui, "local_time", self.local_time);
+            assign(ui, "fps_hud", self.fps_hud);
+            assign(ui, "fps_hud_corner", i64::from(self.fps_hud_corner));
+            assign(ui, "fps_hud_graph_secs", i64::from(self.fps_hud_graph_secs));
             assign(ui, "width", f64::from(self.width));
             assign(ui, "height", f64::from(self.height));
             assign(ui, "maximized", self.maximized);
@@ -209,9 +220,13 @@ fn preferences_keep_legacy_custom_settings_and_never_overwrite_bad_toml() {
     )
     .unwrap();
     assert!(UiPreferences::load(&paths).unwrap().local_time);
+    assert_eq!(UiPreferences::load(&paths).unwrap().fps_hud_graph_secs, 10);
     let prefs = UiPreferences {
         language: "en".into(),
         local_time: false,
+        fps_hud: false,
+        fps_hud_corner: 3,
+        fps_hud_graph_secs: 30,
         x: Some(-80.),
         ..Default::default()
     };

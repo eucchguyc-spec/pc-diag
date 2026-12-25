@@ -26,6 +26,8 @@ fn exposed_application(class: &str, cloak: u32) -> bool {
             "WorkerW",
             "Shell_TrayWnd",
             "Shell_SecondaryTrayWnd",
+            "MultitaskingViewFrame",
+            "TaskSwitcherWnd",
             "Windows.UI.Core.CoreWindow",
         ]
         .iter()

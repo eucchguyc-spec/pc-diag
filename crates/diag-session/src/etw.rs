@@ -1,7 +1,7 @@
 //! Read-only ETW. Event timestamps, never callback arrival times, select samples.
 //! A real-time buffer can arrive after several ticks or only when the logger stops.
 use diag_model::{SessionConfig, SessionSample};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 #[cfg(windows)]
@@ -63,10 +63,12 @@ struct Peak {
 }
 
 impl Peak {
-    fn update(self, slot: &mut Option<Self>) {
+    fn update(self, slot: &mut Option<Self>) -> bool {
         if slot.is_none_or(|old| self.ticks > old.ticks) {
             *slot = Some(self);
+            return true;
         }
+        false
     }
 }
 
@@ -76,6 +78,10 @@ struct Window {
     pid: Option<u32>,
     frames: Vec<Frame>,
     peak: Option<Peak>,
+    // A late buffer can change this bin and the first interval of the
+    // following bin. Save one boundary frame for bounded live replay.
+    dirty: bool,
+    tail: Option<Frame>,
 }
 
 impl Window {
@@ -97,33 +103,33 @@ impl Window {
         sample.fps_avg = None;
         sample.frame_time_p99_ms = None;
         sample.frame_time_max_ms = None;
-        if self
-            .pid
-            .is_some_and(|pid| previous.is_some_and(|f| f.stream.pid != pid))
-        {
+        self.dirty = false;
+        if previous.is_some_and(|f| self.pid != Some(f.stream.pid)) {
             *previous = None;
         }
+        self.frames.sort_unstable_by_key(|f| f.qpc);
         let mut counts = BTreeMap::new();
-        let mut dxgi_pids = BTreeSet::new();
         for f in &self.frames {
-            if matches!(f.stream.source, Source::DxgiChain(_)) {
-                dxgi_pids.insert(f.stream.pid);
+            let (count, last) = counts.entry(f.stream).or_insert((0usize, None));
+            if last.replace(f.qpc) != Some(f.qpc) {
+                *count += 1;
             }
-            *counts.entry(f.stream).or_insert(0usize) += 1;
         }
-        // Prefer one dominant DXGI swap chain. Mixing it with kernel presents
-        // (or a second window's chain) would double count frames.
-        let Some((&stream, _)) = counts
-            .iter()
-            .filter(|(s, _)| {
-                matches!(s.source, Source::DxgiChain(_)) || !dxgi_pids.contains(&s.pid)
-            })
-            .max_by_key(|(s, n)| (**n, previous.is_some_and(|p| p.stream == **s)))
-        else {
+        // Prefer one DXGI swap chain when it has enough distinct events.
+        // A lone DXGI callback (e.g. from an auxiliary window) must not
+        // suppress a usable kernel stream. Never add the providers together.
+        let Some((stream, _)) = counts.into_iter().max_by_key(|&(stream, (count, _))| {
+            let continued = previous.is_some_and(|f| f.stream == stream);
+            let dxgi = matches!(stream.source, Source::DxgiChain(_));
+            (count > 1, count > 1 || continued, dxgi, count, continued)
+        }) else {
+            // A stall can span many ticks. Retain the interval's start only
+            // while the same target remains bound. The empty tick itself
+            // has no FPS and must never inherit a previous measurement.
+            self.tail = *previous;
             return;
         };
         sample.frame_pid = Some(stream.pid);
-        self.frames.sort_unstable_by_key(|f| f.qpc);
         let start = intervals.len();
         for &frame in self.frames.iter().filter(|f| f.stream == stream) {
             if let Some(prev) = previous.replace(frame)
@@ -133,6 +139,7 @@ impl Window {
                 intervals.push((frame.qpc - prev.qpc) as f64 * 1000.0 / hz as f64);
             }
         }
+        self.tail = *previous;
         let ms = &intervals[start..];
         if !ms.is_empty() {
             sample.fps_avg = Some(1000.0 * ms.len() as f64 / ms.iter().sum::<f64>());
@@ -159,7 +166,6 @@ const MAX_MODULES: usize = 4_096;
 struct Timeline {
     hz: i64,
     origin: Option<i64>,
-    explicit: bool,
     windows: Vec<Window>,
     pending: Vec<Frame>,
     pending_peaks: BTreeMap<u64, Peak>,
@@ -184,8 +190,9 @@ impl Timeline {
         }
         let pos = self.windows.partition_point(|w| w.end_ms < ms);
         if let Some(w) = self.windows.get_mut(pos) {
-            if accepts(w.pid, self.explicit, frame.stream.pid) {
+            if w.pid == Some(frame.stream.pid) {
                 w.frames.push(frame);
+                w.dirty = true;
                 self.frames_seen += 1;
             }
         } else {
@@ -198,7 +205,7 @@ impl Timeline {
         let Some(ms) = self.offset(qpc) else { return };
         let pos = self.windows.partition_point(|w| w.end_ms < ms);
         if let Some(w) = self.windows.get_mut(pos) {
-            peak.update(&mut w.peak);
+            w.dirty |= peak.update(&mut w.peak);
         } else if self.pending_peaks.len() < MAX_PENDING_MS {
             let slot = self.pending_peaks.entry(ms).or_insert(peak);
             if peak.ticks > slot.ticks {
@@ -222,7 +229,9 @@ impl Timeline {
             if end.is_some_and(|end| f.qpc as i128 * 1000 > end) {
                 return true;
             }
-            if accepts(pid, self.explicit, f.stream.pid) {
+            // Between foreground windows Windows can return no PID. Never
+            // borrow the desktop compositor's FPS for that interval.
+            if pid == Some(f.stream.pid) {
                 window.frames.push(*f);
             } else {
                 self.frames_seen -= 1;
@@ -238,20 +247,58 @@ impl Timeline {
                 peak.update(&mut window.peak);
             }
         }
-        if self.explicit && pid.is_none() {
-            *previous = None;
-        }
         window.record(sample, self.hz, &self.modules, previous, &mut Vec::new());
         self.windows.push(window);
+    }
+
+    fn refresh_recent(
+        &mut self,
+        samples: &mut [SessionSample],
+        previous: &mut Option<Frame>,
+    ) -> Option<usize> {
+        // The ETW timer has a one-second minimum, while the UI polls at
+        // 100–500 ms. Correct the original bins, never the callback's tick.
+        if samples.len() != self.windows.len() {
+            return None;
+        }
+        let cutoff = self.windows.last()?.end_ms.saturating_sub(2_000);
+        let lower = self.windows.len().saturating_sub(32);
+        let start = lower
+            + self.windows[lower..]
+                .iter()
+                .position(|w| w.dirty && w.end_ms >= cutoff)?;
+        *previous = start.checked_sub(1).and_then(|i| self.windows[i].tail);
+        let metrics = |s: &SessionSample| {
+            (
+                s.frame_pid,
+                s.fps_avg,
+                s.frame_time_p99_ms,
+                s.frame_time_max_ms,
+                s.max_dpc_us,
+                s.max_dpc_driver.clone(),
+            )
+        };
+        let mut first_change = None;
+        let mut scratch = Vec::new();
+        for (index, (window, sample)) in self.windows[start..]
+            .iter_mut()
+            .zip(&mut samples[start..])
+            .enumerate()
+        {
+            let before = metrics(sample);
+            scratch.clear();
+            window.record(sample, self.hz, &self.modules, previous, &mut scratch);
+            if before != metrics(sample) {
+                first_change.get_or_insert(start + index);
+            }
+        }
+        first_change
     }
 
     fn replay(&mut self, samples: &mut [SessionSample]) -> Vec<f64> {
         let mut previous = None;
         let mut intervals = Vec::new();
         for (w, sample) in self.windows.iter_mut().zip(samples) {
-            if self.explicit && w.pid.is_none() {
-                previous = None;
-            }
             w.record(
                 sample,
                 self.hz,
@@ -262,10 +309,6 @@ impl Timeline {
         }
         intervals
     }
-}
-
-fn accepts(target: Option<u32>, explicit: bool, pid: u32) -> bool {
-    target.map_or(!explicit, |target| target == pid)
 }
 
 fn lock(timeline: &Mutex<Timeline>) -> MutexGuard<'_, Timeline> {
@@ -323,7 +366,6 @@ impl Etw {
         };
         let timeline = Arc::new(Mutex::new(Timeline {
             hz,
-            explicit: config.target_pid.is_some() || config.target_exe.is_some(),
             ..Default::default()
         }));
         if allowed && hz == 0 {
@@ -359,6 +401,12 @@ impl Etw {
         if self.present_active() || self.dpc_active() {
             lock(&self.timeline).tick(sample, target_pid, &mut self.previous);
         }
+    }
+
+    /// Refresh the most recent completed bins in place, after the caller
+    /// pushes the latest sample. Final replay still covers the entire trace.
+    pub(crate) fn refresh_recent(&mut self, samples: &mut [SessionSample]) -> Option<usize> {
+        lock(&self.timeline).refresh_recent(samples, &mut self.previous)
     }
 
     pub(crate) fn finish(
