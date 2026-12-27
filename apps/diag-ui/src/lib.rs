@@ -4,6 +4,7 @@ mod app;
 mod charts;
 mod clock;
 mod codes;
+mod completion;
 mod cpu_diag;
 mod devices;
 mod find;

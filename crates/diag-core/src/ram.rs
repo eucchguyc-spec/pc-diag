@@ -64,7 +64,7 @@ impl DiagController {
         let controller = self.clone();
         let guard = HeavyLease::cpu()
             .map_err(|_| io::Error::new(io::ErrorKind::WouldBlock, "RAM:DiagnosticJobBusy"))?;
-        TaskHandle::start("diag-ram", move |cancel, tx| {
+        self.start_test_job(diag_model::NavTab::Ram, "diag-ram", move |cancel, tx| {
             let _guard = guard;
             let report = ram_worker::run(&controller, config, cancel, |p| {
                 if tx.len() < 4 {

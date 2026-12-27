@@ -4,6 +4,8 @@
 #![forbid(unsafe_code)]
 
 mod benchmark;
+mod completion;
+pub use completion::*;
 mod cpu_degradation;
 mod devices;
 pub use cpu_degradation::*;

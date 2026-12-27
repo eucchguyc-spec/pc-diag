@@ -1,20 +1,21 @@
 use crate::{AppConfig, PortablePaths, TaskProgress, capture};
 use crossbeam_channel::{Receiver, Sender};
 use diag_model::{
-    DriveStorageReport, ScanMode, SessionConfig, SessionReport, SessionSample, SessionSpikeEvent,
-    SystemSnapshot,
+    DriveStorageReport, NavTab, ScanMode, SessionConfig, SessionReport, SessionSample,
+    SessionSpikeEvent, SystemSnapshot, TestCompletionSummary,
 };
 use std::{
     io,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread::{self, JoinHandle},
 };
 
 #[derive(Debug)]
 pub enum DiagEvent {
+    TestCompleted(TestCompletionSummary),
     RamProgress(Box<diag_model::RamProgress>),
     RamReport(Arc<diag_model::RamTestReport>),
     ImportedMemtest86(Arc<diag_model::ImportedMemtest86Report>),
@@ -65,6 +66,35 @@ pub enum DiagEvent {
     Failed(String),
 }
 
+#[derive(Clone)]
+struct CompletionListener(Arc<dyn Fn(&TestCompletionSummary) + Send + Sync>);
+
+impl std::fmt::Debug for CompletionListener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CompletionListener")
+    }
+}
+
+struct TestRun {
+    id: u64,
+    tab: NavTab,
+    started: std::time::Instant,
+    listener: CompletionListener,
+}
+
+impl TestRun {
+    fn finish(&self, event: &DiagEvent, cancelled: bool) -> Option<TestCompletionSummary> {
+        crate::completion::summarize(
+            self.id,
+            self.tab,
+            event,
+            cancelled,
+            self.started.elapsed().as_secs_f64(),
+            crate::DisplayClock(true).plain(std::time::SystemTime::now().into(), "%H:%M:%S"),
+        )
+    }
+}
+
 /// One independent job. Cancellation only signals the worker; join waits for
 /// native resources and checkpoints. Dropping also cancels and joins as a
 /// last resort, so the owner cannot abandon a live trace during shutdown.
@@ -93,6 +123,14 @@ impl TaskHandle {
         name: &str,
         job: impl FnOnce(&AtomicBool, &Sender<DiagEvent>) -> io::Result<DiagEvent> + Send + 'static,
     ) -> io::Result<Self> {
+        Self::start_with(name, None, job)
+    }
+
+    fn start_with(
+        name: &str,
+        test: Option<TestRun>,
+        job: impl FnOnce(&AtomicBool, &Sender<DiagEvent>) -> io::Result<DiagEvent> + Send + 'static,
+    ) -> io::Result<Self> {
         // Jobs must be able to finish even if the caller joins before reading.
         let (sender, events) = crossbeam_channel::unbounded();
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -103,16 +141,31 @@ impl TaskHandle {
                 let result =
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&flag, &sender)))
                         .unwrap_or_else(|_| Err(io::Error::other("TaskPanic")));
-                match result {
-                    Ok(event) => {
-                        let _ = sender.send(event);
-                        Ok(())
-                    }
-                    Err(err) => {
-                        let _ = sender.send(DiagEvent::Failed(err.to_string()));
-                        Err(err)
-                    }
+                let (event, outcome) = match result {
+                    Ok(event) => (event, Ok(())),
+                    Err(err) => (DiagEvent::Failed(err.to_string()), Err(err)),
+                };
+                // Optional desktop notifications must never replace the original
+                // report or change the worker's success/failure result.
+                let summary = test.as_ref().and_then(|run| {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run.finish(&event, flag.load(Ordering::Acquire))
+                    }))
+                    .ok()
+                    .flatten()
+                });
+                let _ = sender.send(event);
+                if let (Some(run), Some(summary)) = (test, summary)
+                    && sender
+                        .send(DiagEvent::TestCompleted(summary.clone()))
+                        .is_ok()
+                {
+                    // A minimised window may not draw frames or drain events.
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        (run.listener.0)(&summary)
+                    }));
                 }
+                outcome
             })?;
         Ok(Self {
             events,
@@ -157,6 +210,7 @@ impl Drop for TaskHandle {
 
 #[derive(Clone, Debug)]
 pub struct DiagController {
+    test_listener: Option<CompletionListener>,
     #[cfg(windows)]
     pub(crate) updates: Arc<crate::update::UpdateSession>,
     pub(crate) rules: Arc<std::sync::OnceLock<crate::rules_scheduler::RulesScheduler>>,
@@ -177,6 +231,7 @@ pub struct DiagController {
 impl DiagController {
     pub fn new(config: AppConfig, paths: PortablePaths) -> Self {
         Self {
+            test_listener: None,
             #[cfg(windows)]
             updates: Arc::new(crate::update::UpdateSession::new(&config.update)),
             rules: Arc::default(),
@@ -193,6 +248,40 @@ impl DiagController {
             #[cfg(windows)]
             devices: Arc::default(),
         }
+    }
+
+    /// Opt in to completion events and a short wake-up callback on the worker.
+    /// Headless clients retain the original event stream.
+    pub fn set_test_completion_listener(
+        &mut self,
+        listener: impl Fn(&TestCompletionSummary) + Send + Sync + 'static,
+    ) {
+        self.test_listener = Some(CompletionListener(Arc::new(listener)));
+    }
+
+    pub(crate) fn start_test_job(
+        &self,
+        tab: NavTab,
+        name: &str,
+        job: impl FnOnce(&AtomicBool, &Sender<DiagEvent>) -> io::Result<DiagEvent> + Send + 'static,
+    ) -> io::Result<TaskHandle> {
+        static NEXT_RUN: AtomicU64 = AtomicU64::new(1);
+        let Some(listener) = self.test_listener.clone() else {
+            return TaskHandle::start(name, job);
+        };
+        let id = NEXT_RUN
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .map_err(|_| io::Error::other("TestRunIdExhausted"))?;
+        TaskHandle::start_with(
+            name,
+            Some(TestRun {
+                id,
+                tab,
+                started: std::time::Instant::now(),
+                listener,
+            }),
+            job,
+        )
     }
 
     pub fn paths(&self) -> &PortablePaths {
@@ -296,7 +385,8 @@ impl DiagController {
         let paths = self.paths.clone();
         let pause = Arc::new(AtomicBool::new(false));
         let paused = pause.clone();
-        let mut task = TaskHandle::start("diag-scan", move |cancel, sender| {
+        let tab = NavTab::StorageScan;
+        let mut task = self.start_test_job(tab, "diag-scan", move |cancel, sender| {
             let _lease = lease;
             let selected = match selected {
                 Some(drive) => drive,
@@ -455,7 +545,118 @@ fn refresh_after_scan_keeps_event_link_and_refuses_reused_disk_number() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use diag_model::{RamTestReport, RamTestResult, TestCompletionVerdict as Verdict};
     use std::time::Duration;
+
+    fn ram_pass() -> DiagEvent {
+        DiagEvent::RamReport(Arc::new(RamTestReport {
+            result: RamTestResult::Pass,
+            passes_completed: 3,
+            allocated_mib: 64,
+            ..Default::default()
+        }))
+    }
+
+    fn observed_controller() -> (DiagController, Receiver<TestCompletionSummary>) {
+        let mut ctrl = DiagController::new(AppConfig::default(), PortablePaths::new("unused"));
+        let (send, callbacks) = crossbeam_channel::unbounded();
+        ctrl.set_test_completion_listener(move |summary| {
+            let _ = send.send(summary.clone());
+        });
+        (ctrl, callbacks)
+    }
+
+    #[test]
+    fn headless_test_job_keeps_original_event_stream() {
+        let ctrl = DiagController::new(AppConfig::default(), PortablePaths::new("unused"));
+        let task = ctrl
+            .start_test_job(NavTab::Ram, "diag-test", |_, _| Ok(ram_pass()))
+            .unwrap();
+        let events = task.events.clone();
+        task.join().unwrap();
+        assert!(matches!(events.try_recv(), Ok(DiagEvent::RamReport(_))));
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn desktop_test_job_joins_before_read_and_delivers_report_then_one_summary() {
+        let (ctrl, callbacks) = observed_controller();
+        let mut previous = 0;
+        for _ in 0..2 {
+            let task = ctrl
+                .start_test_job(NavTab::Ram, "diag-test", |_, _| Ok(ram_pass()))
+                .unwrap();
+            let events = task.events.clone();
+            // A minimized client may not consume any events until after the worker exits.
+            task.join().unwrap();
+            assert!(matches!(events.try_recv(), Ok(DiagEvent::RamReport(_))));
+            let DiagEvent::TestCompleted(summary) = events.try_recv().unwrap() else {
+                panic!("expected completion after the report");
+            };
+            assert_eq!(summary.verdict, Verdict::Passed);
+            assert_eq!(summary.target_tab, NavTab::Ram);
+            assert!(summary.run_id > previous);
+            previous = summary.run_id;
+            assert_eq!(callbacks.try_recv().unwrap(), summary);
+            assert!(callbacks.is_empty());
+            assert!(events.is_empty());
+        }
+    }
+
+    #[test]
+    fn failed_test_job_preserves_error_and_emits_failure_summary() {
+        let (ctrl, callbacks) = observed_controller();
+        let task = ctrl
+            .start_test_job(NavTab::StorageScan, "diag-test", |_, _| {
+                Err(io::Error::other("ReadError"))
+            })
+            .unwrap();
+        let events = task.events.clone();
+        assert_eq!(task.join().unwrap_err().to_string(), "ReadError");
+        assert!(matches!(events.try_recv(), Ok(DiagEvent::Failed(e)) if e == "ReadError"));
+        let DiagEvent::TestCompleted(summary) = events.try_recv().unwrap() else {
+            panic!("expected completion after the error");
+        };
+        assert_eq!(summary.verdict, Verdict::Failed);
+        assert_eq!(callbacks.try_recv().unwrap(), summary);
+        assert!(callbacks.is_empty());
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn explicit_stop_suppresses_popups_for_early_done_and_io_error() {
+        let (ctrl, _callbacks) = observed_controller();
+        for interrupted in [false, true] {
+            // Release the worker only after cancel(), independent of thread scheduling.
+            let (release, gate) = crossbeam_channel::bounded(1);
+            let task = ctrl
+                .start_test_job(NavTab::Ram, "diag-test", move |_, _| {
+                    gate.recv().unwrap();
+                    if interrupted {
+                        Err(io::ErrorKind::Interrupted.into())
+                    } else {
+                        Ok(DiagEvent::Done)
+                    }
+                })
+                .unwrap();
+            let events = task.events.clone();
+            task.cancel();
+            release.send(()).unwrap();
+            assert_eq!(task.join().is_err(), interrupted);
+            assert!(matches!(
+                (interrupted, events.try_recv().unwrap()),
+                (false, DiagEvent::Done) | (true, DiagEvent::Failed(_))
+            ));
+            let DiagEvent::TestCompleted(summary) = events.try_recv().unwrap() else {
+                panic!("expected cancellation summary");
+            };
+            assert_eq!(summary.verdict, Verdict::CancelledByUser);
+            assert!(!crate::completion::should_show_completion_popup(
+                &summary, true, None
+            ));
+            assert!(events.is_empty());
+        }
+    }
 
     #[test]
     fn controller_stream_cancels_and_joins_without_waiting_for_reader() {

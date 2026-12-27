@@ -102,6 +102,7 @@ pub enum PickerPreview {
 
 #[derive(Default)]
 pub struct State {
+    pub completion: crate::completion::Panel,
     pub rules: crate::rules::Panel,
     pub updates: crate::updates::Panel,
     pub navigation: crate::shell::Navigation,

@@ -55,7 +55,7 @@ pub struct Desktop {
     volume_query: Option<(u32, TaskHandle)>,
     topology_query: Option<TaskHandle>,
     prefs: UiPreferences,
-    dirty: Option<Instant>,
+    save_due: Option<Instant>,
     saving: Option<TaskHandle>,
     allow_save: bool,
     closing: bool,
@@ -89,6 +89,7 @@ impl Desktop {
         let allow_save = error.is_none()
             && !(cfg!(debug_assertions) && std::env::args_os().any(|a| a == "--verify-ui"));
         let mut state = State {
+            completion: crate::completion::Panel::new(&prefs),
             local_time: prefs.local_time,
             admin,
             lang,
@@ -130,7 +131,8 @@ impl Desktop {
         state.updates.check_on_startup = config.update.check_on_startup;
         state.rules.enabled = config.update.rules_enabled && state.error.is_none();
         let start_rules = state.rules.enabled && allow_save && !cfg!(test);
-        let controller = DiagController::new(config, paths);
+        let mut controller = DiagController::new(config, paths);
+        state.completion.attach(&mut controller);
         let rule_events = controller.rules_events();
         state.rules.status = controller.rules_status();
         state.updates.releases = controller.releases_url();
@@ -167,7 +169,7 @@ impl Desktop {
             volume_query: None,
             topology_query: None,
             prefs,
-            dirty: None,
+            save_due: None,
             saving: None,
             allow_save,
             closing: false,
@@ -624,6 +626,7 @@ impl Desktop {
     fn event(&mut self, event: DiagEvent) {
         let s = &mut self.state;
         match event {
+            DiagEvent::TestCompleted(summary) => s.completion.accept(summary),
             DiagEvent::KnownErrorsDbUpdated { source, .. } => {
                 if source != "cache" {
                     s.rules.highlight = Some(Instant::now());
@@ -1155,6 +1158,7 @@ impl Desktop {
         }
         let old = self.prefs.clone();
         let prefs = &mut self.prefs;
+        let notify_changed = self.state.completion.sync(prefs);
         prefs.local_time = self.state.local_time;
         prefs.fps_hud = self.state.fps_hud;
         prefs.fps_hud_corner = self.state.fps_hud_corner;
@@ -1185,7 +1189,13 @@ impl Desktop {
             }
         });
         if self.allow_save && old != self.prefs {
-            self.dirty = Some(Instant::now());
+            let now = Instant::now();
+            // Never postpone a toggle while a previous write is finishing.
+            if notify_changed {
+                self.save_due = Some(now);
+            } else if self.save_due.is_none_or(|due| due > now) {
+                self.save_due = Some(now + Duration::from_millis(500));
+            }
         }
         let requested = ctx.input(|i| i.viewport().close_requested());
         if requested && self.state.updates.installing() && !self.restart_pending {
@@ -1244,10 +1254,10 @@ impl Desktop {
         if self.saving.is_none()
             && !self.state.updates.writing()
             && self
-                .dirty
-                .is_some_and(|t| self.closing || t.elapsed() >= Duration::from_millis(500))
+                .save_due
+                .is_some_and(|due| self.closing || Instant::now() >= due)
         {
-            self.dirty = None;
+            self.save_due = None;
             match self.controller.save_preferences(self.prefs.clone()) {
                 Ok(t) => self.saving = Some(t),
                 Err(e) => self.state.error = Some(e.to_string()),
@@ -1269,7 +1279,7 @@ impl Desktop {
             || self.jump.is_some()
             || !self.auxiliary.is_empty()
             || self.saving.is_some()
-            || self.dirty.is_some();
+            || self.save_due.is_some();
         if self.closing {
             if pending {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -1310,10 +1320,43 @@ impl Desktop {
             }
         }
     }
+
+    fn show_dialogs(&mut self, ctx: &egui::Context, picking_window: bool, reviewing_modules: bool) {
+        if !self.closing && self.state.completion.visible() {
+            crate::completion::show(ctx, &mut self.state);
+        } else if self.state.updates.visible {
+            let can_install = self.can_install();
+            #[cfg(debug_assertions)]
+            let preview = self.verify.synthetic();
+            #[cfg(not(debug_assertions))]
+            let preview = false;
+            let can_save = self.saving.is_none() && (self.allow_save || preview);
+            crate::updates::modal(ctx, &mut self.state, can_install, can_save);
+        } else if reviewing_modules && !self.closing {
+            crate::sensors::review(ctx, &mut self.state);
+        } else if self.state.navigation.visible() {
+            shell::quick_panel(ctx, &mut self.state);
+        } else if !picking_window && !self.state.gallery.visible {
+            self.lookup.show(ctx, self.state.lang);
+        }
+    }
 }
 impl eframe::App for Desktop {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.poll_startup(ctx);
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.state.completion.bind(ctx, frame);
+        // Consume a finished test before a simultaneous startup offer. An
+        // actually running job still follows the existing badge-only policy.
+        let retiring = self.startup.pending()
+            && matches!(
+                self.state.job,
+                Some(Job::Ram | Job::CpuDiag | Job::Scan | Job::Benchmark)
+            )
+            && self.active.as_ref().is_some_and(TaskHandle::is_finished);
+        if retiring {
+            ctx.request_repaint();
+        } else {
+            self.poll_startup(ctx);
+        }
         self.poll_rules(ctx);
         self.poll_devices(ctx);
         self.poll();
@@ -1324,10 +1367,15 @@ impl eframe::App for Desktop {
             .step(ctx, &mut self.state, &mut self.timeline, &mut self.charts);
         let picking_window = self.state.gallery.visible;
         let reviewing_modules = self.state.sensors.review.is_some();
+        let completing = self.state.completion.visible();
         shell::shortcuts(
             ctx,
             &mut self.state,
-            self.closing || self.lookup.visible() || picking_window || reviewing_modules,
+            self.closing
+                || self.lookup.visible()
+                || picking_window
+                || reviewing_modules
+                || completing,
         );
         shell::show(ctx, &mut self.state);
         egui::CentralPanel::default()
@@ -1365,21 +1413,7 @@ impl eframe::App for Desktop {
                         ui.add_space(12.);
                     });
             });
-        if self.state.updates.visible {
-            let can_install = self.can_install();
-            #[cfg(debug_assertions)]
-            let preview = self.verify.synthetic();
-            #[cfg(not(debug_assertions))]
-            let preview = false;
-            let can_save = self.saving.is_none() && (self.allow_save || preview);
-            crate::updates::modal(ctx, &mut self.state, can_install, can_save);
-        } else if reviewing_modules && !self.closing {
-            crate::sensors::review(ctx, &mut self.state);
-        } else if self.state.navigation.visible() {
-            shell::quick_panel(ctx, &mut self.state);
-        } else if !picking_window && !self.state.gallery.visible {
-            self.lookup.show(ctx, self.state.lang);
-        }
+        self.show_dialogs(ctx, picking_window, reviewing_modules);
         #[cfg(debug_assertions)]
         if self.verify.synthetic() {
             self.state.actions.clear();
@@ -1422,6 +1456,88 @@ impl eframe::App for Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn popup_checkbox_writes_immediately_and_unwritable_settings_stay_in_memory() {
+        use diag_model::{TestCompletionSummary, TestCompletionVerdict};
+        use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, vec2};
+        let dir = std::env::current_exe()
+            .unwrap()
+            .with_file_name(format!("alert-prefs-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let paths = PortablePaths::new(&dir);
+        let mut ui = Desktop::new(
+            paths.clone(),
+            AppConfig::default(),
+            false,
+            UiPreferences::default(),
+            None,
+        );
+        ui.state.actions.clear();
+        ui.primary_event(DiagEvent::TestCompleted(TestCompletionSummary {
+            run_id: 1,
+            verdict: TestCompletionVerdict::Passed,
+            title: "記憶體測試完成".into(),
+            ..Default::default()
+        }));
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let draw = |ui: &mut Desktop, events| {
+            ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960., 560.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    ui.show_dialogs(ctx, false, false);
+                    ui.window(ctx);
+                },
+            )
+        };
+        draw(&mut ui, vec![]);
+        let frame = draw(&mut ui, vec![]);
+        let pos = frame
+            .shapes
+            .iter()
+            .find_map(|shape| {
+                let Shape::Text(t) = &shape.shape else {
+                    return None;
+                };
+                (t.galley.text() == "完成時顯示彈窗").then(|| t.pos + t.galley.size() * 0.5)
+            })
+            .unwrap();
+        draw(&mut ui, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            draw(
+                &mut ui,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        assert!(ui.state.completion.visible());
+        assert!(!ui.state.completion.settings.popup);
+        ui.saving
+            .take()
+            .expect("toggle did not queue a save")
+            .join()
+            .unwrap();
+        assert!(!UiPreferences::load(&paths).unwrap().test_complete_popup);
+
+        // Simulate a read-only medium without depending on account privileges.
+        std::fs::remove_file(paths.config()).unwrap();
+        std::fs::create_dir(paths.config()).unwrap();
+        ui.state.completion.settings.popup = true;
+        draw(&mut ui, vec![]);
+        assert!(ui.saving.take().unwrap().join().is_err());
+        assert!(ui.prefs.test_complete_popup && ui.state.completion.settings.popup);
+        std::fs::remove_dir(paths.config()).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
     #[test]
     fn cpu_progress_is_not_a_finished_export() {
         use diag_model::{CpuDegradationReport, SystemSnapshot};

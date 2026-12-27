@@ -10,6 +10,9 @@ use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 pub struct UiPreferences {
     pub language: String,
     pub local_time: bool,
+    pub test_complete_popup: bool,
+    pub test_complete_flash_taskbar: bool,
+    pub test_complete_sound: bool,
     pub fps_hud: bool,
     pub fps_hud_corner: u8,
     pub fps_hud_graph_secs: u8,
@@ -24,6 +27,9 @@ impl Default for UiPreferences {
         Self {
             language: "zh-Hant".into(),
             local_time: true,
+            test_complete_popup: true,
+            test_complete_flash_taskbar: true,
+            test_complete_sound: false,
             fps_hud: true,
             fps_hud_corner: 0,
             fps_hud_graph_secs: 10,
@@ -146,6 +152,13 @@ impl UiPreferences {
         edit(&writer(), paths, "ui", |ui| {
             assign(ui, "language", self.language);
             assign(ui, "local_time", self.local_time);
+            assign(ui, "test_complete_popup", self.test_complete_popup);
+            assign(
+                ui,
+                "test_complete_flash_taskbar",
+                self.test_complete_flash_taskbar,
+            );
+            assign(ui, "test_complete_sound", self.test_complete_sound);
             assign(ui, "fps_hud", self.fps_hud);
             assign(ui, "fps_hud_corner", i64::from(self.fps_hud_corner));
             assign(ui, "fps_hud_graph_secs", i64::from(self.fps_hud_graph_secs));
@@ -208,6 +221,38 @@ fn pawnio_switch_migrates_old_settings_and_preserves_other_sections() {
 }
 
 #[test]
+fn completion_preferences_default_for_legacy_configs_and_preserve_other_sections() {
+    let dir = std::env::current_exe()
+        .unwrap()
+        .with_file_name(format!("ui-completion-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let paths = PortablePaths::new(&dir);
+    let other_sections = concat!(
+        "[update]\ncheck_on_startup = false # manual only\n\n",
+        "[kernel_sensors]\nauto_enable = false\n",
+    );
+    for (old_ui, flash) in [("", false), ("[ui]\nlocal_time = false\n", true)] {
+        fs::write(paths.config(), format!("{other_sections}{old_ui}")).unwrap();
+        let mut prefs = UiPreferences::load(&paths).unwrap();
+        assert!(prefs.test_complete_popup);
+        assert!(prefs.test_complete_flash_taskbar);
+        assert!(!prefs.test_complete_sound);
+        prefs.test_complete_popup = false;
+        prefs.test_complete_flash_taskbar = flash;
+        prefs.test_complete_sound = true;
+        prefs.clone().save(&paths).unwrap();
+        assert_eq!(UiPreferences::load(&paths).unwrap(), prefs);
+        assert!(
+            fs::read_to_string(paths.config())
+                .unwrap()
+                .starts_with(other_sections)
+        );
+    }
+    fs::remove_file(paths.config()).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
+
+#[test]
 fn preferences_keep_legacy_custom_settings_and_never_overwrite_bad_toml() {
     let dir = std::env::current_exe()
         .unwrap()
@@ -245,6 +290,7 @@ fn preferences_keep_legacy_custom_settings_and_never_overwrite_bad_toml() {
     assert_eq!(fs::read_to_string(paths.config()).unwrap(), "[broken");
     for text in [
         "[ui]\nlocal_time='yes'",
+        "[ui]\ntest_complete_sound='yes'",
         "[kernel_sensors]\nauto_enable='yes'",
     ] {
         fs::write(paths.config(), text).unwrap();

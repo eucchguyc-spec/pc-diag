@@ -86,7 +86,8 @@ impl DiagController {
         config.validate()?;
         let lease = Self::acquire_drive(config.drive_index)?;
         let settings = self.config.storage.clone();
-        TaskHandle::start("diag-benchmark", move |cancel, sender| {
+        let tab = diag_model::NavTab::StorageBenchmark;
+        self.start_test_job(tab, "diag-benchmark", move |cancel, sender| {
             let _lease = lease;
             if cancel.load(Ordering::Acquire) {
                 return Ok(DiagEvent::Done);

@@ -65,7 +65,8 @@ impl DiagController {
         let guard = HeavyLease::cpu()?;
         let state = self.cpu.clone();
         let sensors = self.sensors.clone();
-        TaskHandle::start("diag-cpu-test", move |cancel, tx| {
+        let tab = diag_model::NavTab::CpuDegradation;
+        self.start_test_job(tab, "diag-cpu-test", move |cancel, tx| {
             let _guard = guard;
             if cancel.load(Ordering::Acquire) {
                 return Ok(DiagEvent::Done);

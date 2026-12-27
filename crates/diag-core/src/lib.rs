@@ -37,6 +37,10 @@ pub fn load_cpu_preview()
     Ok((p.topology, p.microcode))
 }
 mod capture;
+mod completion;
+pub use completion::should_show_completion_popup;
+#[cfg(windows)]
+pub mod completion_alert;
 mod config;
 mod display_clock;
 pub use display_clock::DisplayClock;

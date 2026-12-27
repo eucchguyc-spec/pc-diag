@@ -16,6 +16,7 @@ const SIDEBAR: Color32 = theme::BG_SURFACE;
 const SELECTED: Color32 = theme::BG_ACTIVE;
 const DIM: Color32 = theme::TEXT_MUTED;
 const HEIGHT: f32 = 62.;
+mod notifications;
 mod quick;
 pub(crate) use quick::{Navigation, panel as quick_panel, pressed, shortcuts};
 // The first row stands alone. The rail uses the same section boundaries
@@ -376,6 +377,7 @@ fn toolbar(ui: &mut Ui, s: &mut State) {
     crate::updates::toolbar(ui, s, &mut right, center);
     let small = right - r.left() < 900.;
     let compact = right - r.left() < 605.;
+    notifications::button(ui, s, &mut right, center);
     let ready = !s.busy() && s.picker.is_none();
     let export = ready && s.snapshot.is_some();
     for (id, icon, caption, tip, enabled, action) in [
@@ -623,6 +625,13 @@ struct Tool<'a> {
 }
 
 impl Tool<'_> {
+    fn in_header(&self) -> bool {
+        matches!(
+            self.icon,
+            Glyph::Markdown | Glyph::Json | Glyph::Refresh | Glyph::Lookup
+        )
+    }
+
     fn take_rect(&self, ui: &Ui, right: &mut f32, y: f32, compact: bool) -> Rect {
         let width = if compact {
             34.
@@ -630,16 +639,10 @@ impl Tool<'_> {
             let galley =
                 ui.painter()
                     .layout_no_wrap(self.label.into(), FontId::proportional(14.), TEXT);
-            galley.size().x.ceil() + 47.
+            // Share the bell's 36 px across the four tools without squeezing PawnIO.
+            galley.size().x.ceil() + if self.in_header() { 38. } else { 47. }
         };
-        let height = if matches!(
-            self.icon,
-            Glyph::Markdown | Glyph::Json | Glyph::Refresh | Glyph::Lookup
-        ) {
-            33.
-        } else {
-            29.
-        };
+        let height = if self.in_header() { 33. } else { 29. };
         let rect = Rect::from_center_size(pos2(*right - width * 0.5, y), vec2(width, height));
         *right = rect.left() - 8.;
         rect
@@ -693,10 +696,11 @@ impl Tool<'_> {
             );
         }
         focus(ui, &response);
+        let inset = if self.in_header() { 15. } else { 19. };
         let center = if compact {
             r.center()
         } else {
-            r.left_center() + vec2(19., 0.)
+            r.left_center() + vec2(inset, 0.)
         };
         glyph(
             p,
@@ -706,7 +710,7 @@ impl Tool<'_> {
         );
         if !compact {
             p.text(
-                r.left_center() + vec2(34., 0.),
+                r.left_center() + vec2(inset + 15., 0.),
                 Align2::LEFT_CENTER,
                 self.label,
                 FontId::proportional(13.),

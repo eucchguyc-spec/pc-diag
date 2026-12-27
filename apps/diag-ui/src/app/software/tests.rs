@@ -31,6 +31,75 @@ fn settle(ui: &mut Desktop) {
     }
 }
 #[test]
+fn completion_takes_priority_then_restores_the_same_startup_offer() {
+    use diag_model::{TestCompletionSummary, TestCompletionVerdict};
+    use egui::{Context, Event, Key, Modifiers, Pos2, RawInput, Rect, Shape, vec2};
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let frame = |ui: &mut Desktop, events| {
+        let out = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1024., 720.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| ui.show_dialogs(ctx, false, false),
+        );
+        out.shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    for update_first in [true, false] {
+        let mut ui = desktop(&PortablePaths::current().unwrap());
+        if update_first {
+            deliver(&mut ui);
+            frame(&mut ui, vec![]);
+        }
+        let result = TestCompletionSummary {
+            run_id: 1,
+            title: "記憶體測試完成".into(),
+            verdict: TestCompletionVerdict::Passed,
+            duration_secs: 522.,
+            ..Default::default()
+        };
+        ui.primary_event(DiagEvent::TestCompleted(result.clone()));
+        if !update_first {
+            deliver(&mut ui);
+        }
+        frame(&mut ui, vec![]);
+        let first = frame(&mut ui, vec![]);
+        assert!(
+            first.contains("PASS") && first.contains("08:42") && !first.contains("999.0.1"),
+            "{first}"
+        );
+        frame(
+            &mut ui,
+            vec![Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        assert!(ui.state.updates.visible && !ui.state.completion.visible());
+        ui.primary_event(DiagEvent::TestCompleted(result));
+        frame(&mut ui, vec![]);
+        let second = frame(&mut ui, vec![]);
+        assert!(
+            !second.contains("PASS") && second.contains("999.0.1"),
+            "{second}"
+        );
+        assert!(ui.state.actions.is_empty());
+    }
+}
+
+#[test]
 fn every_job_and_hardware_self_test_get_only_a_badge_without_deferred_popup() {
     let paths = PortablePaths::current().unwrap();
     for job in [
