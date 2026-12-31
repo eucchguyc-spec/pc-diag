@@ -252,6 +252,16 @@ pub(super) fn enrich(report: &mut Report, full: bool) {
     {
         return;
     }
+    // windows-rs retains agile WinRT factories in process-wide caches. If the
+    // last scan tears down the MTA, the next GetRadiosAsync can reuse a stale
+    // factory. Keep one MTA usage reference across scans and watcher restarts.
+    static MTA: std::sync::OnceLock<Result<(), i32>> = std::sync::OnceLock::new();
+    if let Err(code) = MTA.get_or_init(|| windows::core::init_mta().map_err(|e| e.code().0)) {
+        report
+            .warnings
+            .push(format!("WinRT · init_mta 0x{code:08X}"));
+        return;
+    }
     // SAFETY: called on the collection thread. If another apartment has already
     // been selected, leave its initialization count and state unchanged.
     if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
