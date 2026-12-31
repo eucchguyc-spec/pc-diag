@@ -31,6 +31,22 @@ fn channel_for(event: &str) -> &'static str {
         _ => "System",
     }
 }
+
+// Free-text lookups do not have raw event metadata. Only infer channels
+// for explicit provider names; a bare number must keep its old meaning.
+fn wireless_channel(code: &str) -> Option<&'static str> {
+    let (provider, id) = code.rsplit_once(char::is_whitespace)?;
+    id.parse::<u32>().ok()?;
+    match provider.trim_end() {
+        "wlan-autoconfig" | "microsoft-windows-wlan-autoconfig" => {
+            Some("Microsoft-Windows-WLAN-AutoConfig/Operational")
+        }
+        "bthusb" | "ndis" | "microsoft-windows-ndis" => Some("System"),
+        name if name.starts_with("netwtw") => Some("System"),
+        _ => None,
+    }
+}
+
 pub fn rule_query(
     code: &str,
     channel: Option<&str>,
@@ -66,6 +82,18 @@ pub fn rule_query(
         // A raw decimal ID in an event record is not a Device Manager code.
         query.event_channel = Some(ch.into());
         query.event_id = Some(id);
+    } else if let Some(default) = wireless_channel(&lower) {
+        query.event_channel = Some(channel.unwrap_or(default).into());
+        query.event_id = suffix(code);
+    } else if let Some((kind, number)) = lower.split_once(" code ")
+        && matches!(kind, "usb" | "wi-fi" | "wifi" | "bluetooth")
+    {
+        query.cm_prob_code = number.trim().parse().ok();
+        if kind == "usb" {
+            query.vid_pid_prefix.get_or_insert_with(|| "USB\\".into());
+        } else if kind == "wifi" {
+            keywords.push_str(" Wi-Fi");
+        }
     } else if let [d] = matched.as_slice() {
         keywords.push_str(&format!(" {} {}", d.code, d.symbol));
         match d.category {
@@ -165,6 +193,30 @@ pub fn apply_device_rules(index: &KnownErrorsIndex, device: &mut DeviceEntry) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wireless_rules_match_full_sources_without_colliding_on_event_id() {
+        let db = diag_model::builtin_known_errors_index();
+        let find = |name, channel| {
+            db.find(&rule_query(name, channel, &BTreeMap::new()))
+                .map(|r| r.id.as_str())
+        };
+        for (query, id) in [
+            ("WHEA 17", "whea-17"),
+            ("Netwtw 5002", "netwtw-5002"),
+            ("Netwtw14 5007", "netwtw-5007"),
+            ("BTHUSB 17", "bthusb-17"),
+            ("BTHUSB 18", "bthusb-18"),
+            ("WLAN-AutoConfig 4003", "wlan-autoconfig-4003"),
+            ("USB Code 43", "win-pnp-code-43-usb"),
+            ("Wi-Fi Code 43", "wifi-code-43"),
+            ("Bluetooth Code 45", "bluetooth-code-45"),
+        ] {
+            assert_eq!(find(query, None), Some(id), "{query}");
+        }
+        assert_eq!(find("BTHUSB 17", Some("Application")), None);
+        assert_eq!(find("WLAN-AutoConfig 4003", Some("System")), None);
+    }
     #[test]
     fn aliases_keep_event_providers_and_hex_spaces_separate() {
         let index = diag_model::builtin_known_errors_index();

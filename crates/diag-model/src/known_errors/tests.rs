@@ -72,6 +72,64 @@ fn curated_rules_keep_device_advice_and_bilingual_reference_text() {
 }
 
 #[test]
+fn wireless_event_rules_are_provider_scoped_and_ids_are_unique() {
+    let db = builtin_known_errors_index();
+    let ids = db
+        .entries()
+        .iter()
+        .map(|rule| &rule.id)
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(ids.len(), db.len());
+    let lookup = |channel: &str, provider: &str, event_id| {
+        db.find(&KnownErrorMatchCriteria {
+            event_channel: Some(channel.into()),
+            keyword_contains: Some(provider.into()),
+            event_id: Some(event_id),
+            ..Default::default()
+        })
+        .map(|rule| rule.id.as_str())
+    };
+    for (provider, prefix, numbers) in [
+        ("Microsoft-Windows-WHEA-Logger", "whea", &[17, 18][..]),
+        ("BTHUSB", "bthusb", &[3, 17, 18, 34][..]),
+        ("Netwtw14", "netwtw", &[5002, 5005, 5007][..]),
+        ("Microsoft-Windows-NDIS", "ndis", &[10400][..]),
+        (
+            "Microsoft-Windows-WLAN-AutoConfig",
+            "wlan-autoconfig",
+            &[4001, 4003, 8002, 8003, 10002][..],
+        ),
+    ] {
+        let channel = if prefix == "wlan-autoconfig" {
+            "Microsoft-Windows-WLAN-AutoConfig/Operational"
+        } else {
+            "System"
+        };
+        for &id in numbers {
+            let key = format!("{prefix}-{id}");
+            assert_eq!(lookup(channel, provider, id), Some(key.as_str()));
+            assert_eq!(lookup(channel, "UnrelatedProvider", id), None);
+        }
+    }
+    assert_eq!(
+        db.find_cm_problem(43, true).unwrap().id,
+        "win-pnp-code-43-usb"
+    );
+    for code in [10, 43, 45] {
+        for (name, prefix) in [("Wi-Fi", "wifi"), ("Bluetooth", "bluetooth")] {
+            let rule = db
+                .find(&KnownErrorMatchCriteria {
+                    cm_prob_code: Some(code),
+                    keyword_contains: Some(name.into()),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(rule.id, format!("{prefix}-code-{code}"));
+        }
+    }
+}
+
+#[test]
 fn index_respects_every_predicate_and_specificity_without_copying_candidates() {
     let specific = KnownErrorMatchCriteria {
         cm_prob_code: Some(43),

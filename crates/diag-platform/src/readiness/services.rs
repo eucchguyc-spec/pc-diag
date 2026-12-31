@@ -105,6 +105,24 @@ fn inspect(manager: &Handle, name: PCWSTR) -> Service {
     }
 }
 
+/// Keep status and startup mode independent when a restricted token can only read one.
+pub(crate) fn bluetooth_service_state() -> (String, String) {
+    // SAFETY: null names select the local active database. Only connect access is requested.
+    let Ok(handle) =
+        (unsafe { OpenSCManagerW(PCWSTR::null(), PCWSTR::null(), SC_MANAGER_CONNECT) })
+    else {
+        return ("Unknown".into(), "Unknown".into());
+    };
+    match inspect(&Handle(handle), w!("bthserv")) {
+        Service::Present { state, start } => (
+            state.unwrap_or("Unknown").into(),
+            start.unwrap_or("Unknown").into(),
+        ),
+        Service::Missing => ("Missing".into(), "Missing".into()),
+        Service::Unknown(_) => ("Unknown".into(), "Unknown".into()),
+    }
+}
+
 fn driver_status(manager: &Handle, name: PCWSTR) -> String {
     match open(manager, name, SERVICE_QUERY_STATUS) {
         Ok(service) => status(&service).map(str::to_owned).unwrap_or_else(|e| e),

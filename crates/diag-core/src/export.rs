@@ -28,7 +28,7 @@ pub fn export_snapshot_markdown(snapshot: &SystemSnapshot, path: &Path) -> io::R
     PortablePaths::current()?.save(path, |out| write_snapshot_markdown(out, snapshot))
 }
 
-fn cell(value: &str) -> String {
+pub(crate) fn cell(value: &str) -> String {
     let mut text = String::with_capacity(value.len());
     for c in value.chars() {
         match c {
@@ -46,7 +46,7 @@ fn cell(value: &str) -> String {
     text
 }
 
-fn table<const N: usize>(
+pub(crate) fn table<const N: usize>(
     out: &mut dyn Write,
     title: &str,
     columns: [&str; N],
@@ -65,7 +65,7 @@ fn table<const N: usize>(
     Ok(())
 }
 
-fn value<T: Display>(item: Option<T>) -> String {
+pub(crate) fn value<T: Display>(item: Option<T>) -> String {
     item.map_or_else(|| "—".into(), |v| v.to_string())
 }
 
@@ -246,6 +246,49 @@ fn storage(out: &mut dyn Write, drives: &[DriveStorageReport]) -> io::Result<()>
                 tags(&d.tags),
             ]
         }),
+    )?;
+    table(
+        out,
+        "SSD score breakdown",
+        [
+            "Disk",
+            "Overall",
+            "SMART baseline",
+            "Scan deduction",
+            "Event deduction",
+            "Event limit applied",
+            "Breakdown",
+            "Assessment",
+        ],
+        drives
+            .iter()
+            .filter(|d| !d.health_grade_note.is_empty())
+            .map(|d| {
+                let losses = d
+                    .score_breakdown
+                    .iter()
+                    .filter(|item| item.category != "SMART" || item.delta != 0)
+                    .map(|item| format!("{} {} {:+}", item.category, item.reason, item.delta))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                [
+                    d.device_index.to_string(),
+                    value(d.ssd_health.as_ref().map(|s| s.health)),
+                    value(d.smart_score_available.then_some(d.smart_health_score)),
+                    value(
+                        d.smart_score_available
+                            .then_some(-i16::from(d.scan_health_penalty)),
+                    ),
+                    value(
+                        d.linked_event_counts
+                            .as_ref()
+                            .map(|_| -i16::from(d.event_stability_penalty)),
+                    ),
+                    d.event_penalty_capped.to_string(),
+                    losses,
+                    d.health_grade_note.clone(),
+                ]
+            }),
     )?;
     table(
         out,
@@ -598,7 +641,8 @@ fn bindings(out: &mut dyn Write, report: &CrossCorrelationSummary) -> io::Result
             "NTFS 55/137",
             "WHEA 17",
             "Unsafe shutdowns",
-            "KP41",
+            "KP41 (system)",
+            "KP41 (same incident)",
             "Latest UTC",
         ],
         report.drives.iter().map(|d| {
@@ -612,6 +656,7 @@ fn bindings(out: &mut dyn Write, report: &CrossCorrelationSummary) -> io::Result
                 d.whea_17.to_string(),
                 value(d.smart_unsafe_shutdowns),
                 d.system_kp41_count.to_string(),
+                d.correlated_kp41.to_string(),
                 value(d.latest_event_utc.map(|time| time.to_rfc3339())),
             ]
         }),

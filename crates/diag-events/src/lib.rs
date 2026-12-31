@@ -8,6 +8,7 @@ mod event_slice;
 mod eventlog;
 mod pnp;
 mod umdf;
+pub mod wireless;
 #[cfg(any(windows, test))]
 pub use devices::{UsbPnpEvidence, collect_recent_usb_pnp_anomalies};
 #[cfg(windows)]

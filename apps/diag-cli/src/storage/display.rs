@@ -213,6 +213,36 @@ pub(super) fn details(out: &mut dyn Write, d: &DriveStorageReport) -> io::Result
             )?;
         }
     }
+    if !d.health_grade_note.is_empty() {
+        writeln!(
+            out,
+            "SMARTBaseline={} ScanDeduction={} EventDeduction={} EventLimitApplied={} {}",
+            number(d.smart_score_available.then_some(d.smart_health_score)),
+            number(
+                d.smart_score_available
+                    .then_some(-i16::from(d.scan_health_penalty))
+            ),
+            number(
+                d.linked_event_counts
+                    .as_ref()
+                    .map(|_| -i16::from(d.event_stability_penalty))
+            ),
+            d.event_penalty_capped,
+            field(&d.health_grade_note)
+        )?;
+        for item in &d.score_breakdown {
+            if item.category == "SMART" && item.delta == 0 {
+                continue;
+            }
+            writeln!(
+                out,
+                "{} {} {:+}",
+                field(&item.category),
+                field(&item.reason),
+                item.delta
+            )?;
+        }
+    }
     if let Some(h) = &d.ssd_health {
         writeln!(
             out,

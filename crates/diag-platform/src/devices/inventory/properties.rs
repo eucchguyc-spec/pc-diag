@@ -115,12 +115,20 @@ pub(super) fn text(bytes: &[u8]) -> Option<String> {
     wide_text(&units)
 }
 
-pub(super) fn string(node: u32, key: DEVPROPKEY) -> Option<String> {
+pub(crate) fn string(node: u32, key: DEVPROPKEY) -> Option<String> {
     text(&property(node, key, DEVPROP_TYPE_STRING).ok()?)
 }
-pub(super) fn dword(node: u32, key: DEVPROPKEY) -> Option<u32> {
+pub(crate) fn dword(node: u32, key: DEVPROPKEY) -> Option<u32> {
     let bytes = property(node, key, DEVPROP_TYPE_UINT32).ok()?;
     Some(u32::from_le_bytes(bytes.try_into().ok()?))
+}
+
+pub(crate) fn is_present(node: u32) -> Option<bool> {
+    let bytes = property(node, DEVPKEY_Device_IsPresent, DEVPROP_TYPE_BOOLEAN).ok()?;
+    match bytes.as_slice() {
+        [v] => Some(*v != 0),
+        _ => None,
+    }
 }
 
 pub(super) fn container(node: u32) -> Option<[u8; 16]> {
@@ -140,7 +148,7 @@ fn filetime(bytes: &[u8]) -> Option<String> {
         .then(|| date.format("%Y-%m-%d").to_string())
 }
 
-pub(super) fn driver_date(node: u32) -> Option<String> {
+pub(crate) fn driver_date(node: u32) -> Option<String> {
     filetime(&property(node, DEVPKEY_Device_DriverDate, DEVPROP_TYPE_FILETIME).ok()?)
 }
 

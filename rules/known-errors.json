@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "db_version": 2026121802,
+  "db_version": 2026123101,
   "entries": [
     {
       "id": "win-pnp-code-43-usb",
@@ -15,12 +15,13 @@
       "causes": [
         "USB 線材或前置面板接觸不良、供電不足",
         "裝置主控晶片異常",
-        "主板 xHCI 控制器或連接埠異常"
+        "主板 xHCI 控制器或連接埠異常",
+        "PCIe 無線卡的內部藍牙 USB 通道接線鬆脫或未完成電源復位"
       ],
-      "check": "移除 Hub，改用主板後方原生 USB 埠及已知正常的線材單獨測試。",
+      "check": "Unknown USB Device 或 Device Descriptor Request Failed 亦可能來自其他 USB 裝置。移除外置 Hub 逐件排查。若 Wi-Fi 正常但藍牙失聯，桌機正常關機、拔除電源線並等待放電後，依主板手冊核對 PCIe 卡的 USB 9-pin 接線。",
       "source": "curated",
       "needs_review": false,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-31"
     },
     {
       "id": "win-pnp-code-43",
@@ -441,12 +442,405 @@
       "spec": "已更正的 PCI Express 硬件錯誤",
       "causes": [
         "PCIe 訊號品質下降",
-        "端點或上游連線不穩"
+        "端點或上游連線不穩",
+        "M.2 Wi-Fi 網卡或 SSD 插槽接觸不良、ASPM 省電狀態切換異常"
       ],
-      "check": "WHEA 記錄的 Bus / Device / Function · PCIe 插槽及延長線 · 端點協商速率",
+      "check": "核對 WHEA 記錄的 Bus / Device / Function 和硬件 ID，先識別端點再排查 PCIe 插槽、延長線、協商速率與 ASPM。單一修正事件不能證實是網卡或 SSD 故障。",
       "source": "curated",
       "needs_review": false,
-      "updated_at": "2026-12-18"
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "netwtw-5002",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 5002,
+        "keyword_contains": "Netwtw"
+      },
+      "severity": "warning",
+      "title": "Intel Wi-Fi 韌體錯誤",
+      "spec": "網卡韌體回報內部錯誤，介面可能隨後重置。",
+      "causes": [
+        "驅動與韌體組合不穩",
+        "裝置恢復供電後初始化失敗"
+      ],
+      "check": "核對 Netwtw 驅動版本，對照同時段 NDIS 10400 和裝置是否仍然在線。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "netwtw-5005",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 5005,
+        "keyword_contains": "Netwtw"
+      },
+      "severity": "warning",
+      "title": "Intel Wi-Fi 驅動內部錯誤",
+      "spec": "驅動程式在處理無線網卡操作時發生錯誤。",
+      "causes": [
+        "驅動版本或韌體相容性問題",
+        "睡眠喚醒後介面未能恢復"
+      ],
+      "check": "記錄驅動版本和發生時間，若異常始於更新後，可比較先前穩定版本。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "netwtw-5007",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 5007,
+        "keyword_contains": "Netwtw"
+      },
+      "severity": "warning",
+      "title": "Intel Wi-Fi 傳輸或命令逾時",
+      "spec": "網卡未及時完成傳送或處理命令，可能伴隨佇列停滯。",
+      "causes": [
+        "介面短暫失去回應",
+        "韌體或電源狀態轉換異常"
+      ],
+      "check": "交叉核對 NDIS 10400、WLAN-AutoConfig 及對應 PCIe 端點的 WHEA 17。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "wlan-autoconfig-4001",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "Microsoft-Windows-WLAN-AutoConfig/Operational",
+        "event_id": 4001,
+        "keyword_contains": "WLAN-AutoConfig"
+      },
+      "severity": "info",
+      "title": "WLAN 自動設定服務停止",
+      "spec": "Windows 記錄服務已順利停止。關機期間單次出現通常不代表掉卡。",
+      "causes": [
+        "正常關機",
+        "服務被重新啟動"
+      ],
+      "check": "先比對關機時間。若使用中反覆發生，核對 WLAN AutoConfig 服務是否正常啟動。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "wlan-autoconfig-4003",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "Microsoft-Windows-WLAN-AutoConfig/Operational",
+        "event_id": 4003,
+        "keyword_contains": "WLAN-AutoConfig"
+      },
+      "severity": "warning",
+      "title": "Wi-Fi 連線受限並嘗試復原",
+      "spec": "Windows 偵測到連線能力受限並啟動自動復原。",
+      "causes": [
+        "IP 設定或閘道連線異常",
+        "接入點或介面回應中斷"
+      ],
+      "check": "查看事件中的復原類型與錯誤碼，核對同時段介面狀態及路由器紀錄。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "wlan-autoconfig-8002",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "Microsoft-Windows-WLAN-AutoConfig/Operational",
+        "event_id": 8002,
+        "keyword_contains": "WLAN-AutoConfig"
+      },
+      "severity": "warning",
+      "title": "Wi-Fi 連線失敗",
+      "spec": "WLAN 自動設定服務未能連接指定無線網絡。",
+      "causes": [
+        "驗證或設定檔問題",
+        "訊號不足或接入點拒絕連線"
+      ],
+      "check": "查看失敗原因與當時訊號強度，再核對其他裝置能否連接同一接入點。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "wlan-autoconfig-8003",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "Microsoft-Windows-WLAN-AutoConfig/Operational",
+        "event_id": 8003,
+        "keyword_contains": "WLAN-AutoConfig"
+      },
+      "severity": "info",
+      "title": "Wi-Fi 已中斷連線",
+      "spec": "介面已離開無線網絡。主動切換網絡亦會留下紀錄。",
+      "causes": [
+        "使用者主動斷線或切換網絡",
+        "漫遊或訊號中斷"
+      ],
+      "check": "核對斷線原因及介面有否消失，勿只憑單次斷線判斷硬體故障。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "wlan-autoconfig-10002",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "Microsoft-Windows-WLAN-AutoConfig/Operational",
+        "event_id": 10002,
+        "keyword_contains": "WLAN-AutoConfig"
+      },
+      "severity": "warning",
+      "title": "WLAN 延伸模組已停止",
+      "spec": "無線延伸模組停止運作，需比對服務狀態及前後事件。",
+      "causes": [
+        "服務停止或重新啟動",
+        "無線網卡廠商的延伸模組異常"
+      ],
+      "check": "核對模組路徑和網卡驅動版本，再比對 4001、8002、8003 及 PnP 事件。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "bthusb-3",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 3,
+        "keyword_contains": "BTHUSB"
+      },
+      "severity": "warning",
+      "title": "藍牙控制器命令逾時",
+      "spec": "本機藍牙適配器未在預期時間內回應指令。",
+      "causes": [
+        "內部 USB 通道不穩",
+        "藍牙控制器卡在省電狀態"
+      ],
+      "check": "對照 USBHUB3、USBXHCI 和 USB Code 43，檢查藍牙控制器有否同時離線。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "bthusb-17",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 17,
+        "keyword_contains": "BTHUSB"
+      },
+      "severity": "critical",
+      "title": "藍牙適配器失效",
+      "spec": "本機藍牙適配器發生故障，Windows 已卸載其驅動程式。",
+      "causes": [
+        "藍牙控制器無法正常運作",
+        "內部 USB 接觸或供電異常"
+      ],
+      "check": "核對裝置管理員的控制器狀態和 USB Code 43，正常關機並斷電後再檢查接線。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "bthusb-18",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 18,
+        "keyword_contains": "BTHUSB"
+      },
+      "severity": "warning",
+      "title": "藍牙配對金鑰無法儲存",
+      "spec": "本機適配器未能儲存藍牙驗證資料，可能影響開機前使用藍牙鍵盤。",
+      "causes": [
+        "適配器未支援金鑰儲存",
+        "驅動與韌體相容性問題"
+      ],
+      "check": "若只在進入 BIOS 時無法使用藍牙鍵盤，請先核對適配器功能。此事件本身不足以判定控制器失聯。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "bthusb-34",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 34,
+        "keyword_contains": "BTHUSB"
+      },
+      "severity": "warning",
+      "title": "藍牙低功耗周邊模式受限",
+      "spec": "本機控制器缺少低功耗周邊角色所需狀態，部分 BLE 功能不可用。",
+      "causes": [
+        "控制器功能限制",
+        "驅動或韌體未提供所需狀態"
+      ],
+      "check": "核對裝置是否需要 BLE 周邊角色，此限制不等同藍牙控制器離線。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "ndis-10400",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 10400,
+        "keyword_contains": "NDIS"
+      },
+      "severity": "warning",
+      "title": "網絡介面重置",
+      "spec": "Windows 正在重置介面，連線可能短暫中斷。",
+      "causes": [
+        "網卡未回應",
+        "驅動要求重設硬體"
+      ],
+      "check": "先用事件內的介面名稱比對實際裝置，再檢查重置原因和重複次數。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "win-pnp-code-45",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 45
+      },
+      "severity": "info",
+      "title": "CM_PROB_PHANTOM",
+      "spec": "Windows 保留過去的裝置紀錄，目前未偵測到該裝置。",
+      "causes": [
+        "裝置已拔除或更換",
+        "主控器尚未完成列舉"
+      ],
+      "check": "先確認裝置目前是否應該連接，再比對相同型號的其他在線執行個體。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "wifi-code-10",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 10,
+        "keyword_contains": "Wi-Fi"
+      },
+      "severity": "warning",
+      "title": "Wi-Fi Code 10 · 啟動失敗",
+      "spec": "系統已列舉無線網卡但未能啟動。",
+      "causes": [
+        "驅動初始化異常",
+        "電源狀態恢復失敗"
+      ],
+      "check": "檢查網卡驅動日期、Kernel-PnP 411 及 Netwtw 事件。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "wifi-code-43",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 43,
+        "keyword_contains": "Wi-Fi"
+      },
+      "severity": "warning",
+      "title": "Wi-Fi Code 43 · 裝置回報故障",
+      "spec": "Windows 已因裝置回報錯誤而停止無線網卡。",
+      "causes": [
+        "無線韌體失去回應",
+        "PCIe 端點不穩"
+      ],
+      "check": "檢查 Netwtw 5002、5005、5007 與相同 PCIe 端點的 WHEA 17。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "wifi-code-45",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 45,
+        "keyword_contains": "Wi-Fi"
+      },
+      "severity": "info",
+      "title": "Wi-Fi Code 45 · 未偵測到網卡",
+      "spec": "無線網卡僅餘隱藏裝置紀錄。",
+      "causes": [
+        "舊網卡已移除",
+        "無線卡 PCIe 通道未能列舉"
+      ],
+      "check": "核對是否另有在線網卡，對照藍牙狀態、插槽供電與睡眠喚醒時間。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "bluetooth-code-10",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 10,
+        "keyword_contains": "Bluetooth"
+      },
+      "severity": "warning",
+      "title": "藍牙 Code 10 · 啟動失敗",
+      "spec": "藍牙介面已被列舉但未能啟動。",
+      "causes": [
+        "驅動版本不相容",
+        "USB 控制器電源狀態異常"
+      ],
+      "check": "檢查 BTHUSB、Kernel-PnP 及藍牙支援服務，先區分主控器和周邊裝置。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "bluetooth-code-43",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 43,
+        "keyword_contains": "Bluetooth"
+      },
+      "severity": "warning",
+      "title": "藍牙 Code 43 · 裝置回報故障",
+      "spec": "藍牙裝置回報異常，Windows 已停止該裝置。",
+      "causes": [
+        "控制器失去回應",
+        "內部 USB 通道失效"
+      ],
+      "check": "比對 BTHUSB 3、17 及未知 USB 裝置。若為 PCIe 組合卡，檢查內部 USB 接線。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
+    },
+    {
+      "id": "bluetooth-code-45",
+      "domain": "device",
+      "match_criteria": {
+        "cm_prob_code": 45,
+        "keyword_contains": "Bluetooth"
+      },
+      "severity": "info",
+      "title": "藍牙 Code 45 · 裝置離線",
+      "spec": "藍牙裝置目前沒有連接。過去配對的周邊裝置亦可留下紀錄。",
+      "causes": [
+        "周邊裝置已斷開",
+        "組合卡的 USB 通道未能列舉"
+      ],
+      "check": "檢查本機藍牙控制器是否在線，避免把耳機或滑鼠斷線判成掉卡。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2026-12-31"
     },
     {
       "id": "whea-18",

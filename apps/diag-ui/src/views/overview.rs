@@ -584,7 +584,7 @@ fn drive_alert(d: &DriveStorageReport) -> bool {
     !d.tags.is_empty() || drive_grade(d).is_some_and(|g| g >= HealthGrade::Caution)
 }
 fn drive_color(d: &DriveStorageReport) -> Color32 {
-    if drive_grade(d).is_some_and(|g| g >= HealthGrade::Warning)
+    if (d.event_stability_penalty == 0 && drive_grade(d).is_some_and(|g| g >= HealthGrade::Warning))
         || d.tags.contains(&Tag::MediaHealth)
     {
         RED

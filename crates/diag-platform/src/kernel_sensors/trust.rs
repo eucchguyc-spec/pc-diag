@@ -15,6 +15,7 @@ use std::{
     },
     path::{Path, PathBuf},
 };
+pub(in crate::kernel_sensors) use system::program_files;
 use windows::{
     Win32::{
         Foundation::{HANDLE, HWND},
@@ -190,6 +191,85 @@ fn pin_tree(root: &Path, pins: &mut Vec<File>) -> Result<()> {
         pins.push(pin(dir, true)?);
     }
     Ok(())
+}
+
+// A stale service name and directory suffix do not establish ownership.
+// Only recover a previous local kit when its matching pc-diag executable
+// is still present and identical to this exact build. Never follow links,
+// access mapped drives or load the executable to compare it.
+pub(super) fn verified_missing_local_driver(image: &Path) -> bool {
+    use windows::Win32::{
+        Storage::FileSystem::GetDriveTypeW,
+        System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE},
+    };
+    let Some(root) = image.ancestors().nth(3) else {
+        return false;
+    };
+    let Some(folder) = image.parent() else {
+        return false;
+    };
+    let Some(drive) = image.ancestors().last().filter(|p| p.is_absolute()) else {
+        return false;
+    };
+    let drive = HSTRING::from(drive.as_os_str());
+    // SAFETY: the root of a normalized drive-letter path is NUL-terminated.
+    let kind = unsafe { GetDriveTypeW(&drive) };
+    if !matches!(kind, DRIVE_FIXED | DRIVE_REMOVABLE) {
+        return false;
+    }
+    let mut pins = Vec::new();
+    if pin_tree(folder, &mut pins).is_err() {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(name) = exe.file_name().filter(|n| {
+        n.eq_ignore_ascii_case("diag-ui.exe") || n.eq_ignore_ascii_case("diag-cli.exe")
+    }) else {
+        return false;
+    };
+    let (Ok(mut here), Ok(mut previous)) = (
+        pin_with_limit(&exe, false, 128 << 20),
+        pin_with_limit(&root.join(name), false, 128 << 20),
+    ) else {
+        return false;
+    };
+    let (Ok(a), Ok(b)) = (here.metadata(), previous.metadata()) else {
+        return false;
+    };
+    if a.len() != b.len() || !same_image(&mut here, &mut previous, a.len()) {
+        return false;
+    }
+    fs::symlink_metadata(image).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+}
+
+fn same_image(mut here: impl Read, mut previous: impl Read, mut len: u64) -> bool {
+    let mut a = [0; 16 * 1024];
+    let mut b = [0; 16 * 1024];
+    while len > 0 {
+        let n = len.min(a.len() as u64) as usize;
+        if here.read_exact(&mut a[..n]).is_err()
+            || previous.read_exact(&mut b[..n]).is_err()
+            || a[..n] != b[..n]
+        {
+            return false;
+        }
+        len -= n as u64;
+    }
+    true
+}
+
+#[cfg(test)]
+#[test]
+fn stale_owner_check_requires_the_entire_same_binary() {
+    let image = vec![5u8; 16 * 1024 + 1];
+    let mut other = image.clone();
+    let n = image.len() as u64;
+    assert!(same_image(&image[..], &other[..], n));
+    assert!(!same_image(&image[..], &other[..other.len() - 1], n));
+    *other.last_mut().unwrap() = 4;
+    assert!(!same_image(&image[..], &other[..], n));
 }
 
 fn local_base(exe_dir: &Path) -> Result<PathBuf> {

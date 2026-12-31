@@ -11,6 +11,7 @@ pub enum Page {
     Timeline,
     Sensors,
     Devices,
+    Wireless,
     CpuDiag,
     Ram,
     Storage,
@@ -48,6 +49,7 @@ pub enum Job {
     Export,
 }
 pub enum Action {
+    Wireless(crate::wireless::Command),
     CheckRules,
     ToggleRules(bool),
     Update(crate::updates::Intent),
@@ -102,6 +104,7 @@ pub enum PickerPreview {
 
 #[derive(Default)]
 pub struct State {
+    pub wireless: crate::wireless::Panel,
     pub completion: crate::completion::Panel,
     pub rules: crate::rules::Panel,
     pub updates: crate::updates::Panel,

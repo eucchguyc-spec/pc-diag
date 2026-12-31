@@ -1,6 +1,9 @@
-//! Only a successful CreateServiceW yields the capability to start, stop or
-//! delete a driver. Existing service handles have query rights exclusively.
-use super::{Control, detect};
+//! Service discovery uses query-only handles. A separate, revalidated handle
+//! is required for a stopped local service. Never control a running peer.
+mod recovery;
+const LOCAL: &str = "pc_diag_pawnio";
+pub(super) const CHANGED: &str = "PawnIO:ServiceChanged";
+use super::{Control, Start, detect};
 use std::{
     path::{Path, PathBuf},
     thread,
@@ -9,19 +12,21 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{
-            ERROR_SERVICE_CANNOT_ACCEPT_CTRL, ERROR_SERVICE_DOES_NOT_EXIST,
-            ERROR_SERVICE_MARKED_FOR_DELETE, ERROR_SERVICE_NOT_ACTIVE,
+            ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_CANNOT_ACCEPT_CTRL,
+            ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_MARKED_FOR_DELETE,
+            ERROR_SERVICE_NOT_ACTIVE,
         },
         Storage::FileSystem::DELETE,
         System::{
             Services::{
                 ControlService, CreateServiceW, DeleteService, OpenSCManagerW, OpenServiceW,
-                QUERY_SERVICE_CONFIGW, QueryServiceConfigW, QueryServiceStatus, SC_HANDLE,
-                SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SERVICE_CONTROL_STOP,
-                SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL, SERVICE_KERNEL_DRIVER,
-                SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
-                SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP,
-                SERVICE_STOP_PENDING, SERVICE_STOPPED, StartServiceW,
+                QUERY_SERVICE_CONFIGW, QueryServiceConfigW, QueryServiceStatusEx, SC_HANDLE,
+                SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SC_STATUS_PROCESS_INFO,
+                SERVICE_CONTROL_STOP, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL,
+                SERVICE_KERNEL_DRIVER, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
+                SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE,
+                SERVICE_STATUS_PROCESS, SERVICE_STOP, SERVICE_STOP_PENDING, SERVICE_STOPPED,
+                StartServiceW,
             },
             SystemInformation::GetSystemWindowsDirectoryW,
         },
@@ -47,7 +52,7 @@ fn query(manager: &Sc, name: &str, rights: u32) -> Result<Option<Sc>, String> {
     let wide = HSTRING::from(name);
     // SAFETY: manager is live and the fixed service name is NUL terminated.
     match unsafe { OpenServiceW(**manager, &wide, SERVICE_QUERY_STATUS | rights) } {
-        // SAFETY: sole ownership of this new query handle.
+        // SAFETY: sole ownership of this new service handle.
         Ok(raw) => Ok(Some(unsafe { Owned::new(raw) })),
         Err(e) if e.code() == ERROR_SERVICE_DOES_NOT_EXIST.to_hresult() => Ok(None),
         Err(e) => Err(error(&format!("OpenService:{name}"), e)),
@@ -55,9 +60,20 @@ fn query(manager: &Sc, name: &str, rights: u32) -> Result<Option<Sc>, String> {
 }
 
 fn state(handle: &Sc) -> Result<SERVICE_STATUS_CURRENT_STATE, String> {
-    let mut status = SERVICE_STATUS::default();
-    // SAFETY: handle allows SERVICE_QUERY_STATUS, output has the exact SDK type.
-    unsafe { QueryServiceStatus(**handle, &mut status) }.map_err(|e| error("Status", e))?;
+    let mut status = SERVICE_STATUS_PROCESS::default();
+    // Nine initialized DWORDs without padding.
+    const _: () = assert!(size_of::<SERVICE_STATUS_PROCESS>() == 9 * size_of::<u32>());
+    // SAFETY: exclusive byte view of the initialized structure until the call returns.
+    let bytes = unsafe {
+        std::slice::from_raw_parts_mut(
+            (&raw mut status).cast::<u8>(),
+            size_of::<SERVICE_STATUS_PROCESS>(),
+        )
+    };
+    let mut needed = 0;
+    // SAFETY: every handle has SERVICE_QUERY_STATUS, output is live and aligned.
+    unsafe { QueryServiceStatusEx(**handle, SC_STATUS_PROCESS_INFO, Some(bytes), &mut needed) }
+        .map_err(|e| error("Status", e))?;
     Ok(status.dwCurrentState)
 }
 
@@ -78,7 +94,17 @@ pub(super) fn detect_active_anticheat() -> Result<diag_model::PawnioAdvisory, St
 
 pub(super) fn attached_driver() -> Result<Option<PathBuf>, String> {
     let scm = manager(SC_MANAGER_CONNECT)?;
-    read_driver(&scm)
+    if let Some(driver) = read_driver(&scm)? {
+        return Ok(Some(driver));
+    }
+    // A PnP system installation need not expose a service named PawnIO.
+    // A running peer under the private name also requires normal trust checks.
+    if let Some(service) = query(&scm, LOCAL, SERVICE_QUERY_CONFIG)?
+        && state(&service)? == SERVICE_RUNNING
+    {
+        return Ok(Some(config(&service)?.image));
+    }
+    Ok(None)
 }
 
 /// Only query the SCM after all handles owned by this instance have gone.
@@ -86,7 +112,9 @@ pub(super) fn attached_driver() -> Result<Option<PathBuf>, String> {
 /// a second process cannot be treated as our disposable service.
 pub fn service_after_shutdown(check_shared_image: bool) -> Result<Option<PathBuf>, String> {
     let scm = manager(SC_MANAGER_CONNECT)?;
-    if query(&scm, "pc_diag_pawnio", 0)?.is_some() {
+    if let Some(peer) = query(&scm, LOCAL, SERVICE_QUERY_CONFIG)?
+        && !is_system_image(&config(&peer)?.image)?
+    {
         return Err("PawnIO:ManagedServiceStillPresent".into());
     }
     if !check_shared_image {
@@ -104,7 +132,16 @@ fn read_driver(scm: &Sc) -> Result<Option<PathBuf>, String> {
         SERVICE_RUNNING => {}
         other => return Err(format!("PawnIO:ExternalTransition:{}", other.0)),
     }
+    Ok(Some(config(&service)?.image))
+}
 
+#[derive(Debug, PartialEq, Eq)]
+struct Config {
+    image: PathBuf,
+    demand: bool,
+}
+
+fn config(service: &Sc) -> Result<Config, String> {
     // QueryServiceConfigW's documented limit is 8 KiB including strings.
     #[repr(C)]
     struct Buffer {
@@ -120,7 +157,7 @@ fn read_driver(scm: &Sc) -> Result<Option<PathBuf>, String> {
     // SAFETY: aligned writable allocation spanning the fixed header and strings.
     unsafe {
         QueryServiceConfigW(
-            *service,
+            **service,
             Some((&raw mut buf).cast()),
             size_of::<Buffer>() as u32,
             &mut used,
@@ -132,18 +169,43 @@ fn read_driver(scm: &Sc) -> Result<Option<PathBuf>, String> {
     }
     // Treat the returned address as an offset only. Never dereference a
     // service-supplied pointer or read beyond the caller's bounded storage.
-    let text = buf
-        .config
-        .lpBinaryPathName
-        .0
-        .addr()
-        .checked_sub(buf.strings.as_ptr().addr())
-        .filter(|offset| offset.is_multiple_of(2))
-        .and_then(|offset| buf.strings.get(offset / 2..))
-        .and_then(|tail| tail.iter().position(|u| *u == 0).map(|end| &tail[..end]))
-        .and_then(|wide| String::from_utf16(wide).ok())
-        .ok_or("PawnIO:ExternalImagePath")?;
-    normalize(&text).map(Some)
+    let field = |value: windows::core::PWSTR| {
+        value
+            .0
+            .addr()
+            .checked_sub(buf.strings.as_ptr().addr())
+            .filter(|offset| offset.is_multiple_of(2))
+            .and_then(|offset| buf.strings.get(offset / 2..))
+            .and_then(|tail| tail.iter().position(|u| *u == 0).map(|end| &tail[..end]))
+            .and_then(|wide| String::from_utf16(wide).ok())
+    };
+    let empty =
+        |value: windows::core::PWSTR| value.is_null() || field(value).is_some_and(|s| s.is_empty());
+    let text = field(buf.config.lpBinaryPathName).ok_or("PawnIO:ExternalImagePath")?;
+    Ok(Config {
+        image: normalize(&text)?,
+        // Do not start a similarly named service with a custom load order or
+        // dependencies. Our own registration uses the default display name.
+        demand: buf.config.dwStartType == SERVICE_DEMAND_START
+            && buf.config.dwErrorControl == SERVICE_ERROR_NORMAL
+            && empty(buf.config.lpLoadOrderGroup)
+            && empty(buf.config.lpDependencies)
+            && (empty(buf.config.lpDisplayName)
+                || field(buf.config.lpDisplayName)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(LOCAL))),
+    })
+}
+
+fn official_image() -> Result<PathBuf, String> {
+    super::super::trust::program_files()
+        .map(|dir| dir.join(r"PawnIO\PawnIO.sys"))
+        .map_err(|_| "PawnIO:ProgramFiles".to_owned())
+}
+
+fn is_system_image(path: &Path) -> Result<bool, String> {
+    Ok(path
+        .as_os_str()
+        .eq_ignore_ascii_case(official_image()?.as_os_str()))
 }
 
 fn normalize(value: &str) -> Result<PathBuf, String> {
@@ -156,6 +218,9 @@ fn normalize(value: &str) -> Result<PathBuf, String> {
         .strip_prefix(r"\??\")
         .or_else(|| value.strip_prefix(r"\\?\"))
         .unwrap_or(value);
+    if value.eq_ignore_ascii_case(r"%ProgramFiles%\PawnIO\PawnIO.sys") {
+        return official_image();
+    }
     let path = if let Some(tail) = [r"\SystemRoot\", r"%SystemRoot%\", r"%windir%\"]
         .into_iter()
         .find_map(|prefix| {
@@ -191,7 +256,11 @@ fn normalize(value: &str) -> Result<PathBuf, String> {
     Ok(PathBuf::from(path))
 }
 
-pub(super) struct Created(Sc);
+pub(super) struct Managed {
+    handle: Sc,
+    image: PathBuf,
+    started: bool,
+}
 
 // On return from ControlService the transition can still be pending.
 // Keep the status check and deadline deterministic in the mock tests.
@@ -221,21 +290,25 @@ fn wait_stopped(
     }
 }
 
-impl Created {
-    pub(super) fn create(driver: &Path) -> Result<Self, String> {
+impl Managed {
+    fn create(driver: &Path) -> Result<Self, String> {
         // The image is a pinned DOS path to a verified kernel image. It is a
         // file name, never a user-mode command line or expandable string.
         let path = normalize(driver.to_str().ok_or("PawnIO:DriverPath")?)?;
         let path = HSTRING::from(path.as_os_str());
         let scm = manager(SC_MANAGER_CREATE_SERVICE)?;
         // SAFETY: strings live through the SCM call. No dependencies, account,
-        // inherited handle or arguments. An existing name always fails closed.
+        // inherited handle or arguments. A racing creator is handled by recovery.
         let raw = unsafe {
             CreateServiceW(
                 *scm,
                 w!("pc_diag_pawnio"),
                 PCWSTR::null(),
-                SERVICE_QUERY_STATUS | SERVICE_START | SERVICE_STOP | DELETE.0,
+                SERVICE_QUERY_STATUS
+                    | SERVICE_QUERY_CONFIG
+                    | SERVICE_START
+                    | SERVICE_STOP
+                    | DELETE.0,
                 SERVICE_KERNEL_DRIVER,
                 SERVICE_DEMAND_START,
                 SERVICE_ERROR_NORMAL,
@@ -249,17 +322,61 @@ impl Created {
         }
         .map_err(|e| error("CreateService", e))?;
         // SAFETY: sole ownership of this newly created service handle.
-        Ok(Self(unsafe { Owned::new(raw) }))
+        let handle = unsafe { Owned::new(raw) };
+        Ok(Self {
+            handle,
+            image: driver.to_owned(),
+            started: false,
+        })
+    }
+
+    fn recheck(&self) -> Result<(), String> {
+        // A service handle prevents name substitution but not reconfiguration.
+        let cfg = config(&self.handle)?;
+        if !cfg.demand
+            || !cfg
+                .image
+                .as_os_str()
+                .eq_ignore_ascii_case(self.image.as_os_str())
+        {
+            return Err(CHANGED.into());
+        }
+        Ok(())
     }
 }
 
-impl Control for Created {
-    fn start(&self) -> Result<(), String> {
-        // SAFETY: this handle can only have come from a successful create.
-        unsafe { StartServiceW(*self.0, None) }.map_err(|e| error("StartService", e))?;
+impl Control for Managed {
+    fn start(&self) -> Result<Start, String> {
+        self.recheck()?;
+        // Recovery returns a handle only for a local driver we already started.
+        if !self.started {
+            // SAFETY: managed, verified driver handle grants SERVICE_START.
+            match unsafe { StartServiceW(*self.handle, None) } {
+                Ok(()) => {}
+                Err(e) if e.code() == ERROR_SERVICE_ALREADY_RUNNING.to_hresult() => {
+                    return Ok(Start::StartedByPeer);
+                }
+                Err(e) => return Err(error("StartService", e)),
+            }
+        }
         // For driver services successful StartService waits for initialization.
-        if state(&self.0)? != SERVICE_RUNNING {
+        if state(&self.handle)? != SERVICE_RUNNING {
             return Err("PawnIO:DriverNotRunning".into());
+        }
+        Ok(Start::Owned)
+    }
+
+    fn reopen_shared(self) -> Result<(), String> {
+        drop(self.handle);
+        let scm = manager(SC_MANAGER_CONNECT)?;
+        let peer = query(&scm, LOCAL, SERVICE_QUERY_CONFIG)?.ok_or(CHANGED)?;
+        if state(&peer)? != SERVICE_RUNNING
+            || !config(&peer)?
+                .image
+                .as_os_str()
+                .eq_ignore_ascii_case(self.image.as_os_str())
+        {
+            return Err(CHANGED.into());
         }
         Ok(())
     }
@@ -269,8 +386,9 @@ impl Control for Created {
         let mut status = SERVICE_STATUS::default();
         wait_stopped(
             || {
-                // SAFETY: live service we created with SERVICE_STOP rights.
-                match unsafe { ControlService(*self.0, SERVICE_CONTROL_STOP, &mut status) } {
+                self.recheck()?;
+                // SAFETY: live locally managed service with SERVICE_STOP rights.
+                match unsafe { ControlService(*self.handle, SERVICE_CONTROL_STOP, &mut status) } {
                     Ok(()) => Ok(true),
                     Err(e) if e.code() == ERROR_SERVICE_NOT_ACTIVE.to_hresult() => Ok(true),
                     Err(e) if e.code() == ERROR_SERVICE_CANNOT_ACCEPT_CTRL.to_hresult() => {
@@ -279,15 +397,16 @@ impl Control for Created {
                     Err(e) => Err(error("Stop", e)),
                 }
             },
-            || state(&self.0),
+            || state(&self.handle),
             || begin.elapsed(),
             thread::sleep,
         )
     }
 
     fn delete(&self) -> Result<(), String> {
-        // SAFETY: only this session's CREATE_NEW-equivalent handle has DELETE.
-        match unsafe { DeleteService(*self.0) } {
+        self.recheck()?;
+        // SAFETY: this handle is a locally managed service with DELETE rights.
+        match unsafe { DeleteService(*self.handle) } {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ERROR_SERVICE_MARKED_FOR_DELETE.to_hresult() => Ok(()),
             Err(e) => Err(error("DeleteService", e)),

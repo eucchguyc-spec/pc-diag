@@ -98,20 +98,25 @@ notes!(
 );
 notes!(
     PCIE,
-    ["PCIe 訊號品質下降", "端點或上游連線不穩"],
+    [
+        "PCIe 訊號品質下降",
+        "端點或上游連線不穩",
+        "M.2 Wi-Fi 網卡或 SSD 插槽接觸不良、ASPM 省電狀態切換異常"
+    ],
     [
         "Degraded PCIe signal quality",
-        "Unstable endpoint or upstream link"
+        "Unstable endpoint or upstream link",
+        "Poor M.2 Wi-Fi or SSD contact, or unstable ASPM transitions"
     ],
     [
         "WHEA 記錄的 Bus / Device / Function",
         "PCIe 插槽及延長線",
-        "端點協商速率"
+        "端點協商速率及 ASPM，核對硬件 ID 後再判斷是否涉及網卡或 SSD"
     ],
     [
         "WHEA Bus / Device / Function",
         "PCIe slot and riser",
-        "Endpoint link rate"
+        "Endpoint link rate and ASPM, after matching the recorded device ID to the adapter or SSD"
     ]
 );
 notes!(

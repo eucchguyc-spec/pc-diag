@@ -86,6 +86,18 @@ pub(crate) fn glyph(p: &Painter, rect: Rect, shape: Glyph, color: Color32) {
             path(&[(6., 9.), (6., 18.), (14., 18.)]);
             path(&[(6., 13.), (10., 13.), (10., 9.), (14., 9.)]);
         }
+        Glyph::Page(Page::Wireless) => {
+            for radius in [14.5, 10., 5.5] {
+                let arc = (0..=12)
+                    .map(|i| {
+                        let angle = (i as f32 - 6.) * std::f32::consts::FRAC_PI_4 / 6.;
+                        pt(12. + radius * angle.sin(), 19. - radius * angle.cos())
+                    })
+                    .collect();
+                p.line(arc, pen);
+            }
+            p.circle_filled(pt(12., 19.), 1.65 * scale, color);
+        }
         Glyph::Page(Page::Sensors) => {
             path(&[
                 (2.5, 17.),

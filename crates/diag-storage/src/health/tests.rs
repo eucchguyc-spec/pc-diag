@@ -387,13 +387,15 @@ fn controller_warnings_suppress_optimistic_scores_and_life_even_after_a_clean_sc
         evaluate(&mut drive);
         assert_eq!(drive.tags, [MediaHealth]);
         assert_eq!(drive.warnings, [reason]);
-        assert!(drive.ssd_health.is_none());
+        let alarm = drive.ssd_health.as_ref().unwrap();
+        assert_eq!(alarm.grade, Danger);
+        assert!(alarm.remaining_life_suppressed && alarm.remaining_days.is_none());
     }
     drive.nvme_smart.as_mut().unwrap().percentage_used = Some(50);
     evaluate(&mut drive);
-    let caution = drive.ssd_health.as_ref().unwrap();
-    assert_eq!(caution.grade, Caution);
-    assert!(caution.remaining_life_suppressed && caution.remaining_days.is_none());
+    let alarm = drive.ssd_health.as_ref().unwrap();
+    assert_eq!(alarm.grade, Danger);
+    assert!(alarm.remaining_life_suppressed && alarm.remaining_days.is_none());
     drive.nvme_smart.as_mut().unwrap().media_errors = 1;
     evaluate(&mut drive);
     assert_eq!(drive.ssd_health.as_ref().unwrap().grade, Danger);
@@ -466,4 +468,123 @@ fn unknown_media_cannot_inherit_an_ssd_or_hdd_rating() {
     evaluate(&mut report);
     assert!(report.ssd_health.is_none() && report.hdd_health.is_none());
     assert!(report.warnings.is_empty());
+}
+
+fn heavy_events() -> DriveEventBinding {
+    DriveEventBinding {
+        stornvme_129: 3,
+        disk_51: 1,
+        disk_153: 3,
+        system_kp41_count: 12,
+        correlated_kp41: 1,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn clean_smart_caps_only_event_losses_and_retains_evidence_for_every_source() {
+    let mut d = DriveStorageReport {
+        media_kind: DriveMediaKind::Nvme,
+        nvme_smart: Some(NvmeSmartData {
+            percentage_used: Some(0),
+            ..complete_nvme()
+        }),
+        linked_event_counts: Some(heavy_events()),
+        ..Default::default()
+    };
+    evaluate(&mut d);
+    assert!(d.smart_score_available && d.event_penalty_capped);
+    assert_eq!((d.smart_health_score, d.event_stability_penalty), (100, 35));
+    assert_eq!(d.ssd_health.as_ref().unwrap().health, 65);
+    assert_eq!(d.tags, [StorageResetError]);
+    assert!(d.score_breakdown.iter().any(|x| x.category == "SMART"));
+    assert!(
+        d.score_breakdown
+            .iter()
+            .any(|x| x.category == "Event" && x.reason == "stornvme 129 ×3" && x.delta == -25)
+    );
+    assert!(d.score_breakdown.iter().any(|x| x.reason == "KP41 ×1"));
+    assert_eq!(d.score_breakdown.iter().map(|x| x.delta).sum::<i16>(), -35);
+    let original = d.clone();
+    evaluate(&mut d);
+    assert_eq!(d, original);
+    d.linked_event_counts = None;
+    evaluate(&mut d);
+    assert_eq!(d.ssd_health.unwrap().health, 100);
+    assert_eq!(d.event_stability_penalty, 0);
+    assert!(!d.event_penalty_capped && d.tags.is_empty());
+}
+
+#[test]
+fn physical_alarms_bypass_event_cap_and_retain_red_media_warning() {
+    for (critical_warning, media_errors, spare, wear) in [
+        (1, 0, 100, 0),
+        (0, 1, 100, 0),
+        (0, 0, 9, 0),
+        (0, 0, 100, 80),
+    ] {
+        let mut d = DriveStorageReport {
+            media_kind: DriveMediaKind::Nvme,
+            nvme_smart: Some(NvmeSmartData {
+                critical_warning,
+                media_errors,
+                available_spare_pct: Some(spare),
+                percentage_used: Some(wear),
+                ..complete_nvme()
+            }),
+            linked_event_counts: Some(heavy_events()),
+            ..Default::default()
+        };
+        evaluate(&mut d);
+        assert!(d.tags.contains(&MediaHealth) && d.tags.contains(&StorageResetError));
+        assert_eq!(d.event_stability_penalty, 55);
+        assert!(!d.event_penalty_capped);
+        assert!(d.smart_health_score < 40);
+        assert_eq!(d.ssd_health.as_ref().unwrap().grade, Danger);
+        let before = d.smart_health_score;
+        assert_eq!(
+            d.score_breakdown
+                .iter()
+                .filter(|x| x.category == "SMART")
+                .map(|x| x.delta)
+                .sum::<i16>(),
+            i16::from(before) - 100
+        );
+        d.linked_event_counts = None;
+        evaluate(&mut d);
+        assert_eq!(d.smart_health_score, before);
+        assert_eq!(d.ssd_health.unwrap().health, before);
+    }
+}
+
+#[test]
+fn confirmed_damage_affects_physical_score_even_with_normal_smart_and_events() {
+    let mut d = DriveStorageReport {
+        media_kind: DriveMediaKind::SataSsd,
+        ata_smart: Some(complete_ata()),
+        linked_event_counts: Some(heavy_events()),
+        ..Default::default()
+    };
+    evaluate(&mut d);
+    let before = d.smart_health_score;
+    d.scan = Some(SurfaceScanSummary {
+        damaged_cells: 1,
+        ..Default::default()
+    });
+    evaluate(&mut d);
+    assert_eq!(d.smart_health_score, before);
+    assert_eq!(d.event_stability_penalty, 35);
+    assert!(d.scan_health_penalty > 0 && d.tags.contains(&MediaHealth));
+    assert_eq!(d.ssd_health.as_ref().unwrap().grade, Danger);
+    d.scan = None;
+    d.ata_smart.as_mut().unwrap().uncorrectable_sectors = Some(1);
+    evaluate(&mut d);
+    assert_eq!(d.scan_health_penalty, 0);
+    assert_eq!(d.event_stability_penalty, 55);
+    assert!(d.score_breakdown.iter().any(|x| x.reason.contains("C6")));
+    d.ata_smart = None;
+    evaluate(&mut d);
+    assert!(!d.smart_score_available && d.ssd_health.is_none());
+    assert!(d.health_grade_note.contains("不全"));
+    assert!(d.tags.contains(&StorageResetError));
 }

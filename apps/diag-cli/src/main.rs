@@ -29,6 +29,8 @@ mod tests;
 mod unified;
 #[cfg(windows)]
 mod update;
+#[cfg(windows)]
+mod wireless;
 
 use std::{
     env, fs,
@@ -77,6 +79,12 @@ enum Command {
     /// Present PnP devices, driver packages and seven days of USB/PnP evidence.
     #[cfg(windows)]
     Devices(devices::Args),
+    /// Read-only Wi-Fi, Bluetooth, USB and power diagnostics.
+    #[cfg(windows)]
+    Wireless {
+        #[command(subcommand)]
+        action: wireless::Action,
+    },
     /// Pinned CPU diagnostics and live WHEA 19/18. Use --dry-run for a plan only.
     #[cfg(windows)]
     CpuDiag(cpu_diag::Args),
@@ -274,6 +282,8 @@ fn run(command: Command, base: &Path, stdout: &mut dyn Write) -> Result<(), Erro
         #[cfg(windows)]
         Command::Devices(opts) => devices::run(opts, base, stdout)?,
         #[cfg(windows)]
+        Command::Wireless { action } => wireless::run(action, base, stdout)?,
+        #[cfg(windows)]
         Command::CpuDiag(opts) => cpu_diag::run(opts, base, stdout)?,
         #[cfg(windows)]
         Command::Sensors(opts) => sensors::run(opts, base, stdout)?,
@@ -353,7 +363,7 @@ fn main() -> ExitCode {
     let cleanup = match &cli.command {
         Command::Rules { .. } => false,
         #[cfg(windows)]
-        Command::Pawnio { .. } | Command::Valorant(_) => false,
+        Command::Pawnio { .. } | Command::Valorant(_) | Command::Wireless { .. } => false,
         _ => true,
     };
     if cleanup

@@ -188,6 +188,7 @@ impl Desktop {
     // this frame. A normal background update check never takes the job slot.
     fn can_install(&self) -> bool {
         self.active.is_none()
+            && !self.state.wireless.busy()
             && self.update_setting.is_none()
             && !self.hardware_test_active()
             && self.rule_save.is_none()
@@ -296,6 +297,7 @@ impl Desktop {
         let ctrl = &self.controller;
         let s = &mut self.state;
         let (job, task) = match action {
+            Action::Wireless(cmd) => return crate::wireless::dispatch(cmd, s, ctrl),
             Action::CheckRules => {
                 s.rules.error = ctrl.check_rules_db_update(true).is_err();
                 return Ok(());
@@ -329,6 +331,7 @@ impl Desktop {
                 return Ok(());
             }
             Action::SensorPeriod(rate) => {
+                s.wireless.owns_sampling = false;
                 ctrl.set_sensor_poll_interval_ms(rate)?;
                 if let Some(ms) = rate {
                     s.monitor.interval_ms = ms;
@@ -357,6 +360,9 @@ impl Desktop {
                 return self.start_pawnio_files(matches!(action, Action::ImportPawnio));
             }
             Action::Go(page, tag) => {
+                if page == Page::Sensors {
+                    s.wireless.owns_sampling = false;
+                }
                 if s.linked_row.is_some_and(|(target, _, _)| target != page) {
                     s.linked_row = None;
                 }
@@ -626,6 +632,11 @@ impl Desktop {
     fn event(&mut self, event: DiagEvent) {
         let s = &mut self.state;
         match event {
+            DiagEvent::WirelessInspected(r) => s.wireless.report = Some(r),
+            DiagEvent::WirelessStatus(r) => s.wireless.status = Some(r),
+            DiagEvent::WirelessIncident(incident) => s
+                .wireless
+                .accept(incident, s.completion.settings.popup && !self.closing),
             DiagEvent::TestCompleted(summary) => s.completion.accept(summary),
             DiagEvent::KnownErrorsDbUpdated { source, .. } => {
                 if source != "cache" {
@@ -1045,6 +1056,9 @@ impl Desktop {
     }
 
     fn poll(&mut self) {
+        for e in crate::wireless::poll(&mut self.state, &self.controller) {
+            self.event(e);
+        }
         self.poll_update();
         if self
             .topology_query
@@ -1203,6 +1217,7 @@ impl Desktop {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         } else if !self.closing && (requested || self.restart_pending || self.elevated_launched) {
             self.closing = true;
+            self.state.wireless.shutdown();
             self.startup.cancel();
             self.controller.stop_rules_scheduler();
             if let Some(task) = &self.update_task {
@@ -1263,7 +1278,8 @@ impl Desktop {
                 Err(e) => self.state.error = Some(e.to_string()),
             }
         }
-        let pending = self.state.sensors.pending.is_some()
+        let pending = self.state.wireless.awaiting_worker()
+            || self.state.sensors.pending.is_some()
             || self.rule_save.is_some()
             || self.update_setting.is_some()
             || self.startup.pending()
@@ -1324,6 +1340,8 @@ impl Desktop {
     fn show_dialogs(&mut self, ctx: &egui::Context, picking_window: bool, reviewing_modules: bool) {
         if !self.closing && self.state.completion.visible() {
             crate::completion::show(ctx, &mut self.state);
+        } else if !self.closing && self.state.wireless.alert.is_some() {
+            crate::wireless::alert(ctx, &mut self.state);
         } else if self.state.updates.visible {
             let can_install = self.can_install();
             #[cfg(debug_assertions)]
@@ -1367,7 +1385,7 @@ impl eframe::App for Desktop {
             .step(ctx, &mut self.state, &mut self.timeline, &mut self.charts);
         let picking_window = self.state.gallery.visible;
         let reviewing_modules = self.state.sensors.review.is_some();
-        let completing = self.state.completion.visible();
+        let completing = self.state.completion.visible() || self.state.wireless.alert.is_some();
         shell::shortcuts(
             ctx,
             &mut self.state,
@@ -1385,6 +1403,10 @@ impl eframe::App for Desktop {
                     .inner_margin(egui::Margin::symmetric(24, 18)),
             )
             .show(ctx, |ui| {
+                if self.state.page == Page::Wireless {
+                    crate::wireless::show(ui, &mut self.state);
+                    return;
+                }
                 if self.state.page == Page::Devices {
                     crate::devices::show(ui, &mut self.state);
                     return;

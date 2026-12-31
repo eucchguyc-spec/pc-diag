@@ -13,6 +13,13 @@ chrono.workspace = true
 diag-events.workspace = true
 libloading.workspace = true
 windows = { workspace = true, features = [
+    "Devices_Bluetooth",
+    "Devices_Enumeration",
+    "Devices_Radios",
+    "Win32_NetworkManagement_WiFi",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Devices_Bluetooth",
+    "Win32_System_WinRT",
     "Wdk_System_SystemInformation",
     "Wdk_System_SystemServices",
     "Win32_Storage_FileSystem",

@@ -20,7 +20,7 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-fn program_files() -> Result<PathBuf> {
+pub(in crate::kernel_sensors) fn program_files() -> Result<PathBuf> {
     // SAFETY: the folder ID is a constant. Do not request creation.
     let raw = unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None) }
         .map_err(|_| failed("ProgramFiles"))?;

@@ -9,7 +9,7 @@ use crate::{
     theme::{self, AMBER, MUTED, RED, TEXT},
 };
 
-use diag_model::{DriveMediaKind, DriveStorageReport, HealthGrade, SelfTestRecord};
+use diag_model::{DiagnosticTag, DriveMediaKind, DriveStorageReport, HealthGrade, SelfTestRecord};
 use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, Rect, Ui, pos2, vec2};
 
 fn capacity(bytes: u64) -> String {
@@ -52,6 +52,8 @@ fn health(d: &DriveStorageReport) -> (String, Color32) {
         .map(|r| (r.health, r.grade))
         .or_else(|| d.hdd_health.as_ref().map(|r| (r.health, r.grade)));
     match score {
+        Some((n, _)) if d.tags.contains(&DiagnosticTag::MediaHealth) => (format!("{n} / 100"), RED),
+        Some((n, _)) if d.event_stability_penalty > 0 => (format!("{n} / 100"), AMBER),
         None => ("—".into(), MUTED),
         Some((n, grade)) => (
             format!("{n} / 100"),
@@ -144,7 +146,11 @@ fn drive_row(ui: &mut Ui, d: &DriveStorageReport, selected: bool, l: Lang) -> eg
             Rect::from_min_max(pos2(left, y + 13.), pos2(right, y + 34.)),
             &tags,
             FontId::monospace(12.),
-            AMBER,
+            if d.tags.contains(&DiagnosticTag::MediaHealth) {
+                RED
+            } else {
+                AMBER
+            },
         );
     }
     response.on_hover_ui(|ui| {
@@ -250,7 +256,78 @@ fn metrics(ui: &mut Ui, l: Lang, fields: &[(&str, String)]) {
         }
     });
 }
+fn breakdown(ui: &mut Ui, d: &DriveStorageReport, l: Lang) {
+    if d.health_grade_note.is_empty() {
+        return;
+    }
+    let hardware = d.tags.contains(&DiagnosticTag::MediaHealth);
+    let unstable = d.event_stability_penalty > 0;
+    ui.horizontal_wrapped(|ui| {
+        let (score, color) = health(d);
+        theme::label(ui, l.t("綜合", "Overall"));
+        ui.label(egui::RichText::new(score).monospace().color(color));
+        theme::label(ui, l.t("· SMART 基準", "· SMART baseline"));
+        theme::mono(
+            ui,
+            &value(d.smart_score_available.then_some(d.smart_health_score)),
+        );
+        if d.scan_health_penalty > 0 {
+            theme::label(ui, l.t("· 掃描扣分", "· Scan loss"));
+            theme::mono(ui, &format!("-{}", d.scan_health_penalty));
+        }
+        theme::label(ui, l.t("· 事件扣分", "· Event loss"));
+        theme::mono(
+            ui,
+            &value(
+                d.linked_event_counts
+                    .as_ref()
+                    .map(|_| -i16::from(d.event_stability_penalty)),
+            ),
+        );
+        if d.event_penalty_capped {
+            ui.colored_label(AMBER, l.t("已達 35 分上限", "35-point cap applied"));
+        }
+    });
+    for category in ["SMART", "Event"] {
+        let line = d
+            .score_breakdown
+            .iter()
+            .filter(|item| item.category == category && (category != "SMART" || item.delta != 0))
+            .map(|item| format!("{}  {:+}", item.reason, item.delta))
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+        if !line.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                theme::label(
+                    ui,
+                    if category == "SMART" {
+                        "SMART"
+                    } else {
+                        l.t("事件", "Events")
+                    },
+                );
+                theme::mono(ui, &line);
+            });
+        }
+    }
+    if hardware || unstable || d.scan_health_penalty > 0 {
+        let english = if hardware {
+            "Hardware or verified read errors. Back up and check SMART."
+        } else if unstable {
+            "I/O events detected. Check the slot, firmware and power."
+        } else {
+            "Scan latency affected the score. Check slow areas."
+        };
+        theme::notice(
+            ui,
+            if hardware { RED } else { AMBER },
+            l.t(&d.health_grade_note, english),
+        );
+    }
+}
+
 fn smart(ui: &mut Ui, d: &DriveStorageReport, l: Lang) {
+    breakdown(ui, d, l);
     for warning in &d.warnings {
         let message = match warning.as_str() {
             "Health:NvmeCriticalWarning" => l.t(
@@ -371,7 +448,19 @@ fn details(ui: &mut Ui, s: &mut State, d: &DriveStorageReport) {
             subheading(ui, number(&d.model));
             theme::label(ui, media(d));
             for tag in &d.tags {
-                theme::badge(ui, &format!("{tag:?}"), AMBER);
+                if *tag == DiagnosticTag::StorageResetError && d.event_stability_penalty > 0 {
+                    theme::badge(ui, l.t("掉盤／逾時事件", "Storage stability"), AMBER);
+                } else {
+                    theme::badge(
+                        ui,
+                        &format!("{tag:?}"),
+                        if *tag == DiagnosticTag::MediaHealth {
+                            RED
+                        } else {
+                            AMBER
+                        },
+                    );
+                }
             }
         });
         ui.horizontal_wrapped(|ui| {
@@ -406,6 +495,11 @@ fn details(ui: &mut Ui, s: &mut State, d: &DriveStorageReport) {
                 ("stornvme 129", value(b.map(|b| b.stornvme_129))),
                 ("disk 153", value(b.map(|b| b.disk_153))),
                 ("KP41", value(b.map(|b| b.system_kp41_count))),
+                (
+                    l.t("關聯 KP41", "Related KP41"),
+                    value(b.map(|b| b.correlated_kp41)),
+                ),
+                ("disk 51", value(b.map(|b| b.disk_51))),
                 (l.t("非安全關機", "Unsafe shutdowns"), value(unsafe_count)),
             ],
         );

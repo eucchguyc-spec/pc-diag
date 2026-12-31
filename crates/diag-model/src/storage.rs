@@ -191,6 +191,9 @@ pub struct DriveEventBinding {
     pub ntfs_55_137: u32,
     pub smart_unsafe_shutdowns: Option<u64>,
     pub system_kp41_count: u32,
+    /// Kernel-Power records sharing an incident with this disk's own I/O errors.
+    #[serde(default)]
+    pub correlated_kp41: u32,
     pub latest_event_utc: Option<chrono::DateTime<chrono::Utc>>,
     /// Includes the system-wide Kernel-Power 41 records counted below.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -205,6 +208,14 @@ pub struct DriveEventBinding {
     pub whea_17: u32,
     pub kernel_power_41: u32,
     pub unsafe_shutdowns: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HealthScoreDeduction {
+    pub category: String,
+    pub reason: String,
+    pub delta: i16,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -226,6 +237,22 @@ pub struct DriveStorageReport {
     pub ata_smart: Option<AtaSmartData>,
     pub self_test: Option<SelfTestRecord>,
     pub ssd_health: Option<P3LHealthResult>,
+    /// Pure hardware baseline, meaningful only when smart_score_available is true.
+    #[serde(default)]
+    pub smart_health_score: u8,
+    #[serde(default)]
+    pub smart_score_available: bool,
+    /// A measured surface scan is neither a SMART attribute nor a Windows event.
+    #[serde(default)]
+    pub scan_health_penalty: u8,
+    #[serde(default)]
+    pub event_stability_penalty: u8,
+    #[serde(default)]
+    pub event_penalty_capped: bool,
+    #[serde(default)]
+    pub score_breakdown: Vec<HealthScoreDeduction>,
+    #[serde(default)]
+    pub health_grade_note: String,
     pub hdd_health: Option<HddHealthResult>,
     pub tags: Vec<DiagnosticTag>,
     pub linked_event_counts: Option<DriveEventBinding>,

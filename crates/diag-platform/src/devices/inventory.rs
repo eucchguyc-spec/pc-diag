@@ -1,6 +1,6 @@
 //! Present-only device inventory. Only a successful, complete ID/status pass
 //! is suitable as evidence that a previously observed device disappeared.
-mod properties;
+pub(crate) mod properties;
 mod speed;
 use super::guidance::lookup_cm_problem_guidance;
 use diag_model::{

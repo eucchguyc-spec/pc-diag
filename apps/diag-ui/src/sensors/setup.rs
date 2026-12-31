@@ -81,7 +81,18 @@ impl Panel {
         }
         // Do not diagnose a missing file, a certificate rejection, or a
         // loaded module's I/O error as interference from another product.
-        if let LoadFailed { reason } = self.display_status()
+        let blocked_hint = || {
+            let names = detected.join(" / ");
+            match l {
+                Lang::Zh => format!("開啟驅動失敗，可能遭防外掛（{names}）或系統安全策略攔截"),
+                Lang::En => format!(
+                    "Driver open failed. Anti-cheat ({names}) or system policy may have blocked access."
+                ),
+            }
+        };
+        if matches!(self.status, RequiresElevation) && !detected.is_empty() {
+            lines.push(blocked_hint());
+        } else if let LoadFailed { reason } = self.display_status()
             && [
                 "PawnIO:Open:",
                 "PawnIO:StartService:",
@@ -91,23 +102,25 @@ impl Panel {
             .iter()
             .any(|prefix| reason.starts_with(prefix))
         {
-            let hint = if reason.ends_with(":0x80070002") || reason.ends_with(":0x80070003") {
-                l.t(
-                    "找不到 PawnIO 裝置或路徑，請核對安裝及驅動狀態",
-                    "PawnIO device or path missing. Check installation and driver status.",
-                )
+            if reason.ends_with(":0x80070002") || reason.ends_with(":0x80070003") {
+                lines.push(
+                    l.t(
+                        "找不到 PawnIO 裝置或路徑，請核對安裝及驅動狀態",
+                        "PawnIO device or path missing. Check installation and driver status.",
+                    )
+                    .into(),
+                );
             } else if detected.is_empty() {
-                l.t(
-                    "開啟驅動失敗，請核對驅動狀態及系統安全策略",
-                    "Driver open failed. Check driver status and system security policy.",
-                )
+                lines.push(
+                    l.t(
+                        "開啟驅動失敗，請核對驅動狀態及系統安全策略",
+                        "Driver open failed. Check driver status and system security policy.",
+                    )
+                    .into(),
+                );
             } else {
-                l.t(
-                    "開啟驅動失敗，請核對系統安全策略及防外掛提示",
-                    "Driver open failed. Check system policy and anti-cheat notices.",
-                )
-            };
-            lines.push(hint.into());
+                lines.push(blocked_hint());
+            }
         }
         if self.session_only {
             lines.push(
@@ -569,6 +582,14 @@ mod tests {
         assert!(!no_services.contains("Anti-cheat"));
         assert!(p.can_toggle());
         p.advisory.detected_anti_cheats.push("vgk".into());
-        assert!(p.warning(Lang::Zh).unwrap().contains("系統安全策略") && p.can_toggle());
+        let before = p.warning(Lang::Zh).unwrap();
+        p.transition(RequiresElevation, &mut None);
+        assert_eq!(p.warning(Lang::Zh).as_deref(), Some(before.as_str()));
+        assert!(
+            p.warning(Lang::Zh)
+                .unwrap()
+                .contains("可能遭防外掛（vgk）或系統安全策略攔截")
+                && p.can_toggle()
+        );
     }
 }

@@ -91,6 +91,26 @@ impl Panel {
         });
     }
 
+    /// Wireless incidents have independent IDs. They cannot consume or
+    /// suppress a simultaneous test completion or trigger a test sound.
+    pub fn wireless_attention(&self) -> impl Fn() + Send + 'static {
+        let signal = self.signal.clone();
+        move || {
+            let (destination, flash) = {
+                let state = signal.lock().unwrap_or_else(|e| e.into_inner());
+                (state.destination.clone(), state.settings.flash)
+            };
+            if let Some((ctx, window)) = destination {
+                window.alert(
+                    flash,
+                    false,
+                    diag_model::TestCompletionVerdict::CompletedWithWarnings,
+                );
+                ctx.request_repaint();
+            }
+        }
+    }
+
     pub fn bind(&self, ctx: &egui::Context, frame: &eframe::Frame) {
         let window = native::Window::from_frame(frame);
         self.signal

@@ -49,7 +49,7 @@ pub(super) fn button(ui: &Ui, s: &mut State, right: &mut f32, y: f32) {
     if !open {
         response.on_hover_text(label);
     }
-    if s.completion.visible() {
+    if s.completion.visible() || s.wireless.alert.is_some() {
         if open {
             Popup::close_id(ui.ctx(), popup.get_id());
         }

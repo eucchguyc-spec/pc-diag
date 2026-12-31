@@ -47,7 +47,29 @@ pub(super) fn run(action: Action, base: &Path, out: &mut dyn Write) -> Result<()
                     out,
                     "CustomModule · The official driver must accept the module signature. Strict mode requires listed hashes."
                 )?,
-                RequiresElevation => writeln!(out, "Run this check as administrator.")?,
+                LoadFailed { .. } | RequiresElevation => {
+                    let reason = match &status {
+                        LoadFailed { reason } => reason.as_str(),
+                        _ => "5",
+                    };
+                    if let Some(hint) = diag_core::pawnio_service_hint(reason, true) {
+                        writeln!(out, "{hint}")?;
+                    }
+                    if matches!(status, RequiresElevation) {
+                        writeln!(out, "Run this check as administrator.")?;
+                    }
+                    if !info.detected_anti_cheats.is_empty()
+                        && (matches!(status, RequiresElevation)
+                            || reason.starts_with("PawnIO:Open:")
+                            || reason.starts_with("PawnIO:StartService:"))
+                    {
+                        writeln!(
+                            out,
+                            "可能遭防外掛（{}）或系統安全策略攔截",
+                            info.detected_anti_cheats.join(" / ")
+                        )?;
+                    }
+                }
                 _ => {}
             }
         }

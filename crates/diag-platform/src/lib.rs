@@ -9,6 +9,8 @@ pub mod kernel_sensors;
 pub mod ram;
 #[cfg(windows)]
 pub mod window_preview;
+#[cfg(windows)]
+pub mod wireless;
 
 /// Lightweight identity only. Never enumerate devices or check services here.
 #[cfg(windows)]

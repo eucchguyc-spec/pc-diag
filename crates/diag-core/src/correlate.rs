@@ -247,10 +247,61 @@ fn record_disk(event: &RawEventRecord, volumes: &VolumeMap, drives: &mut [DriveE
     record_drive(binding, event);
 }
 
+// An unexpected restart applies to the whole machine. Count it towards
+// stability only on disks with an I/O fault in the very same incident.
+fn related_power(
+    incident: &diag_model::Incident,
+    volumes: &VolumeMap,
+    bindings: &mut [DriveEventBinding],
+) {
+    let count = incident
+        .related_events
+        .iter()
+        .filter(|event| {
+            event.event_id == 41
+                && (event.provider.eq_ignore_ascii_case("Kernel-Power")
+                    || event
+                        .provider
+                        .eq_ignore_ascii_case("Microsoft-Windows-Kernel-Power"))
+        })
+        .count() as u32;
+    if count == 0 {
+        return;
+    }
+    let mut affected = std::collections::BTreeSet::new();
+    for e in &incident.related_events {
+        if ((e.event_id == 129 && e.provider.eq_ignore_ascii_case("stornvme"))
+            || (matches!(e.event_id, 7 | 11 | 51 | 153) && e.provider.eq_ignore_ascii_case("disk")))
+            && let Some(index) = disk_index(&e.fields, volumes)
+        {
+            affected.insert(index);
+        }
+    }
+    for binding in bindings {
+        if affected.contains(&binding.device_index) {
+            binding.correlated_kp41 = binding.correlated_kp41.saturating_add(count);
+        }
+    }
+}
+
+fn refresh_ssd(drive: &mut DriveStorageReport) {
+    if matches!(
+        drive.media_kind,
+        DriveMediaKind::SataSsd | DriveMediaKind::Nvme
+    ) {
+        diag_storage::health::evaluate(drive);
+    }
+}
+
 /// Rebuild the bindings using both grouped and ungrouped evidence. Each
 /// event collected by diag-events belongs to exactly one of these groups.
 pub fn correlate(snapshot: &mut SystemSnapshot, volumes: &VolumeMap) {
     let Some(events) = snapshot.events.as_ref() else {
+        for drive in snapshot.storage.iter_mut().flatten() {
+            if drive.linked_event_counts.take().is_some() {
+                refresh_ssd(drive);
+            }
+        }
         snapshot.correlations = None;
         return;
     };
@@ -292,6 +343,9 @@ pub fn correlate(snapshot: &mut SystemSnapshot, volumes: &VolumeMap) {
     };
     let mut kp41 = 0;
     let mut power_events = Vec::new();
+    for incident in &events.incidents {
+        related_power(incident, volumes, &mut summary.drives);
+    }
     for event in events
         .ungrouped_events
         .iter()
@@ -374,6 +428,7 @@ pub fn correlate(snapshot: &mut SystemSnapshot, volumes: &VolumeMap) {
         binding.disk_7_11_51 = binding.disk_7 + binding.disk_11 + binding.disk_51;
         binding.ntfs_55_137 = binding.ntfs_55 + binding.ntfs_137;
         drive.linked_event_counts = Some(binding.clone());
+        refresh_ssd(drive);
     }
     if summary.gpus.iter().any(|g| g.whea_17_matched > 0)
         && let Some(report) = &mut snapshot.gpu

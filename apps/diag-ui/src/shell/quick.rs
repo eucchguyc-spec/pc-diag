@@ -8,7 +8,7 @@ use crate::{
 use eframe::egui::{self, Align, Align2, Context, FontId, Key, Modifiers, RichText, Sense, vec2};
 
 // Keep the established F1 keyboard order independent of sidebar layout.
-const QUICK_ORDER: [Page; 12] = [
+const QUICK_ORDER: [Page; 13] = [
     Page::Overview,
     Page::Events,
     Page::Timeline,
@@ -21,6 +21,7 @@ const QUICK_ORDER: [Page; 12] = [
     Page::Ram,
     Page::Session,
     Page::Diff,
+    Page::Wireless,
 ];
 
 #[derive(Default)]
@@ -40,6 +41,9 @@ fn terms(page: Page) -> &'static str {
         Page::Timeline => "t0 errors updates 時間 事件 更新 安裝",
         Page::Sensors => "hwmonitor pawnio voltage power temperature fan rpm 風扇 溫度 時脈 負載",
         Page::Devices => "pnp usb drivers hotplug 斷連 驅動程式 熱插拔",
+        Page::Wireless => {
+            "wifi wi-fi wlan bluetooth network dropout watcher ping 無線 網路 失聯哨兵"
+        }
         Page::Gpu => "nvidia amd screen vrr hotspot hdr 螢幕 顯示器 顯卡",
         Page::Storage => "smart disk nvme hdd ssd scan benchmark 測速 磁碟 硬碟 掃描",
         Page::Platform => "bios memory vbs hvci tpm valorant vanguard dimm 主板 記憶體 平台與裝置",
@@ -359,6 +363,17 @@ mod tests {
     #[test]
     fn bilingual_aliases_do_not_dispatch_actions() {
         assert_eq!(destinations("USB"), [Page::Devices]);
+        for term in [
+            "網絡與藍牙",
+            "無線",
+            "失聯哨兵",
+            "Wi-Fi",
+            "wifi",
+            "bluetooth",
+            "WLAN",
+        ] {
+            assert_eq!(destinations(term), [Page::Wireless]);
+        }
         assert_eq!(destinations("溫度"), [Page::Sensors]);
         assert_eq!(destinations("cpu vmin"), [Page::CpuDiag]);
         assert_eq!(destinations("平台與裝置"), [Page::Platform]);

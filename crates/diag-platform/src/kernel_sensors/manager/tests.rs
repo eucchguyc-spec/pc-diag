@@ -37,14 +37,48 @@ impl Fake {
 }
 
 impl Control for Fake {
-    fn start(&self) -> Result<(), String> {
-        self.call("start")
+    fn start(&self) -> Result<Start, String> {
+        self.call("start")?;
+        Ok(if self.fail.contains(&"1056") {
+            Start::StartedByPeer
+        } else {
+            Start::Owned
+        })
+    }
+    fn reopen_shared(self) -> Result<(), String> {
+        self.call("reopen-query-only")
     }
     fn stop(&self) -> Result<(), String> {
         self.call("stop")
     }
     fn delete(&self) -> Result<(), String> {
         self.call("delete")
+    }
+}
+
+#[test]
+fn creator_losing_start_race_never_stops_or_deletes_the_peer() {
+    for failure in [
+        &["1056"][..],
+        &["1056", "reopen-query-only"],
+        &["1056", "connect"],
+    ] {
+        let fake = Fake {
+            fail: failure,
+            ..Default::default()
+        };
+        let result = fake.open(true);
+        if failure.len() == 1 {
+            let session = result.unwrap();
+            assert_eq!(session.status, PawnioStatus::ActiveAttached);
+            drop(session);
+        } else {
+            assert!(result.is_err());
+        }
+        let actions = fake.log.borrow();
+        assert!(actions.starts_with(&["verify", "create", "start", "reopen-query-only"]));
+        assert!(actions.ends_with(&["disconnect"]));
+        assert!(!actions.contains(&"stop") && !actions.contains(&"delete"));
     }
 }
 

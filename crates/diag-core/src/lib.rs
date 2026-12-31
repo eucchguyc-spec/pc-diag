@@ -43,6 +43,7 @@ pub use completion::should_show_completion_popup;
 pub mod completion_alert;
 mod config;
 mod display_clock;
+pub mod wireless;
 pub use display_clock::DisplayClock;
 mod controller;
 mod rule_query;
@@ -91,7 +92,9 @@ mod sensor_tree;
 #[cfg(windows)]
 pub use sensor_tree::{CoreSample, CpuMemorySample, SensorInputs, SensorTreeCollector};
 mod sensor_format;
-pub use sensor_format::{sensor_issue_detail, sensor_issue_label, sensor_tree_text};
+pub use sensor_format::{
+    pawnio_service_hint, sensor_issue_detail, sensor_issue_label, sensor_tree_text,
+};
 #[cfg(windows)]
 #[doc(hidden)]
 pub fn load_sensor_preview() -> std::io::Result<diag_model::UnifiedSensorTreeReport> {

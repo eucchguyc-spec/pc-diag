@@ -22,6 +22,7 @@ mod updates;
 #[cfg(debug_assertions)]
 mod verify;
 mod views;
+mod wireless;
 pub use app::Desktop;
 pub use theme::install;
 #[cfg(debug_assertions)]

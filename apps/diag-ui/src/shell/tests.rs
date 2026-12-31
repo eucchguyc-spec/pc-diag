@@ -80,6 +80,7 @@ fn sidebar_has_one_ungrouped_overview_and_three_ordered_sections() {
         "儲存裝置",
         "顯卡與螢幕",
         "裝置與驅動",
+        "網絡與藍牙",
         "平台與韌體",
         "效能與壓力測試",
         "CPU 縮缸檢測",
@@ -110,7 +111,8 @@ fn sidebar_has_one_ungrouped_overview_and_three_ordered_sections() {
                 assert_eq!(names[0], "Overview");
                 assert_eq!(names[1], "LOGS & COMPARISON");
                 assert_eq!(names[5], "HARDWARE & SYSTEM");
-                assert_eq!(names[11], "PERFORMANCE & STRESS");
+                assert_eq!(names[10], "Wireless & BT");
+                assert_eq!(names[12], "PERFORMANCE & STRESS");
             }
             assert!(labels.iter().any(|(n, _)| n == "UTC"));
             for pair in labels[..=expected.len()].windows(2) {
@@ -137,7 +139,51 @@ fn each_sidebar_label_still_opens_its_original_page() {
         assert!(matches!(s.actions.as_slice(),[Action::Go(p,None)] if *p==page));
         s.actions.clear();
     }
-    assert_eq!(pages.len(), 12);
+    assert_eq!(pages.len(), 13);
+}
+
+#[test]
+fn minimum_rail_keeps_wireless_last_page_and_footer_accessible() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut s = State::default();
+    let draw = |s: &mut State, events| {
+        let _ = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960., 560.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| show(ctx, s),
+        );
+    };
+    let tap = |s: &mut State, y| {
+        let pos = pos2(31., y);
+        draw(s, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            draw(
+                s,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+    };
+    draw(&mut s, vec![]);
+    for (y, page) in [(323., Page::Wireless), (443., Page::Session)] {
+        tap(&mut s, y);
+        assert!(matches!(s.actions.as_slice(),[Action::Go(target,None)] if *target==page));
+        s.actions.clear();
+    }
+    let clock = s.local_time;
+    tap(&mut s, 490.);
+    assert_ne!(s.local_time, clock);
+    tap(&mut s, 529.);
+    assert_eq!(s.lang, Lang::En);
+    assert!(s.actions.is_empty());
 }
 
 #[test]

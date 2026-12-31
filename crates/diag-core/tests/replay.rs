@@ -194,6 +194,53 @@ fn gpu_wer_and_disk_jump_coordinates_require_real_source_data() {
 }
 
 #[test]
+fn only_disk_linked_incidents_affect_the_ssd_and_survive_export() {
+    let mut snapshot = inventory(Evidence {
+        events: vec![
+            event(1, "stornvme", 129, &[("DiskNumber", "1")]),
+            event(2, "stornvme", 129, &[("DiskNumber", "1")]),
+            event(3, "stornvme", 129, &[("DiskNumber", "1")]),
+            event(4, "stornvme", 129, &[("DeviceName", r"\Device\RaidPort1")]),
+            event(5, "Microsoft-Windows-Kernel-Power", 41, &[]),
+            event(900, "Microsoft-Windows-Kernel-Power", 41, &[]),
+        ],
+        ..Default::default()
+    });
+    let d = &mut snapshot.storage.as_mut().unwrap()[1];
+    d.nvme_smart = Some(NvmeSmartData {
+        percentage_used: Some(0),
+        temperature_c: Some(44),
+        available_spare_pct: Some(100),
+        available_spare_threshold_pct: Some(10),
+        ..Default::default()
+    });
+    correlate(&mut snapshot, &VolumeMap::default());
+    let drives = &snapshot.correlations.as_ref().unwrap().drives;
+    assert_eq!(drives[0].correlated_kp41, 0);
+    assert_eq!(drives[1].system_kp41_count, 2);
+    assert_eq!(drives[1].correlated_kp41, 1);
+    let disk = &snapshot.storage.as_ref().unwrap()[1];
+    assert_eq!(disk.smart_health_score, 100);
+    assert_eq!(disk.event_stability_penalty, 30);
+    assert_eq!(disk.ssd_health.as_ref().unwrap().health, 70);
+    let json = serde_json::to_value(disk).unwrap();
+    assert_eq!(json["event_stability_penalty"], 30);
+    let mut report = Vec::new();
+    write_snapshot_markdown(&mut report, &snapshot).unwrap();
+    let text = String::from_utf8(report).unwrap();
+    assert!(text.contains("SMART baseline") && text.contains("stornvme 129 ×3 -25"));
+    let legacy: DriveStorageReport =
+        serde_json::from_str(r#"{"media_kind":"Nvme","ssd_health":{"health":17}}"#).unwrap();
+    assert!(!legacy.smart_score_available && legacy.score_breakdown.is_empty());
+    assert_eq!(legacy.ssd_health.unwrap().health, 17);
+    snapshot.events = None;
+    correlate(&mut snapshot, &VolumeMap::default());
+    let disk = &snapshot.storage.as_ref().unwrap()[1];
+    assert_eq!(disk.ssd_health.as_ref().unwrap().health, 100);
+    assert_eq!(disk.event_stability_penalty, 0);
+}
+
+#[test]
 fn resolves_volume_aliases_rejects_raidport_conflicting_and_ambiguous_identifiers() {
     let mut volumes = VolumeMap::default();
     volumes.insert("E:", 1);

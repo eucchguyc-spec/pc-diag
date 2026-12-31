@@ -15,6 +15,9 @@ use std::{
 
 #[derive(Debug)]
 pub enum DiagEvent {
+    WirelessInspected(Arc<diag_model::WirelessDiagnosticsReport>),
+    WirelessStatus(Arc<diag_model::WirelessDiagnosticsReport>),
+    WirelessIncident(Arc<diag_model::WirelessIncident>),
     TestCompleted(TestCompletionSummary),
     RamProgress(Box<diag_model::RamProgress>),
     RamReport(Arc<diag_model::RamTestReport>),

@@ -14,6 +14,16 @@ pub(crate) use setup::{guidance, review};
 
 pub const CYAN: Color32 = theme::TEXT_SECONDARY;
 
+fn access_denied(l: Lang) -> &'static str {
+    diag_core::pawnio_service_hint("5", l == Lang::Zh).unwrap_or("RequiresElevation")
+}
+
+fn failure_text(l: Lang, reason: &str) -> String {
+    let hint = diag_core::pawnio_service_hint(reason, l == Lang::Zh)
+        .unwrap_or(l.t("載入失敗", "Load failed"));
+    format!("{hint} · {reason}")
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Consent {
     Install,
@@ -296,11 +306,7 @@ impl Panel {
                 ),
                 RED,
             ),
-            RequiresElevation => (
-                l.t("需要系統管理員權限", "Administrator rights required")
-                    .into(),
-                AMBER,
-            ),
+            RequiresElevation => (access_denied(l).into(), AMBER),
             UnlistedModules { modules } => (
                 format!(
                     "{} · {}",
@@ -329,10 +335,7 @@ impl Panel {
                     .into(),
                 AMBER,
             ),
-            LoadFailed { reason } => (
-                format!("{} · {reason}", l.t("載入失敗", "Load failed")),
-                RED,
-            ),
+            LoadFailed { reason } => (failure_text(l, reason), RED),
         };
         if self.status.is_active() {
             text.push_str(if self.advisory.custom_modules.is_empty() {
@@ -348,6 +351,39 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn service_failures_show_localized_recovery_and_keep_diagnostic_codes() {
+        for (code, message) in [
+            (
+                "0x80070431",
+                "偵測到同名 PawnIO 服務已存在，請確認系統是否已安裝官方 PawnIO 或重啟程式",
+            ),
+            (
+                "0x80070430",
+                "PawnIO 服務正等待系統釋放，請關閉其他硬體監控程式或重新開機後再試",
+            ),
+            (
+                "0x80070005",
+                "權限不足，請以系統管理員身分執行以啟用核心感測器",
+            ),
+        ] {
+            let reason = format!("PawnIO:CreateService:{code}");
+            let panel = Panel {
+                status: PawnioStatus::LoadFailed {
+                    reason: reason.clone(),
+                },
+                ..Default::default()
+            };
+            assert_eq!(panel.label(Lang::Zh).0, format!("{message} · {reason}"));
+            assert!(panel.label(Lang::En).0.contains(code));
+        }
+        let panel = Panel {
+            status: PawnioStatus::RequiresElevation,
+            ..Default::default()
+        };
+        assert_eq!(panel.label(Lang::Zh).0, access_denied(Lang::Zh));
+    }
+
     #[test]
     fn late_samples_cannot_reappear_after_failure_or_shutdown() {
         let mut panel = Panel::default();

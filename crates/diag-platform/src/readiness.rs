@@ -6,6 +6,7 @@ mod hvci;
 mod native;
 mod runtime;
 mod services;
+pub(crate) use services::bluetooth_service_state;
 #[cfg(test)]
 mod tests;
 mod tpm;

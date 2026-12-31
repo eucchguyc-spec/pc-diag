@@ -9,6 +9,18 @@ use diag_model::{
 
 use crate::grading::P3LScanStats;
 
+mod score;
+
+fn ssd_grade(health: u8) -> HealthGrade {
+    match health {
+        93.. => HealthGrade::Excellent,
+        82.. => HealthGrade::Good,
+        65.. => HealthGrade::Caution,
+        40.. => HealthGrade::Warning,
+        _ => HealthGrade::Danger,
+    }
+}
+
 /// Inputs to the P3L-Strict SSD formula. Wear and spare are percentages.
 /// Missing SMART values are left unmeasured, including manufacturer-rated TBW.
 #[derive(Debug, Clone, Default)]
@@ -43,13 +55,7 @@ impl P3LStrictHealth {
         let (integrity, multiplier) = integrity(input, u);
         let raw = 0.40 * wear_score + 0.40 * integrity + 0.20 * scan_score;
         let health = (raw * multiplier).round().clamp(0.0, 100.0) as u8;
-        let grade = match health {
-            93.. => HealthGrade::Excellent,
-            82.. => HealthGrade::Good,
-            65.. => HealthGrade::Caution,
-            40.. => HealthGrade::Warning,
-            _ => HealthGrade::Danger,
-        };
+        let grade = ssd_grade(health);
         let mut result = P3LHealthResult {
             wear_score,
             integrity,
@@ -324,8 +330,8 @@ fn complete_smart(report: &DriveStorageReport) -> bool {
     }
 }
 
-/// Derive the mutually exclusive media scores and the two independent
-/// diagnostic tags. Repeated evaluations preserve unrelated event tags.
+/// Derive media scores and independent media, interface and event tags.
+/// Repeated evaluations preserve unrelated tags.
 pub fn evaluate(report: &mut DriveStorageReport) {
     use DiagnosticTag::{InterfaceLink, MediaHealth};
     use DriveMediaKind::*;
@@ -333,6 +339,7 @@ pub fn evaluate(report: &mut DriveStorageReport) {
     const INCOMPLETE: &str = "Health:IncompleteSmart";
     const CRITICAL: &str = "Health:NvmeCriticalWarning";
     const LOW_SPARE: &str = "Health:SpareBelowThreshold";
+    score::clear(report);
     let damaged = report.scan.as_ref().map_or(0, confirmed_failures);
     let ata = report.ata_smart.as_ref();
     let nvme = report.nvme_smart.as_ref();
@@ -348,7 +355,13 @@ pub fn evaluate(report: &mut DriveStorageReport) {
             .linked_event_counts
             .as_ref()
             .is_some_and(|e| e.whea_17 > 0);
-    let media = damaged > 0
+    let high_wear = match report.media_kind {
+        Nvme => nvme.and_then(|s| s.percentage_used),
+        SataSsd => ata.and_then(|s| s.wear_level_used_pct),
+        _ => None,
+    }
+    .is_some_and(|wear| wear >= 80);
+    let smart_alert = high_wear
         || ata.is_some_and(|a| {
             [
                 a.reallocated_sectors,
@@ -362,6 +375,7 @@ pub fn evaluate(report: &mut DriveStorageReport) {
         || critical
         || low_spare
         || nvme.is_some_and(|n| n.media_errors > 0);
+    let media = damaged > 0 || smart_alert;
     report
         .tags
         .retain(|tag| !matches!(tag, InterfaceLink | MediaHealth));
@@ -390,28 +404,14 @@ pub fn evaluate(report: &mut DriveStorageReport) {
     if low_spare {
         report.warnings.push(LOW_SPARE.into());
     }
-    // The controller warning bits and the vendor's spare threshold aren't
-    // inputs to P3L. Do not present a reassuring grade or project lifetime
-    // in spite of them, even when a full scan has perfect timings.
-    let reliable = complete && !media;
-    let publish = |grade| reliable || !matches!(grade, HealthGrade::Excellent | HealthGrade::Good);
     match report.media_kind {
         Hdd if ata.is_some() || damaged > 0 => {
             let result = hdd_health(ata, damaged);
-            report.hdd_health = publish(result.grade).then_some(result);
-        }
-        SataSsd | Nvme
-            if damaged > 0
-                || (report.media_kind == Nvme && nvme.is_some())
-                || (report.media_kind == SataSsd && ata.is_some()) =>
-        {
-            let mut result = P3LStrictHealth::evaluate(&ssd_input(report));
-            if !reliable {
-                result.remaining_days = None;
-                result.remaining_life_suppressed = true;
+            if (complete && !media) || result.grade >= HealthGrade::Caution {
+                report.hdd_health = Some(result);
             }
-            report.ssd_health = publish(result.grade).then_some(result);
         }
+        SataSsd | Nvme => score::evaluate_ssd(report, complete, smart_alert, damaged),
         _ => {}
     }
 }

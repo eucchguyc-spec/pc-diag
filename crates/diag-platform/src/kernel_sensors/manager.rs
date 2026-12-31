@@ -1,5 +1,5 @@
-//! One worker owns one opt-in session. Only the exact service handle returned
-//! by CreateServiceW can enter the managed cleanup path.
+//! One worker owns one opt-in session. Only newly created services or verified
+//! stopped local services successfully started here enter managed cleanup.
 mod ffi;
 mod locks;
 mod scm;
@@ -53,8 +53,13 @@ pub fn pawnio_advisory() -> PawnioAdvisory {
     })
 }
 
+enum Start {
+    Owned,
+    StartedByPeer,
+}
 trait Control {
-    fn start(&self) -> Result<(), String>;
+    fn start(&self) -> Result<Start, String>;
+    fn reopen_shared(self) -> Result<(), String>;
     fn stop(&self) -> Result<(), String>;
     fn delete(&self) -> Result<(), String>;
 }
@@ -90,8 +95,17 @@ impl<S: Control, C: Connection> Activation<S, C> {
             connection: Some(connection),
         };
         let opened = (|| {
-            if let Some(service) = &this.owner {
-                service.start().map_err(failed)?;
+            if let Some(service) = &this.owner
+                && matches!(service.start().map_err(failed)?, Start::StartedByPeer)
+            {
+                // Relinquish teardown rights *before* any fallible re-probe.
+                // A losing creator must never stop another session's driver.
+                let control = this
+                    .owner
+                    .take()
+                    .ok_or_else(|| failed(scm::CHANGED.into()))?;
+                control.reopen_shared().map_err(failed)?;
+                this.status = PawnioStatus::ActiveAttached;
             }
             this.connection
                 .as_mut()
@@ -140,7 +154,7 @@ impl<S: Control, C: Connection> Drop for Activation<S, C> {
 }
 
 pub struct PawnioSession {
-    active: Activation<scm::Created, Modules>,
+    active: Activation<scm::Managed, Modules>,
     decoders: Decoders,
     warnings: PawnioAdvisory,
     checked: std::time::Instant,
@@ -160,7 +174,7 @@ fn prepare_connection(assets: Assets, attached: Option<&Path>) -> Result<Modules
     // Discovery may take time. Recheck the selected service image
     // immediately before mapping the verified library.
     if scm::attached_driver().map_err(failed)?.as_deref() != attached {
-        return Err(failed("PawnIO:ServiceChanged".into()));
+        return Err(failed(scm::CHANGED.into()));
     }
     Modules::prepare(assets).map_err(failed)
 }
@@ -204,7 +218,7 @@ impl PawnioSession {
     ) -> Result<Self, PawnioStatus> {
         let mut system = None;
         let mut custom = Vec::new();
-        let active = Activation::open(warnings, pawnio_advisory, || {
+        let mut prepare = || {
             let attached = scm::attached_driver().map_err(failed)?;
             let assets = Assets::discover(exe_dir, attached.as_deref())?;
             custom = assets.custom_modules();
@@ -218,12 +232,24 @@ impl PawnioSession {
             system = assets.active_system();
             let driver = assets.managed_driver().map(Path::to_owned);
             let connection = prepare_connection(assets, attached.as_deref())?;
-            let owner = driver
-                .as_deref()
-                .map(scm::Created::create)
-                .transpose()
-                .map_err(failed)?;
+            let owner = match driver {
+                Some(path) => scm::Managed::acquire(&path).map_err(failed)?,
+                None => None,
+            };
             Ok((owner, connection))
+        };
+        let active = Activation::open(warnings, pawnio_advisory, || {
+            // A concurrent creator may publish a new system endpoint. Never
+            // carry over an earlier DLL, image trust decision or service handle.
+            match prepare() {
+                Err(PawnioStatus::LoadFailed { reason })
+                    if reason == scm::CHANGED || reason.ends_with(":0x80070430") =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    prepare()
+                }
+                result => result,
+            }
         });
         warnings.custom_modules = custom;
         let mut active = active?;

@@ -157,6 +157,26 @@ pub(crate) fn current_text(row: &SensorRow, status: &PawnioStatus) -> String {
     }
     row.format_value(row.value)
 }
+/// Translate the final Win32 code, keeping the original diagnostic string intact.
+pub fn pawnio_service_hint(reason: &str, zh: bool) -> Option<&'static str> {
+    let (cn, en) = match reason.rsplit(':').next()?.trim() {
+        "0x80070431" | "1073" => (
+            "偵測到同名 PawnIO 服務已存在，請確認系統是否已安裝官方 PawnIO 或重啟程式",
+            "A service with the same name already exists. Check the official PawnIO installation or restart the app.",
+        ),
+        "0x80070430" | "1072" => (
+            "PawnIO 服務正等待系統釋放，請關閉其他硬體監控程式或重新開機後再試",
+            "PawnIO is pending deletion. Close other hardware monitors or restart Windows and retry.",
+        ),
+        "0x80070005" | "5" => (
+            "權限不足，請以系統管理員身分執行以啟用核心感測器",
+            "Run as administrator to enable kernel sensors.",
+        ),
+        _ => return None,
+    };
+    Some(if zh { cn } else { en })
+}
+
 pub(crate) fn state(s: &PawnioStatus) -> String {
     match s {
         PawnioStatus::BlockedByAntiCheat { detected } => {
@@ -186,6 +206,14 @@ pub fn sensor_tree_text(report: &UnifiedSensorTreeReport) -> String {
             .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         state(&report.pawnio_status)
     );
+    let hint = match &report.pawnio_status {
+        PawnioStatus::LoadFailed { reason } => pawnio_service_hint(reason, true),
+        PawnioStatus::RequiresElevation => pawnio_service_hint("5", true),
+        _ => None,
+    };
+    if let Some(hint) = hint {
+        let _ = writeln!(text, "{hint}");
+    }
     let _ = writeln!(
         text,
         "{:<38} | {:>20} | {:>16} | {:>16}",
