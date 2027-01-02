@@ -7,8 +7,11 @@ pub enum TestKind {
     Ram,
     CpuDegradation,
     GpuVram,
+    AiGpu,
+    Ping,
     StorageScan,
     AutoTriage,
+    RmaClone,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,9 +20,12 @@ pub enum NavTab {
     Ram,
     CpuDegradation,
     GpuVram,
+    AiGpu,
+    Ping,
     StorageScan,
     StorageBenchmark,
     AutoTriage,
+    RmaClone,
 }
 
 impl NavTab {
@@ -28,8 +34,11 @@ impl NavTab {
             Self::Ram => TestKind::Ram,
             Self::CpuDegradation => TestKind::CpuDegradation,
             Self::GpuVram => TestKind::GpuVram,
+            Self::AiGpu => TestKind::AiGpu,
+            Self::Ping => TestKind::Ping,
             Self::StorageScan | Self::StorageBenchmark => TestKind::StorageScan,
             Self::AutoTriage => TestKind::AutoTriage,
+            Self::RmaClone => TestKind::RmaClone,
         }
     }
 }

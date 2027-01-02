@@ -16,6 +16,8 @@ pub(super) enum Format {
 
 #[derive(clap::Subcommand)]
 pub(super) enum Action {
+    /// Correlate gateway, public and optional game-server IPv4 ICMP latency.
+    Ping(super::network_ping::Args),
     /// Inspect current and hidden adapters, drivers, power settings and recent events.
     Inspect {
         /// Event history in days (1–365).
@@ -87,7 +89,7 @@ fn adapters(out: &mut dyn Write, kind: &str, rows: &[WirelessAdapterInfo]) -> io
 fn table(out: &mut dyn Write, r: &WirelessDiagnosticsReport) -> io::Result<()> {
     writeln!(
         out,
-        "Wireless  {}  {} days  Inventory={}  Peripherals={}",
+        "Network · LAN / Wi-Fi / Bluetooth  {}  {} days  Inventory={}  Peripherals={}",
         text(&r.collected_at_local),
         r.days,
         r.inventory_available,
@@ -107,6 +109,45 @@ fn table(out: &mut dyn Write, r: &WirelessDiagnosticsReport) -> io::Result<()> {
     }
     for check in &r.quadrant.next_checks {
         writeln!(out, "Check  {}", text(check))?;
+    }
+    writeln!(out, "\nLAN  Inventory={}", r.lan_adapters.len())?;
+    let speed = |n: Option<u64>| n.map_or_else(|| "-".into(), |v| format!("{v} Mbps"));
+    for a in &r.lan_adapters {
+        writeln!(
+            out,
+            "{} | {} | {:?} | {} / {} | {} | LUID={} | {}",
+            text(&a.name),
+            state(a.is_present, a.cm_prob_code),
+            a.oper_status,
+            speed(a.link_speed_mbps),
+            speed(a.max_capability_mbps),
+            opt(a.chipset_hint.as_deref()),
+            a.interface_luid,
+            opt(a.vid_pid.as_deref())
+        )?;
+        writeln!(
+            out,
+            "  Driver  {} | {} | {}",
+            opt(a.driver_provider.as_deref()),
+            opt(a.driver_version.as_deref()),
+            opt(a.driver_date.as_deref())
+        )?;
+        if a.is_speed_degraded {
+            writeln!(
+                out,
+                "  WARN  LAN_SPEED_100_MBPS · Check cable, connectors and router port"
+            )?;
+        }
+        if a.mib_available {
+            let m = &a.mib_counters;
+            writeln!(
+                out,
+                "  MIB  Errors In/Out={}/{}  Discards In/Out={}/{}  RX/TX bytes={}/{}",
+                m.in_errors, m.out_errors, m.in_discards, m.out_discards, m.rx_bytes, m.tx_bytes
+            )?;
+        } else {
+            writeln!(out, "  MIB  -")?;
+        }
     }
     adapters(out, "Wi-Fi", &r.wifi_adapters)?;
     adapters(out, "Bluetooth", &r.bluetooth_adapters)?;
@@ -177,7 +218,10 @@ fn table(out: &mut dyn Write, r: &WirelessDiagnosticsReport) -> io::Result<()> {
 }
 
 pub(super) fn run(action: Action, base: &Path, out: &mut dyn Write) -> Result<(), Error> {
-    let Action::Inspect { days, format } = action;
+    let (days, format) = match action {
+        Action::Inspect { days, format } => (days, format),
+        Action::Ping(args) => return super::network_ping::run(args, base, out),
+    };
     let controller = DiagController::new(settings(base)?, PortablePaths::new(base));
     let report = controller.inspect_wireless(days)?;
     match format {

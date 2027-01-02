@@ -3,7 +3,11 @@
 
 #![forbid(unsafe_code)]
 
+mod ai_gpu;
+pub use ai_gpu::*;
 mod benchmark;
+mod rma_clone;
+pub use rma_clone::*;
 mod completion;
 pub use completion::*;
 mod cpu_degradation;
@@ -33,8 +37,10 @@ mod update;
 pub use update::*;
 mod known_errors;
 pub use known_errors::*;
+mod ping;
 mod storage;
 mod wireless;
+pub use ping::*;
 pub use session::*;
 pub use storage::*;
 pub use wireless::*;

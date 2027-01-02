@@ -15,6 +15,8 @@ pub struct AppConfig {
     pub kernel_sensors: KernelSensorsConfig,
     pub sensors: SensorSettings,
     pub cpu_diag: diag_model::CpuDegradationConfig,
+    pub ai_gpu_test: diag_model::AiGpuConfig,
+    pub ping_test: diag_model::PingTestConfig,
     pub session: SessionSettings,
     pub timeline: TimelineConfig,
 }
@@ -31,6 +33,8 @@ struct ConfigFile {
     kernel_sensors: KernelSensorsConfig,
     sensors: SensorSettings,
     cpu_diag: CpuDefaults,
+    ai_gpu_test: diag_model::AiGpuConfig,
+    ping_test: diag_model::PingTestConfig,
     session: SessionSettings,
     timeline: TimelineConfig,
 }
@@ -44,6 +48,7 @@ struct EventOverrides {
 
 impl From<ConfigFile> for AppConfig {
     fn from(mut raw: ConfigFile) -> Self {
+        raw.ai_gpu_test.fp16_ratio_pct = raw.ai_gpu_test.fp16_ratio_pct.min(100);
         raw.update.rules_check_interval_mins = raw.update.rules_check_interval_mins.max(30);
         // An earlier offline build may have saved an empty, unbound owner.
         // Inherit the identity compiled into a later official release.
@@ -64,6 +69,8 @@ impl From<ConfigFile> for AppConfig {
             kernel_sensors: raw.kernel_sensors,
             sensors: raw.sensors,
             cpu_diag: raw.cpu_diag.resolve(),
+            ai_gpu_test: raw.ai_gpu_test,
+            ping_test: raw.ping_test,
             session: raw.session,
             timeline: raw.timeline,
         }
@@ -249,6 +256,8 @@ pub(crate) fn read_config(path: &std::path::Path) -> io::Result<String> {
 impl AppConfig {
     pub fn validate(&self) -> io::Result<()> {
         self.cpu_diag.validate()?;
+        self.ai_gpu_test.validate()?;
+        self.ping_test.validate()?;
         let invalid = |key| io::Error::new(io::ErrorKind::InvalidInput, key);
         if !matches!(self.sensors.poll_interval_ms, 500 | 1000 | 2000) {
             return Err(invalid("sensors.poll_interval_ms"));

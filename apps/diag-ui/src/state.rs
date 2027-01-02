@@ -14,11 +14,13 @@ pub enum Page {
     Wireless,
     CpuDiag,
     Ram,
+    AiGpu,
     Storage,
     Gpu,
     Platform,
     Session,
     Diff,
+    Rma,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Lang {
@@ -42,6 +44,10 @@ pub enum Job {
     Benchmark,
     CpuDiag,
     Ram,
+    AiGpu,
+    Rma,
+    Ping,
+    RmaSetup,
     Session,
     SelfTest,
     Load,
@@ -49,6 +55,18 @@ pub enum Job {
     Export,
 }
 pub enum Action {
+    ProbeAiGpu,
+    StartAiGpu { matrix_only: bool },
+    StopAiGpu,
+    ExportAiGpu(diag_core::Export),
+    ProbePing,
+    StartPing,
+    StopPing,
+    FinishPing,
+    ExportPing,
+    Rma(crate::rma::Command),
+    StopRma,
+    ElevateRma,
     Wireless(crate::wireless::Command),
     CheckRules,
     ToggleRules(bool),
@@ -104,7 +122,10 @@ pub enum PickerPreview {
 
 #[derive(Default)]
 pub struct State {
+    pub ai_gpu: crate::ai_gpu::Panel,
+    pub rma: crate::rma::Panel,
     pub wireless: crate::wireless::Panel,
+    pub ping: crate::wireless::ping::Panel,
     pub completion: crate::completion::Panel,
     pub rules: crate::rules::Panel,
     pub updates: crate::updates::Panel,

@@ -151,6 +151,9 @@ impl Panel {
 fn page(tab: NavTab) -> Page {
     match tab {
         NavTab::Ram => Page::Ram,
+        NavTab::AiGpu => Page::AiGpu,
+        NavTab::Ping => Page::Wireless,
+        NavTab::RmaClone => Page::Rma,
         NavTab::CpuDegradation => Page::CpuDiag,
         NavTab::GpuVram => Page::Gpu,
         NavTab::StorageScan | NavTab::StorageBenchmark => Page::Storage,
@@ -160,6 +163,7 @@ fn page(tab: NavTab) -> Page {
 
 fn at_target(state: &State, tab: NavTab) -> bool {
     state.page == page(tab)
+        && (tab != NavTab::Ping || state.wireless.on_ping())
         && (state.page != Page::Storage || state.bench_tab == (tab == NavTab::StorageBenchmark))
 }
 
@@ -182,6 +186,9 @@ pub(crate) fn show(ctx: &egui::Context, state: &mut State) {
     if open {
         if page(tab) == Page::Storage {
             state.bench_tab = tab == NavTab::StorageBenchmark;
+        }
+        if tab == NavTab::Ping {
+            state.wireless.open_ping();
         }
         state.send(Action::Go(page(tab), None));
     }

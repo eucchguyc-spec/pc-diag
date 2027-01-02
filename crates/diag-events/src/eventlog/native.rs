@@ -197,7 +197,7 @@ pub fn visit_channel_xml(
 
 /// Restrict the native request itself. Neither XML errors nor short batches
 /// permit the caller to read more than the supplied number of records.
-pub(crate) fn visit_recent(
+pub fn visit_recent(
     channel: &str,
     selectors: &str,
     mut remaining: usize,

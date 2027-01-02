@@ -4,12 +4,16 @@
 
 mod activity;
 #[cfg(windows)]
+mod ai_gpu;
+#[cfg(windows)]
 mod cpu_diag;
 #[cfg(windows)]
 mod devices;
 mod diff;
 #[cfg(windows)]
 mod hardware;
+#[cfg(windows)]
+mod network_ping;
 #[cfg(windows)]
 mod open_event;
 mod output;
@@ -18,6 +22,8 @@ mod paths;
 mod pawnio;
 #[cfg(windows)]
 mod ram;
+#[cfg(windows)]
+mod rma;
 mod rules;
 #[cfg(windows)]
 mod sensors;
@@ -59,6 +65,18 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Run local DirectX 12 inference simulations or measure PCIe throughput.
+    #[cfg(windows)]
+    AiGpu {
+        #[command(subcommand)]
+        action: ai_gpu::Action,
+    },
+    /// Inspect RMA disk eligibility, capture a Windows image or migrate a system.
+    #[cfg(windows)]
+    Rma {
+        #[command(subcommand)]
+        action: rma::Action,
+    },
     /// Check, install or maintain the independent known-errors database.
     Rules {
         #[command(subcommand)]
@@ -79,8 +97,9 @@ enum Command {
     /// Present PnP devices, driver packages and seven days of USB/PnP evidence.
     #[cfg(windows)]
     Devices(devices::Args),
-    /// Read-only Wi-Fi, Bluetooth, USB and power diagnostics.
+    /// Read-only Ethernet, Wi-Fi and Bluetooth diagnostics and IPv4 latency tests.
     #[cfg(windows)]
+    #[command(visible_alias = "network")]
     Wireless {
         #[command(subcommand)]
         action: wireless::Action,
@@ -184,6 +203,15 @@ fn config_error(err: &io::Error) -> Error {
 
 #[derive(Debug, Error)]
 enum Error {
+    #[cfg(windows)]
+    #[error("AiGpu={0}")]
+    AiGpu(String),
+    #[cfg(windows)]
+    #[error("Ping={0}")]
+    Ping(String),
+    #[cfg(windows)]
+    #[error("RMA={0}")]
+    Rma(String),
     #[error("Rules={0}")]
     Rules(String),
     #[error("RAM={0}")]
@@ -272,6 +300,10 @@ fn read_snapshot(path: &Path) -> Result<SystemSnapshot, Error> {
 
 fn run(command: Command, base: &Path, stdout: &mut dyn Write) -> Result<(), Error> {
     match command {
+        #[cfg(windows)]
+        Command::AiGpu { action } => ai_gpu::run(action, base, stdout)?,
+        #[cfg(windows)]
+        Command::Rma { action } => rma::run(action, base, stdout)?,
         Command::Rules { action } => rules::run(action, base, stdout)?,
         #[cfg(windows)]
         Command::RamTest(args) => ram::test(args, base, stdout)?,
@@ -363,7 +395,11 @@ fn main() -> ExitCode {
     let cleanup = match &cli.command {
         Command::Rules { .. } => false,
         #[cfg(windows)]
-        Command::Pawnio { .. } | Command::Valorant(_) | Command::Wireless { .. } => false,
+        Command::Pawnio { .. }
+        | Command::AiGpu { .. }
+        | Command::Valorant(_)
+        | Command::Wireless { .. }
+        | Command::Rma { .. } => false,
         _ => true,
     };
     if cleanup

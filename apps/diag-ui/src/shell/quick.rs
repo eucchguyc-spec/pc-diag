@@ -8,7 +8,7 @@ use crate::{
 use eframe::egui::{self, Align, Align2, Context, FontId, Key, Modifiers, RichText, Sense, vec2};
 
 // Keep the established F1 keyboard order independent of sidebar layout.
-const QUICK_ORDER: [Page; 13] = [
+const QUICK_ORDER: [Page; 15] = [
     Page::Overview,
     Page::Events,
     Page::Timeline,
@@ -22,6 +22,8 @@ const QUICK_ORDER: [Page; 13] = [
     Page::Session,
     Page::Diff,
     Page::Wireless,
+    Page::Rma,
+    Page::AiGpu,
 ];
 
 #[derive(Default)]
@@ -42,7 +44,7 @@ fn terms(page: Page) -> &'static str {
         Page::Sensors => "hwmonitor pawnio voltage power temperature fan rpm 風扇 溫度 時脈 負載",
         Page::Devices => "pnp usb drivers hotplug 斷連 驅動程式 熱插拔",
         Page::Wireless => {
-            "wifi wi-fi wlan bluetooth network dropout watcher ping 無線 網路 失聯哨兵"
+            "wifi wi-fi wlan bluetooth wireless network ethernet lan dropout watcher ping jitter icmp 無線 有線 網路 失聯哨兵 跳 ping"
         }
         Page::Gpu => "nvidia amd screen vrr hotspot hdr 螢幕 顯示器 顯卡",
         Page::Storage => "smart disk nvme hdd ssd scan benchmark 測速 磁碟 硬碟 掃描",
@@ -51,13 +53,20 @@ fn terms(page: Page) -> &'static str {
             "ram-test ram-import memory memtest86 xml ddr dram dimm ecc cache trdwr 讀寫 快取 記憶體 匯入"
         }
         Page::CpuDiag => "processor degradation vmin whea windows setup stress 測試 處理器 失穩",
+        Page::AiGpu => {
+            "ai-gpu llm dx12 fp16 int4 q4 vram pcie matrix pipeline sync burst 推論 熔斷 多卡 矩陣"
+        }
         Page::Session => "framerate games performance etw 遊戲 幀率 掉幀",
         Page::Diff => "compare history report json markdown 報告 歷史 比對",
+        Page::Rma => "rma clone migration wim dism windows vss 母碟 封裝 遷移 複製",
     }
 }
 
 fn destinations(q: &str) -> Vec<Page> {
     let q = q.to_lowercase();
+    if q.trim() == "rma" {
+        return vec![Page::Rma];
+    }
     QUICK_ORDER
         .into_iter()
         .filter(|&p| {
@@ -371,6 +380,9 @@ mod tests {
             "wifi",
             "bluetooth",
             "WLAN",
+            "Ethernet",
+            "LAN",
+            "跳 Ping",
         ] {
             assert_eq!(destinations(term), [Page::Wireless]);
         }
@@ -379,6 +391,10 @@ mod tests {
         assert_eq!(destinations("平台與裝置"), [Page::Platform]);
         assert_eq!(destinations("平台與韌體"), [Page::Platform]);
         assert_eq!(destinations("MemTest86"), [Page::Ram]);
+        assert_eq!(destinations("LLM"), [Page::AiGpu]);
+        assert_eq!(destinations("PCIe 矩陣"), [Page::AiGpu]);
+        assert_eq!(destinations("RMA"), [Page::Rma]);
+        assert_eq!(destinations("WIM"), [Page::Rma]);
         assert_eq!(destinations("ram").first(), Some(&Page::Ram));
         assert_eq!(destinations(""), QUICK_ORDER);
         assert!(destinations("missing phrase").is_empty());

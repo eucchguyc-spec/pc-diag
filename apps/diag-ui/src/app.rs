@@ -110,6 +110,8 @@ impl Desktop {
         state.sensors.interval_ms = config.kernel_sensors.poll_interval_ms;
         state.monitor.interval_ms = config.sensors.poll_interval_ms;
         state.cpu.config = config.cpu_diag.clone();
+        state.ai_gpu.config = config.ai_gpu_test.clone();
+        state.ping.config = config.ping_test.clone();
         state.sensors.auto_enable = config.kernel_sensors.auto_enable;
         state.sensors.auto_prompt = config.kernel_sensors.auto_prompt_bundled_installer;
         state.sensors.strict = config.kernel_sensors.strict_module_hash_only;
@@ -123,6 +125,9 @@ impl Desktop {
         }
         if refresh {
             state.send(Action::Refresh);
+        }
+        if admin && !cfg!(test) && std::env::args_os().any(|arg| arg == "--rma-page") {
+            state.send(Action::Go(Page::Rma, None));
         }
         let startup = software::Startup::new(
             !cfg!(test) && allow_save && config.update.enabled && config.update.check_on_startup,
@@ -188,6 +193,8 @@ impl Desktop {
     // this frame. A normal background update check never takes the job slot.
     fn can_install(&self) -> bool {
         self.active.is_none()
+            && !self.state.ai_gpu.pending()
+            && !self.state.ping.pending()
             && !self.state.wireless.busy()
             && self.update_setting.is_none()
             && !self.hardware_test_active()
@@ -290,8 +297,12 @@ impl Desktop {
         if self.state.updates.installing()
             || self.restart_pending
             || self.elevated_launched
+            || self.state.rma.elevation.is_some()
             || self.state.sensors.consent == Some(crate::sensors::Consent::Elevate)
         {
+            return Ok(());
+        }
+        if matches!(action, Action::ElevateRma) && !self.can_install() {
             return Ok(());
         }
         let ctrl = &self.controller;
@@ -360,6 +371,9 @@ impl Desktop {
                 return self.start_pawnio_files(matches!(action, Action::ImportPawnio));
             }
             Action::Go(page, tag) => {
+                if s.page == Page::Rma && page != Page::Rma {
+                    s.rma.leave();
+                }
                 if page == Page::Sensors {
                     s.wireless.owns_sampling = false;
                 }
@@ -393,6 +407,9 @@ impl Desktop {
                 }
                 if page == Page::Diff {
                     s.send(Action::ListSnapshots);
+                }
+                if page == Page::AiGpu && s.ai_gpu.needs_probe() {
+                    return self.dispatch(Action::ProbeAiGpu);
                 }
                 if page == Page::CpuDiag && s.cpu.info.is_none() {
                     return self.dispatch(Action::LoadTopology);
@@ -439,7 +456,28 @@ impl Desktop {
                 }
                 return Ok(());
             }
+            Action::ProbePing => {
+                if s.page == Page::Wireless && s.wireless.on_ping() && s.job != Some(Job::Ping) {
+                    s.ping.probe()?;
+                }
+                return Ok(());
+            }
+            Action::FinishPing => {
+                if s.job == Some(Job::Ping) && !s.stopping && s.ping.finish() {
+                    s.status = s.lang.t("結算報告中", "Finalizing report").into();
+                }
+                return Ok(());
+            }
+            Action::ProbeAiGpu => {
+                if s.page == Page::AiGpu && s.job != Some(Job::AiGpu) {
+                    s.ai_gpu.probe()?;
+                }
+                return Ok(());
+            }
             Action::StopScan
+            | Action::StopPing
+            | Action::StopAiGpu
+            | Action::StopRma
             | Action::StopSession
             | Action::StopBenchmark
             | Action::StopCpu
@@ -448,6 +486,9 @@ impl Desktop {
                     && matches!(
                         (action, s.job),
                         (Action::StopScan, Some(Job::Scan))
+                            | (Action::StopPing, Some(Job::Ping))
+                            | (Action::StopAiGpu, Some(Job::AiGpu))
+                            | (Action::StopRma, Some(Job::Rma))
                             | (Action::StopCpu, Some(Job::CpuDiag))
                             | (Action::StopRam, Some(Job::Ram))
                             | (Action::StopSession, Some(Job::Session))
@@ -494,6 +535,36 @@ impl Desktop {
                 return Ok(());
             }
             _ if s.busy() || self.picker.is_some() => return Ok(()),
+            Action::ElevateRma => {
+                if s.page == Page::Rma
+                    && !s.admin
+                    && !cfg!(test)
+                    && !diag_core::security::automated()
+                {
+                    s.rma.invalidate();
+                    // A new admin process receives only a navigation hint.
+                    // No disk choice, paths or consent cross the UAC boundary.
+                    s.rma.elevation = Some(
+                        std::thread::Builder::new()
+                            .name("rma-elevation".into())
+                            .spawn(|| {
+                                diag_core::security::relaunch_elevated(&["--rma-page".into()])
+                            })?,
+                    );
+                    s.job = Some(Job::RmaSetup);
+                    s.status = s
+                        .lang
+                        .t("等待系統管理員授權", "Waiting for administrator consent")
+                        .into();
+                }
+                return Ok(());
+            }
+            Action::Rma(cmd) => {
+                let Some(job) = crate::rma::dispatch(cmd, s, ctrl)? else {
+                    return Ok(());
+                };
+                job
+            }
             Action::PickWindow | Action::PickForeground => {
                 if s.page != Page::Session {
                     return Ok(());
@@ -513,7 +584,47 @@ impl Desktop {
                 s.picker = Some(preview);
                 return Ok(());
             }
-            Action::Refresh => (Job::Snapshot, ctrl.snapshot(s.days, true)?),
+            Action::Refresh => {
+                if s.page == Page::Rma {
+                    // A global F5 refresh may replace the hardware inventory.
+                    // Retire any consent before opening the snapshot worker.
+                    s.rma.leave();
+                }
+                (Job::Snapshot, ctrl.snapshot(s.days, true)?)
+            }
+            Action::StartPing => {
+                if s.page != Page::Wireless || !s.wireless.on_ping() || !s.ping.ready() {
+                    return Ok(());
+                }
+                let finish = Arc::new(AtomicBool::new(false));
+                let task =
+                    ctrl.start_ping(s.ping.config.clone(), s.ping.mode, None, finish.clone())?;
+                s.ping.begin(finish);
+                (Job::Ping, task)
+            }
+            Action::ExportPing => {
+                let Some(report) = s.ping.report.clone() else {
+                    return Ok(());
+                };
+                (Job::Export, ctrl.export_ping(report)?)
+            }
+            Action::StartAiGpu { matrix_only } => {
+                if s.page != Page::AiGpu || s.sensors.pending.is_some() {
+                    return Ok(());
+                }
+                let Some((config, devices)) = s.ai_gpu.request(matrix_only) else {
+                    return Ok(());
+                };
+                let task = ctrl.start_ai_gpu(config.clone(), devices)?;
+                s.ai_gpu.begin(config.mode);
+                (Job::AiGpu, task)
+            }
+            Action::ExportAiGpu(format) => {
+                let Some(report) = s.ai_gpu.report.clone() else {
+                    return Ok(());
+                };
+                (Job::Export, ctrl.export_ai_gpu(report, format)?)
+            }
             Action::StartRam => {
                 if s.page != Page::Ram
                     || s.sensors.pending.is_some()
@@ -632,6 +743,35 @@ impl Desktop {
     fn event(&mut self, event: DiagEvent) {
         let s = &mut self.state;
         match event {
+            DiagEvent::PingProgress(report) => {
+                if s.job == Some(Job::Ping) {
+                    if !s.stopping && !s.ping.finishing() {
+                        s.status = crate::wireless::ping::summary(&report);
+                    }
+                    s.ping.progress = Some(report);
+                }
+            }
+            DiagEvent::PingReport(report) => s.ping.accept(report),
+            DiagEvent::AiGpuProgress(progress) => {
+                if s.job == Some(Job::AiGpu) {
+                    if !s.stopping {
+                        s.status = crate::ai_gpu::summary(&progress);
+                    }
+                    s.ai_gpu.progress = Some(progress);
+                }
+            }
+            DiagEvent::AiGpuReport(report) => s.ai_gpu.finish(report.into()),
+            DiagEvent::RmaDisks(disks) => s.rma.inventory(disks),
+            DiagEvent::RmaPicked(kind, path) => s.rma.picked(kind, path),
+            DiagEvent::RmaProgress(progress) => {
+                if s.job == Some(Job::Rma) {
+                    if !s.stopping {
+                        s.status = crate::rma::summary(s.lang, &progress);
+                    }
+                    s.rma.observe(progress);
+                }
+            }
+            DiagEvent::RmaReport(report) => s.rma.finish(report),
             DiagEvent::WirelessInspected(r) => s.wireless.report = Some(r),
             DiagEvent::WirelessStatus(r) => s.wireless.status = Some(r),
             DiagEvent::WirelessIncident(incident) => s
@@ -977,6 +1117,7 @@ impl Desktop {
         if matches!(event, DiagEvent::Failed(_)) {
             match self.state.job {
                 Some(Job::CpuDiag) => self.state.cpu.show_result = false,
+                Some(Job::Rma) => self.state.rma.invalidate(),
                 Some(Job::Session) => self.state.recording = self.prior_recording.take(),
                 Some(Job::Snapshot) => {
                     if let Some(s) = &self.state.snapshot {
@@ -1015,6 +1156,9 @@ impl Desktop {
             received = true;
             match evt {
                 DiagEvent::DevicesDriversUpdated(report) => {
+                    if self.state.page == Page::Rma && self.state.job != Some(Job::Rma) {
+                        self.state.rma.devices_changed(&report);
+                    }
                     self.state.devices.accept(report);
                 }
                 DiagEvent::Failed(reason) => self.state.devices.fail(reason),
@@ -1056,6 +1200,32 @@ impl Desktop {
     }
 
     fn poll(&mut self) {
+        if self
+            .state
+            .rma
+            .elevation
+            .as_ref()
+            .is_some_and(|job| job.is_finished())
+            && let Some(job) = self.state.rma.elevation.take()
+        {
+            self.state.status.clear();
+            self.state.job = None;
+            match job
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("RMA:ElevationWorker")))
+            {
+                Ok(()) => self.elevated_launched = true,
+                Err(e) => {
+                    self.state.error = Some(format!(
+                        "{} · {e}",
+                        self.state.lang.t(
+                            "未能以系統管理員身分重開",
+                            "Administrator restart did not complete"
+                        )
+                    ))
+                }
+            }
+        }
         for e in crate::wireless::poll(&mut self.state, &self.controller) {
             self.event(e);
         }
@@ -1143,6 +1313,8 @@ impl Desktop {
             }
             self.state.bench_progress = None;
             self.state.ram.progress = None;
+            self.state.ai_gpu.progress = None;
+            self.state.ping.retire();
             self.state.job = None;
             self.state.session_countdown = None;
             self.state.stopping = false;
@@ -1266,7 +1438,16 @@ impl Desktop {
         {
             let _ = h.join();
         }
+        if self.state.ai_gpu.poll(
+            &self.controller,
+            self.allow_save,
+            self.saving.is_none() && !self.state.ping.writing() && !self.state.updates.writing(),
+        ) {
+            ctx.request_repaint();
+        }
         if self.saving.is_none()
+            && !self.state.ping.writing()
+            && !self.state.ai_gpu.writing()
             && !self.state.updates.writing()
             && self
                 .save_due
@@ -1278,7 +1459,18 @@ impl Desktop {
                 Err(e) => self.state.error = Some(e.to_string()),
             }
         }
+        if self.state.ping.poll(
+            &self.controller,
+            self.allow_save,
+            self.saving.is_none() && !self.state.ai_gpu.writing() && !self.state.updates.writing(),
+            self.closing,
+        ) {
+            ctx.request_repaint();
+        }
         let pending = self.state.wireless.awaiting_worker()
+            || self.state.ping.pending()
+            || self.state.ai_gpu.pending()
+            || self.state.rma.elevation.is_some()
             || self.state.sensors.pending.is_some()
             || self.rule_save.is_some()
             || self.update_setting.is_some()
@@ -1367,7 +1559,15 @@ impl eframe::App for Desktop {
         let retiring = self.startup.pending()
             && matches!(
                 self.state.job,
-                Some(Job::Ram | Job::CpuDiag | Job::Scan | Job::Benchmark)
+                Some(
+                    Job::Ram
+                        | Job::CpuDiag
+                        | Job::AiGpu
+                        | Job::Ping
+                        | Job::Scan
+                        | Job::Benchmark
+                        | Job::Rma
+                )
             )
             && self.active.as_ref().is_some_and(TaskHandle::is_finished);
         if retiring {
@@ -1403,6 +1603,14 @@ impl eframe::App for Desktop {
                     .inner_margin(egui::Margin::symmetric(24, 18)),
             )
             .show(ctx, |ui| {
+                if self.state.page == Page::AiGpu {
+                    crate::ai_gpu::show(ui, &mut self.state);
+                    return;
+                }
+                if self.state.page == Page::Rma {
+                    crate::rma::show(ui, &mut self.state);
+                    return;
+                }
                 if self.state.page == Page::Wireless {
                     crate::wireless::show(ui, &mut self.state);
                     return;

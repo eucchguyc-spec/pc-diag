@@ -16,7 +16,8 @@ fn main() {
     // Debug builds retain an asInvoker manifest for automated UI verification.
     windows_resources::embed("diag-ui", "pc-diag desktop diagnostics");
     let template = include_str!("diag-ui.manifest");
-    let xml = if env::var("PROFILE").as_deref() == Ok("release") {
+    let xml = if env::var("PROFILE").as_deref() == Ok("release") && !cfg!(feature = "standard-user")
+    {
         template.to_string()
     } else {
         template.replace("requireAdministrator", "asInvoker")

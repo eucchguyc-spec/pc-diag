@@ -1,5 +1,6 @@
 //! Shared UI code and tests never inherit the executable's UAC manifest.
 #![forbid(unsafe_code)]
+mod ai_gpu;
 mod app;
 mod charts;
 mod clock;
@@ -12,6 +13,7 @@ mod jump;
 mod monitor;
 mod ram;
 mod readiness;
+mod rma;
 mod rules;
 mod sensors;
 mod shell;

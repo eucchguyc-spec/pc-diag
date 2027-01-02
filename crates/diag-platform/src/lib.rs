@@ -1,4 +1,6 @@
-//! Read-only platform and PnP inventory, plus process-local RAM diagnostics.
+//! Read-only platform and PnP inventory, plus process-local RAM and GPU diagnostics.
+#[cfg(windows)]
+pub mod ai_gpu;
 #[cfg(windows)]
 pub mod cpu_topology;
 #[cfg(windows)]
@@ -6,7 +8,11 @@ pub mod devices;
 #[cfg(windows)]
 pub mod kernel_sensors;
 #[cfg(windows)]
+pub mod network_ping;
+#[cfg(windows)]
 pub mod ram;
+#[cfg(windows)]
+pub mod rma_clone;
 #[cfg(windows)]
 pub mod window_preview;
 #[cfg(windows)]

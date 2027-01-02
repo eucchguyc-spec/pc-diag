@@ -68,7 +68,7 @@ fn sidebar_labels(ctx: &Context, s: &mut State, size: egui::Vec2) -> Vec<(String
 }
 
 #[test]
-fn sidebar_has_one_ungrouped_overview_and_three_ordered_sections() {
+fn sidebar_has_one_ungrouped_overview_and_four_ordered_sections() {
     let expected = [
         "總覽",
         "紀錄與比對",
@@ -85,7 +85,10 @@ fn sidebar_has_one_ungrouped_overview_and_three_ordered_sections() {
         "效能與壓力測試",
         "CPU 縮缸檢測",
         "記憶體測試",
+        "Local AI 顯卡測試",
         "FPS 錄製",
+        "RMA 工具",
+        "系統複製與遷移",
     ];
     let ctx = Context::default();
     theme::install(&ctx);
@@ -111,8 +114,11 @@ fn sidebar_has_one_ungrouped_overview_and_three_ordered_sections() {
                 assert_eq!(names[0], "Overview");
                 assert_eq!(names[1], "LOGS & COMPARISON");
                 assert_eq!(names[5], "HARDWARE & SYSTEM");
-                assert_eq!(names[10], "Wireless & BT");
+                assert_eq!(names[10], "Network & BT");
                 assert_eq!(names[12], "PERFORMANCE & STRESS");
+                assert_eq!(names[15], "Local AI GPU");
+                assert_eq!(names[17], "RMA TOOLS");
+                assert_eq!(names[18], "Clone & migrate");
             }
             assert!(labels.iter().any(|(n, _)| n == "UTC"));
             for pair in labels[..=expected.len()].windows(2) {
@@ -139,7 +145,7 @@ fn each_sidebar_label_still_opens_its_original_page() {
         assert!(matches!(s.actions.as_slice(),[Action::Go(p,None)] if *p==page));
         s.actions.clear();
     }
-    assert_eq!(pages.len(), 13);
+    assert_eq!(pages.len(), 15);
 }
 
 #[test]
@@ -173,7 +179,12 @@ fn minimum_rail_keeps_wireless_last_page_and_footer_accessible() {
         }
     };
     draw(&mut s, vec![]);
-    for (y, page) in [(323., Page::Wireless), (443., Page::Session)] {
+    for (y, page) in [
+        (289., Page::Wireless),
+        (393., Page::AiGpu),
+        (416., Page::Session),
+        (451., Page::Rma),
+    ] {
         tap(&mut s, y);
         assert!(matches!(s.actions.as_slice(),[Action::Go(target,None)] if *target==page));
         s.actions.clear();
@@ -331,6 +342,90 @@ fn task_progress_and_navigation_remain_usable_with_a_notice() {
     click(&ctx, &mut s, point("Stop"));
     assert!(matches!(s.actions.pop(), Some(Action::StopBenchmark)));
     assert!(s.error.is_some());
+}
+
+#[test]
+fn ai_job_stays_reachable_behind_a_long_hardware_notice() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut s = State {
+        lang: Lang::En,
+        job: Some(Job::AiGpu),
+        page: Page::Overview,
+        status: "Driver status ".repeat(128),
+        ..Default::default()
+    };
+    s.ai_gpu.progress = Some(Box::new(diag_model::AiGpuReport {
+        compute_secs: 90.,
+        ..Default::default()
+    }));
+    assert_eq!(progress(&s), Some(0.5));
+    let frame = ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1240., 720.))),
+            ..Default::default()
+        },
+        |ctx| show(ctx, &mut s),
+    );
+    let point = |name: &str| {
+        frame
+            .shapes
+            .iter()
+            .find_map(|shape| {
+                let egui::Shape::Text(t) = &shape.shape else {
+                    return None;
+                };
+                (t.pos.y > 675. && t.galley.text() == name).then(|| t.pos + t.galley.size() * 0.5)
+            })
+            .unwrap_or_else(|| panic!("Missing {name} in task bar"))
+    };
+    click(&ctx, &mut s, point("Local AI GPU"));
+    assert!(matches!(
+        s.actions.pop(),
+        Some(Action::Go(Page::AiGpu, None))
+    ));
+    click(&ctx, &mut s, point("Stop"));
+    assert!(matches!(s.actions.pop(), Some(Action::StopAiGpu)));
+}
+
+#[test]
+fn ping_controls_remain_reachable_from_inspection_in_the_same_page() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut s = State {
+        lang: Lang::En,
+        job: Some(Job::Ping),
+        page: Page::Wireless,
+        ..Default::default()
+    };
+    assert!(!s.wireless.on_ping());
+    let frame = ctx.run(
+        RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1240., 720.))),
+            ..Default::default()
+        },
+        |ctx| show(ctx, &mut s),
+    );
+    let point = |name: &str| {
+        frame
+            .shapes
+            .iter()
+            .find_map(|shape| {
+                let egui::Shape::Text(t) = &shape.shape else {
+                    return None;
+                };
+                (t.pos.y > 675. && t.galley.text() == name).then(|| t.pos + t.galley.size() * 0.5)
+            })
+            .unwrap_or_else(|| panic!("Missing {name} in task bar"))
+    };
+    click(&ctx, &mut s, point("Stop"));
+    assert!(matches!(s.actions.pop(), Some(Action::StopPing)));
+    click(&ctx, &mut s, point("Network & BT"));
+    assert!(matches!(
+        s.actions.pop(),
+        Some(Action::Go(Page::Wireless, None))
+    ));
+    assert!(s.wireless.on_ping());
 }
 
 #[test]

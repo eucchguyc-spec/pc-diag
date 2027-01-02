@@ -59,7 +59,8 @@ fn fonts() -> FontDefinitions {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     diag_core::worker_entry();
     let admin = security::is_elevated();
-    let limited = env::args_os().any(|a| a == "--allow-unelevated");
+    let limited =
+        cfg!(feature = "standard-user") || env::args_os().any(|a| a == "--allow-unelevated");
     let post_update = env::args_os().any(|a| a == "--post-update-cleanup");
     if !admin && !limited && !security::automated() && !cfg!(test) {
         let mut args = vec!["--allow-unelevated".into()];

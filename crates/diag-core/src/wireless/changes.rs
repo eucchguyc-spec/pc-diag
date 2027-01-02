@@ -76,6 +76,7 @@ pub(super) fn detect(old: &Report, new: &Report) -> Vec<WirelessIncident> {
             snapshot: Some(WirelessDropoutSnapshot {
                 wifi: captured(&old.wifi_adapters, &new.wifi_adapters),
                 bluetooth: captured(&old.bluetooth_adapters, &new.bluetooth_adapters),
+                lan: new.lan_adapters.clone(),
                 usb_anomalies: new.usb_anomalies.clone(),
                 new_usb_43,
                 warnings: new.warnings.clone(),
@@ -135,10 +136,219 @@ pub(super) fn detect(old: &Report, new: &Report) -> Vec<WirelessIncident> {
     out
 }
 
+/// Keep MIB baselines separate from Bluetooth and USB enumeration quality.
+/// A failed read does not turn a live link into a disconnect.
+#[derive(Default)]
+pub(super) struct LanEdges {
+    last: std::collections::BTreeMap<String, diag_model::LanAdapterInfo>,
+    down: std::collections::BTreeMap<String, chrono::DateTime<chrono::Utc>>,
+}
+
+impl LanEdges {
+    pub fn observe(
+        &mut self,
+        r: &Report,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> Vec<WirelessIncident> {
+        use diag_model::LanOperStatus as Status;
+        let mut out = Vec::new();
+        if !r.lan_inventory_available && !r.inventory_available {
+            return out;
+        }
+        let mut current = std::collections::BTreeMap::new();
+        for a in &r.lan_adapters {
+            let id = a.instance_id.to_ascii_uppercase();
+            if a.online()
+                && a.oper_status == Status::Unknown
+                && let Some(old) = self.last.get(&id).filter(|p| p.online())
+            {
+                current.insert(id, old.clone());
+            } else {
+                current.insert(id, a.clone());
+            }
+        }
+        for (id, old) in &self.last {
+            let new = current.get(id);
+            if let Some(a) = new.filter(|a| a.online() && a.oper_status == Status::Up)
+                && let Some(when) = self.down.remove(id)
+            {
+                let ms = (at - when).num_milliseconds().max(0);
+                let brief = if (1000..=5000).contains(&ms) {
+                    " · 1–5 s 瞬斷"
+                } else {
+                    ""
+                };
+                out.push(WirelessIncident {
+                    kind: Kind::LanLinkRestored,
+                    lan_instance_id: Some(a.instance_id.clone()),
+                    lan_recovery_ms: Some(ms as u64),
+                    trigger: "LAN 鏈路恢復".into(),
+                    detail: format!("{} · {:.2} s{brief}", a.name, ms as f64 / 1000.),
+                    ..Default::default()
+                });
+            }
+            if !old.online() {
+                continue;
+            }
+            let (kind, trigger, mut detail) = match new {
+                Some(a) if !a.online() => (
+                    Kind::LanControllerDropout,
+                    "LAN 控制器失聯",
+                    if a.cm_prob_code == 22 {
+                        "Code 22 · 已停用，可能是手動操作".into()
+                    } else if a.cm_prob_code != 0 {
+                        format!("Code {}", a.cm_prob_code)
+                    } else {
+                        "已移除".into()
+                    },
+                ),
+                None => (
+                    Kind::LanControllerDropout,
+                    "LAN 控制器失聯",
+                    "已移除".into(),
+                ),
+                Some(a)
+                    if old.oper_status == Status::Up
+                        && matches!(a.oper_status, Status::Down | Status::Disconnected) =>
+                {
+                    self.down.insert(id.clone(), at);
+                    (
+                        Kind::LanLinkFlap,
+                        "LAN 鏈路中斷",
+                        format!("Up → {:?}", a.oper_status),
+                    )
+                }
+                Some(a) if old.oper_status == Status::Up && a.oper_status == Status::Up => {
+                    if let Some((before, after)) = old
+                        .link_speed_mbps
+                        .zip(a.link_speed_mbps)
+                        .filter(|(b, n)| n < b && *n > 0)
+                    {
+                        (
+                            Kind::LanSpeedDrop,
+                            "LAN 協商掉速",
+                            format!("{before} → {after} Mbps"),
+                        )
+                    } else {
+                        continue;
+                    }
+                }
+                _ => continue,
+            };
+            if kind == Kind::LanControllerDropout {
+                self.down.remove(id);
+            }
+            let delta = new
+                .filter(|a| {
+                    a.mib_available
+                        && old.mib_available
+                        && a.interface_luid == old.interface_luid
+                        && a.interface_luid != 0
+                })
+                .map(|a| a.mib_counters.delta(&old.mib_counters));
+            if let Some(d) = delta {
+                detail.push_str(&format!(
+                    " · In/Out Errors +{}/+{} · Discards +{}/+{}",
+                    d.in_errors, d.out_errors, d.in_discards, d.out_discards
+                ));
+            }
+            out.push(WirelessIncident {
+                kind,
+                trigger: trigger.into(),
+                detail: format!("{} · {detail}", old.name),
+                lan_instance_id: Some(old.instance_id.clone()),
+                snapshot: Some(WirelessDropoutSnapshot {
+                    lan: r.lan_adapters.clone(),
+                    previous_lan: Some(old.clone()),
+                    lan_mib_delta: delta,
+                    wifi: r.wifi_adapters.clone(),
+                    bluetooth: r.bluetooth_adapters.clone(),
+                    usb_anomalies: r.usb_anomalies.clone(),
+                    warnings: r.warnings.clone(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+        }
+        self.last = current;
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use diag_model::{BluetoothPeripheral, UsbAnomalyDevice};
+    #[test]
+    fn lan_edges_capture_delta_once_and_time_a_two_second_flap() {
+        use diag_model::{LanAdapterInfo, LanOperStatus as Status};
+        let mut r = sample();
+        let mut a = LanAdapterInfo {
+            instance_id: "PCI-1".into(),
+            interface_luid: 3,
+            is_present: true,
+            mib_available: true,
+            ..Default::default()
+        };
+        a.set_link(Status::Up, Some(2500));
+        a.mib_counters.in_errors = 4;
+        r.lan_adapters.push(a);
+        let mut tracker = LanEdges::default();
+        let t = |n| chrono::DateTime::<chrono::Utc>::UNIX_EPOCH + chrono::TimeDelta::seconds(n);
+        assert!(tracker.observe(&r, t(0)).is_empty());
+        r.lan_adapters[0].set_link(Status::Disconnected, None);
+        r.lan_adapters[0].mib_counters.in_errors = 7;
+        let flap = tracker.observe(&r, t(1));
+        assert_eq!(flap[0].kind, Kind::LanLinkFlap);
+        assert_eq!(
+            flap[0]
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .lan_mib_delta
+                .unwrap()
+                .in_errors,
+            3
+        );
+        assert!(tracker.observe(&r, t(2)).is_empty());
+        r.lan_adapters[0].set_link(Status::Up, Some(2500));
+        let restored = tracker.observe(&r, t(3));
+        assert_eq!(restored[0].kind, Kind::LanLinkRestored);
+        assert_eq!(restored[0].lan_recovery_ms, Some(2000));
+        assert!(restored[0].detail.contains("2.00 s") && restored[0].snapshot.is_none());
+        r.lan_adapters[0].set_link(Status::Up, Some(100));
+        r.lan_adapters[0].mib_counters.in_errors = 0;
+        let slow = tracker.observe(&r, t(4));
+        assert_eq!(slow[0].kind, Kind::LanSpeedDrop);
+        assert!(slow[0].detail.contains("2500 → 100"));
+        assert_eq!(
+            slow[0]
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .lan_mib_delta
+                .unwrap()
+                .in_errors,
+            0
+        );
+        for code in [10, 43, 45] {
+            let mut bad = r.clone();
+            bad.lan_adapters[0].cm_prob_code = code;
+            let alarm = tracker.observe(&bad, t(5));
+            assert_eq!(alarm[0].kind, Kind::LanControllerDropout);
+            assert!(alarm[0].snapshot.is_some());
+            assert!(tracker.observe(&bad, t(6)).is_empty());
+            tracker.observe(&r, t(7));
+        }
+        r.lan_adapters.clear();
+        r.inventory_available = false;
+        assert!(tracker.observe(&r, t(8)).is_empty());
+        r.lan_inventory_available = true;
+        assert_eq!(
+            tracker.observe(&r, t(9))[0].kind,
+            Kind::LanControllerDropout
+        );
+    }
     fn sample() -> Report {
         let mut r = Report {
             inventory_available: true,

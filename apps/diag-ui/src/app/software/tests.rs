@@ -100,6 +100,43 @@ fn completion_takes_priority_then_restores_the_same_startup_offer() {
 }
 
 #[test]
+fn ping_completion_and_cancellation_keep_distinct_alert_policies() {
+    use diag_model::{
+        NavTab, PingTestReport, TestCompletionSummary, TestCompletionVerdict as Verdict,
+    };
+    for verdict in [
+        Verdict::Passed,
+        Verdict::CancelledByUser,
+        Verdict::CompletedWithWarnings,
+        Verdict::Failed,
+    ] {
+        let mut ui = desktop(&PortablePaths::current().unwrap());
+        ui.state.job = Some(Job::Ping);
+        let report = Arc::new(PingTestReport {
+            cancelled: verdict == Verdict::CancelledByUser,
+            samples_total: 42,
+            ..Default::default()
+        });
+        ui.primary_event(DiagEvent::PingProgress(report.clone()));
+        assert!(ui.state.ping.progress.is_some() && ui.state.ping.report.is_none());
+        ui.primary_event(DiagEvent::PingReport(report));
+        ui.primary_event(DiagEvent::TestCompleted(TestCompletionSummary {
+            run_id: 1,
+            target_tab: NavTab::Ping,
+            test_kind: NavTab::Ping.test_kind(),
+            verdict,
+            ..Default::default()
+        }));
+        assert_eq!(
+            ui.state.completion.visible(),
+            verdict != Verdict::CancelledByUser
+        );
+        assert_eq!(ui.state.ping.report.as_ref().unwrap().samples_total, 42);
+        assert!(ui.state.ping.progress.is_none());
+    }
+}
+
+#[test]
 fn every_job_and_hardware_self_test_get_only_a_badge_without_deferred_popup() {
     let paths = PortablePaths::current().unwrap();
     for job in [
@@ -108,6 +145,10 @@ fn every_job_and_hardware_self_test_get_only_a_badge_without_deferred_popup() {
         Job::Benchmark,
         Job::CpuDiag,
         Job::Ram,
+        Job::AiGpu,
+        Job::Ping,
+        Job::Rma,
+        Job::RmaSetup,
         Job::Session,
         Job::SelfTest,
         Job::Load,

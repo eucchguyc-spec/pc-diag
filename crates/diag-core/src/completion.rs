@@ -33,6 +33,83 @@ pub(crate) fn summarize(
         ..Default::default()
     };
     let verdict = match (tab, terminal) {
+        (NavTab::Ping, DiagEvent::PingReport(r)) => {
+            let line = |s: &diag_model::PingTargetStats| {
+                format!(
+                    "{} / {:.1}%",
+                    s.p95_ms
+                        .map_or_else(|| "—".into(), |v| format!("{v:.1} ms")),
+                    s.loss_pct
+                )
+            };
+            result.highlights = vec![
+                ("介面".into(), r.route.medium.label()),
+                ("Gateway P95 / 丟包".into(), line(&r.gateway)),
+                ("公網 P95 / 丟包".into(), line(&r.public)),
+                ("Spike".into(), r.spike_events.to_string()),
+                ("歸因".into(), r.verdict.headline.clone()),
+            ];
+            result.warning_count = r.spike_events;
+            if r.cancelled {
+                Verdict::CancelledByUser
+            } else if r.gateway.sent == 0 || r.error.is_some() {
+                result.error_count = 1;
+                Verdict::Failed
+            } else if r.spike_events > 0 {
+                Verdict::CompletedWithWarnings
+            } else {
+                Verdict::Passed
+            }
+        }
+        (NavTab::AiGpu, DiagEvent::AiGpuReport(report)) => {
+            result.error_count = report.error_count;
+            result.warning_count = report.warning_count;
+            result.highlights = vec![
+                (
+                    "顯卡 / 模式".into(),
+                    format!("{} · {:?}", report.gpus.len(), report.config.mode),
+                ),
+                (
+                    "算數錯位".into(),
+                    report
+                        .gpus
+                        .iter()
+                        .map(|g| g.sdc_error_count)
+                        .sum::<u64>()
+                        .to_string(),
+                ),
+                (
+                    "WHEA 17".into(),
+                    report
+                        .whea17_delta
+                        .map_or_else(|| "—".into(), |v| v.to_string()),
+                ),
+                ("結果".into(), report.status.clone()),
+            ];
+            report.verdict?
+        }
+        (NavTab::RmaClone, DiagEvent::RmaReport(r)) if !r.dry_run => {
+            result.highlights = vec![
+                (
+                    "目標".into(),
+                    r.target_disk_number
+                        .map_or_else(|| "WIM".into(), |n| format!("Disk {n}")),
+                ),
+                ("完成階段".into(), r.completed_stages.len().to_string()),
+                ("結果".into(), r.message.clone()),
+            ];
+            if r.cancelled {
+                Verdict::CancelledByUser
+            } else if r.success {
+                Verdict::Passed
+            } else if !r.blockers.is_empty() {
+                result.warning_count = r.blockers.len() as u64;
+                Verdict::AbortedByGuard
+            } else {
+                result.error_count = 1;
+                Verdict::Failed
+            }
+        }
         (NavTab::Ram, DiagEvent::RamReport(r)) => ram(&mut result, r)?,
         (NavTab::CpuDegradation, DiagEvent::CpuReport(r)) => cpu(&mut result, r),
         (NavTab::StorageScan, DiagEvent::Scan(drive)) => scan(
@@ -72,9 +149,12 @@ pub(crate) fn summarize(
         NavTab::Ram => "記憶體測試",
         NavTab::CpuDegradation => "CPU 縮缸檢測",
         NavTab::GpuVram => "GPU / VRAM 測試",
+        NavTab::AiGpu => "Local AI 顯卡測試",
+        NavTab::Ping => "跳 Ping 測試",
         NavTab::StorageScan => "儲存裝置掃描",
         NavTab::StorageBenchmark => "儲存裝置測速",
         NavTab::AutoTriage => "自動驗機",
+        NavTab::RmaClone => "系統複製與遷移",
     };
     let suffix = match result.verdict {
         Verdict::Passed | Verdict::CompletedWithWarnings => "完成",

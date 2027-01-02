@@ -6,7 +6,8 @@ use crate::{
     theme::{self, ERR, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY, WARN},
 };
 use diag_model::{
-    KnownErrorMatchCriteria, KnownErrorRule, KnownErrorsIndex, PowerRiskLevel, UsbAnomalyDevice,
+    KnownErrorMatchCriteria, KnownErrorRule, KnownErrorsIndex, LanAdapterInfo as Lan,
+    LanMibCounters, LanOperStatus, PowerRiskLevel, UsbAnomalyDevice,
     WirelessAdapterInfo as Adapter, WirelessDiagnosticsReport as Report,
     WirelessEventRecord as Event, WirelessQuadrant as Quadrant,
 };
@@ -20,7 +21,12 @@ fn section(ui: &mut Ui, title: &str) {
 
 // Reserve the full extent in the parent's scroll area. Only visible rows
 // incur layout, rule matching and native button costs.
-fn rows(ui: &mut Ui, count: usize, height: f32, mut draw: impl FnMut(&mut Ui, usize, Rect)) {
+pub(super) fn rows(
+    ui: &mut Ui,
+    count: usize,
+    height: f32,
+    mut draw: impl FnMut(&mut Ui, usize, Rect),
+) {
     if count == 0 {
         return;
     }
@@ -48,7 +54,7 @@ fn rows(ui: &mut Ui, count: usize, height: f32, mut draw: impl FnMut(&mut Ui, us
 }
 
 // Single-line text, with full values available in the row tooltip.
-fn cell(ui: &Ui, area: Rect, value: &str, color: Color32) {
+pub(super) fn cell(ui: &Ui, area: Rect, value: &str, color: Color32) {
     if area.width() <= 6. {
         return;
     }
@@ -67,7 +73,7 @@ fn cell(ui: &Ui, area: Rect, value: &str, color: Color32) {
     );
 }
 
-fn split(rect: Rect, width: f32) -> (Rect, Rect) {
+pub(super) fn split(rect: Rect, width: f32) -> (Rect, Rect) {
     let x = rect.left() + width.clamp(0., rect.width().max(0.));
     (
         Rect::from_min_max(rect.min, pos2(x, rect.bottom())),
@@ -75,7 +81,7 @@ fn split(rect: Rect, width: f32) -> (Rect, Rect) {
     )
 }
 
-fn pair(ui: &Ui, rect: Rect, main: &str, sub: &str, color: Color32) {
+pub(super) fn pair(ui: &Ui, rect: Rect, main: &str, sub: &str, color: Color32) {
     let mut first = rect;
     let mut second = rect;
     first.max.y = rect.center().y + 2.;
@@ -236,14 +242,196 @@ fn adapter_rows(
     });
 }
 
+pub(super) fn speed(mbps: Option<u64>) -> String {
+    match mbps {
+        Some(v) if v >= 1000 && v.is_multiple_of(1000) => format!("{} Gbps", v / 1000),
+        Some(v) if v >= 1000 && v.is_multiple_of(100) => format!("{:.1} Gbps", v as f64 / 1000.),
+        Some(v) if v > 0 => format!("{v} Mbps"),
+        _ => "—".to_owned(),
+    }
+}
+
+fn lan_state(l: Lang, d: &Lan) -> (String, Color32) {
+    if !d.online() {
+        return status(l, d.is_present, d.cm_prob_code);
+    }
+    match d.oper_status {
+        LanOperStatus::Up => (
+            d.link_speed_mbps.map_or_else(
+                || l.t("已連線", "Up").to_owned(),
+                |_| speed(d.link_speed_mbps),
+            ),
+            if d.is_speed_degraded {
+                WARN
+            } else {
+                TEXT_PRIMARY
+            },
+        ),
+        LanOperStatus::Disconnected => (l.t("未接線", "Disconnected").to_owned(), TEXT_SECONDARY),
+        LanOperStatus::Down => (l.t("鏈路中斷", "Down").to_owned(), WARN),
+        LanOperStatus::Unknown => (l.t("狀態未知", "Unknown").to_owned(), TEXT_MUTED),
+    }
+}
+
+pub(super) fn lan_status(ui: &mut Ui, l: Lang, adapters: &[Lan]) {
+    theme::label(ui, "LAN");
+    let mut visible = adapters.iter().filter(|d| d.is_present).peekable();
+    if visible.peek().is_none() {
+        theme::label(ui, l.t("未偵測到", "Not detected"));
+    }
+    for d in visible {
+        let (state, ink) = lan_state(l, d);
+        ui.label(egui::RichText::new(state).monospace().color(ink))
+            .on_hover_text(&d.name);
+    }
+    ui.add_space(14.);
+}
+
+pub(super) fn mib_delta(ui: &mut Ui, l: Lang, m: &LanMibCounters) {
+    ui.horizontal_wrapped(|ui| {
+        theme::label(ui, l.t("LAN 累加值變化 · 收 / 發", "LAN Δ · In / Out"));
+        for (name, a, b) in [
+            ("Errors", m.in_errors, m.out_errors),
+            ("Discards", m.in_discards, m.out_discards),
+            ("Bytes", m.rx_bytes, m.tx_bytes),
+        ] {
+            let ink = if name != "Bytes" && (a > 0 || b > 0) {
+                WARN
+            } else {
+                TEXT_PRIMARY
+            };
+            theme::label(ui, name);
+            ui.label(
+                egui::RichText::new(format!("{a} / {b}"))
+                    .monospace()
+                    .color(ink),
+            );
+        }
+    });
+}
+
+fn lan_rows(ui: &mut Ui, l: Lang, devices: &[Lan], db: &KnownErrorsIndex) {
+    section(
+        ui,
+        &format!(
+            "{}  ·  {}",
+            l.t("有線網卡 (LAN)", "Ethernet (LAN)"),
+            devices.len()
+        ),
+    );
+    if devices.is_empty() {
+        theme::label(ui, l.t("未列出有線網卡", "No wired adapters listed"));
+        return;
+    }
+    rows(ui, devices.len(), 48., |ui, i, row| {
+        let d = &devices[i];
+        let (body, buttons) = split(row, row.width() - 92.);
+        let (name, rest) = split(body, body.width() * 0.32);
+        let (link, rest) = split(rest, body.width() * 0.20);
+        let (errors, driver) = split(rest, body.width() * 0.21);
+        let (state, color) = lan_state(l, d);
+        let id = d.vid_pid.as_deref().unwrap_or("—");
+        let chipset = d.chipset_hint.as_deref().unwrap_or(id);
+        pair(
+            ui,
+            name,
+            &d.name,
+            chipset,
+            if d.is_present {
+                TEXT_PRIMARY
+            } else {
+                TEXT_SECONDARY
+            },
+        );
+        let cap = format!("{} {}", l.t("上限", "Max"), speed(d.max_capability_mbps));
+        pair(ui, link, &state, &cap, color);
+        let m = &d.mib_counters;
+        let counts = if d.mib_available {
+            format!("{} / {}", m.in_errors, m.out_errors)
+        } else {
+            "—".into()
+        };
+        pair(ui, errors, &counts, "In / Out Errors", TEXT_PRIMARY);
+        let version = d.driver_version.as_deref().unwrap_or("—");
+        let date = d.driver_date.as_deref().unwrap_or("—");
+        pair(ui, driver, version, date, TEXT_PRIMARY);
+        ui.interact(body, ui.id().with("lan"), Sense::hover())
+            .on_hover_ui(|ui| {
+                ui.set_max_width(490.);
+                ui.label(&d.name);
+                theme::mono(ui, &d.instance_id);
+                theme::mono(
+                    ui,
+                    &format!("{id} · LUID {:#x} · {chipset}", d.interface_luid),
+                );
+                theme::mono(ui, &format!("{state} · {cap} · {:?}", d.oper_status));
+                theme::mono(
+                    ui,
+                    &format!(
+                        "{} · {version} · {date}",
+                        d.driver_provider.as_deref().unwrap_or("—")
+                    ),
+                );
+                if d.mib_available {
+                    theme::mono(
+                        ui,
+                        &format!(
+                            "In / Out Errors  {counts}  ·  Discards  {} / {}",
+                            m.in_discards, m.out_discards
+                        ),
+                    );
+                    theme::mono(ui, &format!("Rx {} B  ·  Tx {} B", m.rx_bytes, m.tx_bytes));
+                }
+                rule_tip(
+                    ui,
+                    if d.is_speed_degraded {
+                        db.by_id("lan-speed-100-mbps")
+                    } else {
+                        problem_rule(db, d.cm_prob_code, &d.instance_id, "LAN")
+                    },
+                );
+            });
+        if diag_core::native_jump::valid_device_instance_id(&d.instance_id) {
+            jump::device(&mut action(ui, buttons), l, &d.instance_id);
+        }
+    });
+    for d in devices.iter().filter(|d| d.is_speed_degraded) {
+        let tip = db.by_id("lan-speed-100-mbps").map_or_else(
+            || {
+                l.t(
+                    "檢查網線、接頭和路由器端口。",
+                    "Check the cable, connectors and router port.",
+                )
+            },
+            |rule| l.t(&rule.check, "Check the cable, connectors and router port."),
+        );
+        theme::notice(
+            ui,
+            WARN,
+            format!("{} · {} · {tip}", d.name, speed(d.link_speed_mbps)),
+        );
+    }
+}
+
 pub(super) fn devices(
     ui: &mut Ui,
     l: Lang,
+    lan: &[Lan],
     wifi: &[Adapter],
     bluetooth: &[Adapter],
     usb: &[UsbAnomalyDevice],
 ) {
     let db = rules::index(ui);
+    lan_rows(ui, l, lan, &db);
+    adapter_rows(ui, l, "Wi-Fi", "Wi-Fi", wifi, &db);
+    adapter_rows(
+        ui,
+        l,
+        l.t("藍牙控制器", "Bluetooth controllers"),
+        "Bluetooth",
+        bluetooth,
+        &db,
+    );
     if !usb.is_empty() {
         section(
             ui,
@@ -282,15 +470,6 @@ pub(super) fn devices(
             }
         });
     }
-    adapter_rows(ui, l, "Wi-Fi", "Wi-Fi", wifi, &db);
-    adapter_rows(
-        ui,
-        l,
-        l.t("藍牙控制器", "Bluetooth controllers"),
-        "Bluetooth",
-        bluetooth,
-        &db,
-    );
 }
 
 pub(super) fn events(ui: &mut Ui, l: Lang, records: &[Event]) {
@@ -455,6 +634,7 @@ pub(super) fn show(ui: &mut Ui, l: Lang, r: &Report) {
     devices(
         ui,
         l,
+        &r.lan_adapters,
         &r.wifi_adapters,
         &r.bluetooth_adapters,
         &r.usb_anomalies,

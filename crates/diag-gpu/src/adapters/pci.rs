@@ -1,6 +1,6 @@
 //! Only use properties of the present display endpoint. An upstream
 //! bridge can have different lanes or a different generation.
-use diag_model::GpuAdapterReport;
+use diag_model::{GpuAdapterReport, PcieLinkInfo};
 use windows::{
     Win32::{
         Devices::{DeviceAndDriverInstallation::*, Properties::*},
@@ -42,6 +42,49 @@ pub(super) struct Node {
     pub address: Option<Address>,
 }
 
+/// A devnode tied to a specific DXGI LUID by KMT, never by model alone.
+#[derive(Clone, Copy)]
+pub(super) struct Endpoint {
+    devinst: u32,
+    pub address: Address,
+}
+
+impl Endpoint {
+    pub fn bdf(self) -> String {
+        let Address {
+            bus,
+            device,
+            function,
+        } = self.address;
+        format!("{bus:02X}:{device:02X}.{function:X}")
+    }
+
+    pub fn link(self) -> Option<PcieLinkInfo> {
+        // A stale DEVINST after a hot-unplug must not report another endpoint.
+        if Address::from_node(self.devinst)? != self.address {
+            return None;
+        }
+        read_link(self.devinst)
+    }
+}
+
+pub(super) fn unique_endpoint(
+    nodes: &[Node],
+    node: Option<&Node>,
+    verified: bool,
+) -> Option<Endpoint> {
+    let node = node.filter(|_| verified)?;
+    let address = node.address?;
+    // The Windows address tuple here doesn't carry a PCI segment. A repeated
+    // tuple across PCI segments cannot be resolved safely by ADL or NVML.
+    let mut matches = nodes.iter().filter(|other| other.address == Some(address));
+    matches.next()?;
+    matches.next().is_none().then_some(Endpoint {
+        devinst: node.devinst,
+        address,
+    })
+}
+
 pub(super) fn for_adapter<'a>(
     nodes: &'a [Node],
     desc: &DXGI_ADAPTER_DESC1,
@@ -64,18 +107,20 @@ impl Node {
         report.instance_id = Some(self.instance_id.clone());
         report.driver_version = driver_version(self.devinst);
         report.driver_date = driver_date(self.devinst);
-        // pciprop.h, DEFINE_PCI_DEVICE_DEVPKEY: CurrentLinkSpeed,
-        // CurrentLinkWidth, MaxLinkSpeed, MaxLinkWidth respectively.
-        report.pcie_link = super::link([9, 10, 11, 12].map(|pid| {
-            let key = DEVPROPKEY {
-                fmtid: GUID::from_u128(0x3ab22e31_8264_4b4e_9af5_a8d2d8e33e62),
-                pid,
-            };
-            u8::try_from(number(self.devinst, key)?)
-                .ok()
-                .filter(|&x| x > 0)
-        }));
+        report.pcie_link = read_link(self.devinst);
     }
+}
+
+fn read_link(devinst: u32) -> Option<PcieLinkInfo> {
+    // pciprop.h, DEFINE_PCI_DEVICE_DEVPKEY: CurrentLinkSpeed,
+    // CurrentLinkWidth, MaxLinkSpeed, MaxLinkWidth respectively.
+    super::link([9, 10, 11, 12].map(|pid| {
+        let key = DEVPROPKEY {
+            fmtid: GUID::from_u128(0x3ab22e31_8264_4b4e_9af5_a8d2d8e33e62),
+            pid,
+        };
+        u8::try_from(number(devinst, key)?).ok().filter(|&x| x > 0)
+    }))
 }
 
 pub(super) fn display_nodes() -> Vec<Node> {
@@ -213,6 +258,24 @@ fn driver_date(node: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compute_endpoint_needs_a_verified_unique_address() {
+        let mut nodes = [1, 2].map(|bus| Node {
+            devinst: bus,
+            address: Address::new(bus, 4, 1),
+            instance_id: format!("display{bus}"),
+        });
+        assert!(unique_endpoint(&nodes, Some(&nodes[1]), false).is_none());
+        assert_eq!(
+            unique_endpoint(&nodes, Some(&nodes[1]), true)
+                .unwrap()
+                .bdf(),
+            "02:04.1"
+        );
+        nodes[0].address = nodes[1].address;
+        assert!(unique_endpoint(&nodes, Some(&nodes[1]), true).is_none());
+    }
 
     #[test]
     fn duplicated_boards_require_an_unambiguous_address() {

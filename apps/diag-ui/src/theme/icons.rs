@@ -64,6 +64,20 @@ pub(crate) fn glyph(p: &Painter, rect: Rect, shape: Glyph, color: Color32) {
                 line(x, 17., x, 19.6);
             }
         }
+        Glyph::Page(Page::AiGpu) => {
+            // A compact, fully connected three-layer network.
+            for x in [3.5, 20.5] {
+                for y in [7., 17.] {
+                    for v in [4., 12., 20.] {
+                        line(x, y, 12., v);
+                    }
+                    p.circle_filled(pt(x, y), 2.1 * scale, color);
+                }
+            }
+            for y in [4., 12., 20.] {
+                p.circle_filled(pt(12., y), 2.3 * scale, color);
+            }
+        }
         Glyph::Page(Page::CpuDiag) => {
             outline(3.5, 4., 20.5, 20., 3.);
             for c in [8., 12., 16.] {
@@ -162,6 +176,14 @@ pub(crate) fn glyph(p: &Painter, rect: Rect, shape: Glyph, color: Color32) {
                 (19., 12.8),
                 (23., 12.8),
             ]);
+        }
+        Glyph::Page(Page::Rma) => {
+            outline(2., 3., 22., 9., 1.5);
+            outline(2., 15., 22., 21., 1.5);
+            line(5., 6., 7., 6.);
+            line(5., 18., 7., 18.);
+            line(14., 6., 14., 17.);
+            path(&[(11., 14.), (14., 17.), (17., 14.)]);
         }
         Glyph::Page(Page::Diff) => {
             ring(5.6, 5.4, 2.55);

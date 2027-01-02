@@ -1,4 +1,5 @@
 //! Portable diagnostic jobs, cross-device event matching and report export.
+pub mod ai_gpu;
 pub mod cache_ops;
 pub mod memtest86_import;
 #[cfg(windows)]
@@ -6,6 +7,7 @@ mod ram;
 pub mod ram_export;
 #[cfg(windows)]
 pub mod ram_worker;
+pub mod rma_clone;
 
 #[cfg(windows)]
 mod benchmark;
@@ -43,6 +45,9 @@ pub use completion::should_show_completion_popup;
 pub mod completion_alert;
 mod config;
 mod display_clock;
+#[cfg(windows)]
+pub mod network_ping;
+pub mod ping_triage;
 pub mod wireless;
 pub use display_clock::DisplayClock;
 mod controller;

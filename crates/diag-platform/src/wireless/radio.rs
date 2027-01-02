@@ -19,7 +19,7 @@ use windows::{
     core::{GUID, HSTRING},
 };
 
-struct Wlan(HANDLE);
+pub(crate) struct Wlan(HANDLE);
 
 impl Drop for Wlan {
     fn drop(&mut self) {
@@ -28,7 +28,12 @@ impl Drop for Wlan {
     }
 }
 
-struct QueryData(*mut std::ffi::c_void);
+pub(crate) struct QueryData(*mut std::ffi::c_void);
+impl QueryData {
+    pub(crate) fn as_ptr(&self) -> *mut std::ffi::c_void {
+        self.0
+    }
+}
 impl Drop for QueryData {
     fn drop(&mut self) {
         // SAFETY: one release for the non-null WlanQueryInterface allocation.
@@ -37,7 +42,7 @@ impl Drop for QueryData {
 }
 
 impl Wlan {
-    fn open() -> Option<Self> {
+    pub(crate) fn open() -> Option<Self> {
         let mut handle = HANDLE::default();
         let mut version = 0;
         // SAFETY: outputs are valid and distinct; reserved must be null.
@@ -45,7 +50,11 @@ impl Wlan {
         if err == 0 { Some(Self(handle)) } else { None }
     }
 
-    fn query(&self, guid: &GUID, opcode: WLAN_INTF_OPCODE) -> Option<(QueryData, usize)> {
+    pub(crate) fn query(
+        &self,
+        guid: &GUID,
+        opcode: WLAN_INTF_OPCODE,
+    ) -> Option<(QueryData, usize)> {
         let mut len = 0;
         let mut data = std::ptr::null_mut();
         // SAFETY: active client, borrowed interface ID, two writable SDK outputs.

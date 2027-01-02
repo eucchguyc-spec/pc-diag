@@ -6,7 +6,7 @@ use diag_model::{
 };
 use diag_platform::wireless::{
     collect_live,
-    watcher::{Change, Notice, Registration},
+    watcher::{Change, Notice, Registration, poll_lan},
 };
 use std::{
     collections::VecDeque,
@@ -16,6 +16,7 @@ use std::{
 };
 
 const PERIOD: Duration = Duration::from_secs(10);
+const LAN_PERIOD: Duration = Duration::from_millis(350);
 const WINDOW: Duration = Duration::from_secs(30);
 const MAX_PENDING: usize = 32;
 
@@ -152,6 +153,7 @@ fn refresh_window(incident: &mut WirelessIncident, index: &KnownErrorsIndex, com
         (incident.timestamp_utc + radius).min(now()),
         &s.wifi,
         &s.bluetooth,
+        &s.lan,
         index,
     );
     merge_window(s, incident.timestamp_utc, found, warnings, complete);
@@ -209,6 +211,25 @@ impl Monitor<'_> {
         incident.id = NEXT.fetch_add(1, Ordering::Relaxed);
         incident.timestamp_local = local(at);
         incident.timestamp_utc = at;
+        // Enrich the original capture too. Updating an existing ID never
+        // triggers another attention callback or a second popup.
+        if incident.kind == Kind::LanLinkRestored
+            && let (Some(id), Some(ms)) = (&incident.lan_instance_id, incident.lan_recovery_ms)
+            && let Some((_, flap)) = self.pending.iter_mut().rev().find(|(_, item)| {
+                item.kind == Kind::LanLinkFlap
+                    && item.lan_recovery_ms.is_none()
+                    && item
+                        .lan_instance_id
+                        .as_ref()
+                        .is_some_and(|prior| prior.eq_ignore_ascii_case(id))
+            })
+        {
+            flap.lan_recovery_ms = Some(ms);
+            flap.detail
+                .push_str(&format!(" · {:.2} s 後恢復", ms as f64 / 1000.));
+            let updated = flap.clone();
+            self.publish(updated);
+        }
         let Some(s) = incident.snapshot.as_mut() else {
             self.publish(incident);
             return;
@@ -263,6 +284,9 @@ impl Monitor<'_> {
             r
         };
         let mut last = collect();
+        let mut lan = changes::LanEdges::default();
+        let _ = lan.observe(&last, now());
+        let mut next_lan = Instant::now() + LAN_PERIOD;
         self.publish_status(&last);
         let mut next = Instant::now() + PERIOD;
         while !stopped() {
@@ -274,7 +298,14 @@ impl Monitor<'_> {
             {
                 self.finish_one(true);
             }
-            let deadline = self.pending.front().map_or(next, |(due, _)| next.min(*due));
+            let mut deadline = self.pending.front().map_or(next, |(due, _)| next.min(*due));
+            if last
+                .lan_adapters
+                .iter()
+                .any(|a| a.online() && a.interface_luid != 0)
+            {
+                deadline = deadline.min(next_lan);
+            }
             let timeout = deadline.saturating_duration_since(Instant::now());
             let mut burst = Vec::new();
             crossbeam_channel::select_biased! {
@@ -288,7 +319,19 @@ impl Monitor<'_> {
                         && stop.recv_timeout(Duration::from_millis(100)).is_ok(){break}
                     burst.extend(changes.try_iter().take(127));
                 },
-                default(timeout)=>{if Instant::now()<next{continue}}
+                default(timeout)=>{
+                    if Instant::now()<next{
+                        if Instant::now()>=next_lan && !stopped(){
+                            poll_lan(&mut last.lan_adapters);
+                            let at=now();
+                            last.collected_at_local=local(at);
+                            self.publish_status(&last);
+                            for edge in lan.observe(&last,at){self.record(edge,at);}
+                            next_lan=Instant::now()+LAN_PERIOD;
+                        }
+                        continue;
+                    }
+                }
             }
             if stopped() {
                 break;
@@ -310,6 +353,10 @@ impl Monitor<'_> {
                     PERIOD
                 };
             self.publish_status(&current);
+            for edge in lan.observe(&current, at) {
+                self.record(edge, at);
+            }
+            next_lan = Instant::now() + LAN_PERIOD;
             if current.inventory_available {
                 for edge in changes::detect(&last, &current) {
                     self.record(edge, at);
@@ -321,13 +368,19 @@ impl Monitor<'_> {
                     current.peripherals_available = true;
                 }
                 last = current;
+            } else if current.lan_inventory_available {
+                last.lan_adapters = current.lan_adapters;
+                last.lan_inventory_available = true;
             }
             for n in burst {
                 let (kind, label, guid) = match n.change {
                     Change::WifiDisconnected(g) => (Kind::WifiDisconnected, "Wi-Fi 連線中斷", g),
                     Change::WifiConnected(g) => (Kind::WifiConnected, "Wi-Fi 已連線", g),
                     Change::InterfaceRemoved(g) => (Kind::Status, "WLAN 介面移除", g),
-                    Change::Pnp | Change::PnpRemoval | Change::InterfaceArrived => continue,
+                    Change::Pnp
+                    | Change::PnpRemoval
+                    | Change::InterfaceArrived
+                    | Change::Radio(..) => continue,
                 };
                 self.record(
                     WirelessIncident {
@@ -349,6 +402,42 @@ impl Monitor<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconnection_enriches_the_matching_capture_without_a_second_alarm() {
+        let ctrl = DiagController::new(Default::default(), crate::PortablePaths::new("unused"));
+        let out = Mutex::new(Inbox::default());
+        let mut state = Monitor {
+            controller: &ctrl,
+            out: &out,
+            attention: &|| panic!("unexpected repeat alert"),
+            pending: ["A", "B"]
+                .into_iter()
+                .map(|id| {
+                    (
+                        Instant::now(),
+                        WirelessIncident {
+                            kind: Kind::LanLinkFlap,
+                            lan_instance_id: Some(id.into()),
+                            ..Default::default()
+                        },
+                    )
+                })
+                .collect(),
+        };
+        state.record(
+            WirelessIncident {
+                kind: Kind::LanLinkRestored,
+                lan_instance_id: Some("a".into()),
+                lan_recovery_ms: Some(2000),
+                ..Default::default()
+            },
+            now(),
+        );
+        assert_eq!(state.pending[0].1.lan_recovery_ms, Some(2000));
+        assert!(state.pending[0].1.detail.contains("2.00 s"));
+        assert_eq!(state.pending[1].1.lan_recovery_ms, None);
+    }
     #[test]
     fn same_id_gets_pre_and_post_trigger_events_inclusive_without_duplicates() {
         let at = DateTime::<Utc>::UNIX_EPOCH;

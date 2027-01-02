@@ -78,10 +78,14 @@ fn frame(ctx: &Context, s: &mut State, events: Vec<Event>) -> egui::FullOutput {
 }
 
 #[test]
-fn details_opens_the_right_storage_subtab_and_closes() {
-    for (lang, tab) in [
-        (Lang::Zh, NavTab::StorageBenchmark),
-        (Lang::En, NavTab::StorageScan),
+fn details_opens_the_right_page_or_storage_subtab_and_closes() {
+    for (lang, tab, page) in [
+        (Lang::Zh, NavTab::StorageBenchmark, Page::Storage),
+        (Lang::En, NavTab::StorageScan, Page::Storage),
+        (Lang::Zh, NavTab::AiGpu, Page::AiGpu),
+        (Lang::En, NavTab::AiGpu, Page::AiGpu),
+        (Lang::Zh, NavTab::Ping, Page::Wireless),
+        (Lang::En, NavTab::Ping, Page::Wireless),
     ] {
         let ctx = Context::default();
         crate::theme::install(&ctx);
@@ -122,11 +126,14 @@ fn details_opens_the_right_storage_subtab_and_closes() {
             );
         }
         assert!(!s.completion.visible());
+        // Page changes are dispatched after drawing. This harness only
+        // renders the modal, so consume its queued destination explicitly.
+        let [Action::Go(target, None)] = s.actions.as_slice() else {
+            panic!("missing details navigation");
+        };
+        assert_eq!(*target, page);
+        s.page = *target;
         assert!(at_target(&s, tab));
-        assert!(matches!(
-            s.actions.as_slice(),
-            [Action::Go(Page::Storage, None)]
-        ));
     }
 }
 

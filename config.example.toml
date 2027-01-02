@@ -74,3 +74,30 @@ language = "zh-Hant"
 width = 1320.0
 height = 860.0
 maximized = false
+[ai_gpu_test]
+# No device selection is persisted. A fresh enumeration binds the selected LUIDs.
+mode = "SingleOrIndependent"
+vram_pct = 85
+fp16_ratio_pct = 20
+duration_secs = 180
+size_mb = 256
+abort_on_sdc = true
+core_enabled = true
+max_core_temp_c = 88.0
+vram_enabled = true
+max_vram_or_hotspot_temp_c = 102.0
+per_gpu_enabled = false
+max_per_gpu_watts = 350.0
+total_enabled = false
+max_total_gpu_watts = 650.0
+trip_hold_secs = 2.0
+hysteresis_c = 8.0
+on_trip = "AbortOnTrip"
+
+[ping_test]
+interval_ms = 200
+spike_delta_ms = 40.0
+public_target = "1.1.1.1"
+max_ring_samples = 18000
+# custom_game_target = "game.example.com"
+# gateway_override = "192.168.1.1"

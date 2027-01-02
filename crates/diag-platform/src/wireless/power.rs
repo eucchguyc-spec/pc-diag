@@ -102,7 +102,7 @@ fn plan(aspm: bool, indexes: [Option<u32>; 2]) -> Item {
             "PCIe 連結狀態電源管理",
             text,
             level,
-            "PCIe 省電可能影響無線網卡喚醒，可對照睡眠或閒置後的失聯時間。",
+            "PCIe 省電可能影響有線及無線網卡喚醒，可對照睡眠或閒置後的失聯時間。",
         )
     } else {
         item(
@@ -190,6 +190,51 @@ fn bluetooth(start: &str) -> Item {
     )
 }
 
+pub(super) fn lan(
+    name: &str,
+    switches: [Option<u32>; 6],
+    flags: Option<u32>,
+) -> (Option<bool>, [Item; 2]) {
+    let enabled = |values: &[Option<u32>]| {
+        let mut values = values.iter().flatten().peekable();
+        values.peek()?;
+        Some(values.any(|v| *v != 0))
+    };
+    let names = [
+        "EEE",
+        "*EEE",
+        "EEELinkAdvertisement",
+        "EnableGreenEthernet",
+        "GigaLite",
+        "PowerSavingMode",
+    ];
+    let fields = names
+        .into_iter()
+        .zip(switches)
+        .filter_map(|(key, v)| Some(format!("{key}={}", v?)))
+        .collect::<Vec<_>>();
+    let power = item(
+        "lan_eee",
+        &format!("LAN · EEE / Green Ethernet · {name}"),
+        if fields.is_empty() {
+            "Unknown".into()
+        } else {
+            fields.join(" · ")
+        },
+        match enabled(&switches) {
+            Some(true) => Risk::Warning,
+            Some(false) => Risk::Ok,
+            None => Risk::Unknown,
+        },
+        "Intel I225/I226-V 或 Realtek 2.5G 網卡如有間歇斷流或跳 Ping，可逐項比較關閉已啟用的省電功能前後差異。",
+    );
+    let mut pnp = device_power(&[(name.into(), flags)]);
+    pnp.key = "lan_pnp_capabilities".into();
+    pnp.label = "LAN · PnPCapabilities".into();
+    // Green Ethernet and GigaLite warrant inspection, but neither proves EEE.
+    (enabled(&switches[..3]), [power, pnp])
+}
+
 pub(super) fn audit(devices: &[(String, Option<u32>)], service_start: &str) -> Vec<Item> {
     let scheme = active_scheme();
     let hiberboot = dword(
@@ -216,6 +261,22 @@ pub(super) fn audit(devices: &[(String, Option<u32>)], service_start: &str) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wired_savings_require_an_observed_switch() {
+        let (eee, details) = lan("2.5G", [None; 6], None);
+        assert!(eee.is_none());
+        assert!(details.iter().all(|d| d.risk_level == Risk::Unknown));
+        for i in 0..6 {
+            let mut switches = [None; 6];
+            switches[i] = Some(1);
+            let (eee, items) = lan("2.5G", switches, Some(0));
+            assert_eq!(eee, (i < 3).then_some(true));
+            assert!(items.iter().all(|x| x.risk_level == Risk::Warning));
+        }
+        let (eee, details) = lan("2.5G", [Some(0); 6], Some(0x18));
+        assert_eq!(eee, Some(false));
+        assert!(details.iter().all(|d| d.risk_level == Risk::Ok));
+    }
     #[test]
     fn missing_or_partial_values_do_not_turn_into_pass_or_warning() {
         assert_eq!(fast_startup(None).risk_level, Risk::Unknown);

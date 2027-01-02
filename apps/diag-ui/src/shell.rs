@@ -21,7 +21,7 @@ mod quick;
 pub(crate) use quick::{Navigation, panel as quick_panel, pressed, shortcuts};
 // The first row stands alone. The rail uses the same section boundaries
 // as the expanded sidebar, replacing each heading with a short rule.
-const SECTIONS: [(&str, &str, &[Page]); 4] = [
+const SECTIONS: [(&str, &str, &[Page]); 5] = [
     ("", "", &[Page::Overview]),
     (
         "紀錄與比對",
@@ -43,8 +43,9 @@ const SECTIONS: [(&str, &str, &[Page]); 4] = [
     (
         "效能與壓力測試",
         "PERFORMANCE & STRESS",
-        &[Page::CpuDiag, Page::Ram, Page::Session],
+        &[Page::CpuDiag, Page::Ram, Page::AiGpu, Page::Session],
     ),
+    ("RMA 工具", "RMA TOOLS", &[Page::Rma]),
 ];
 
 #[cfg(test)]
@@ -101,14 +102,16 @@ fn caption(page: Page, l: Lang) -> &'static str {
         Page::Timeline => l.t("統一時間軸", "Timeline"),
         Page::Sensors => l.t("硬體監控", "Sensors"),
         Page::Devices => l.t("裝置與驅動", "Devices"),
-        Page::Wireless => l.t("網絡與藍牙", "Wireless & BT"),
+        Page::Wireless => l.t("網絡與藍牙", "Network & BT"),
         Page::CpuDiag => l.t("CPU 縮缸檢測", "CPU stability"),
         Page::Ram => l.t("記憶體測試", "RAM test"),
+        Page::AiGpu => l.t("Local AI 顯卡測試", "Local AI GPU"),
         Page::Storage => l.t("儲存裝置", "Storage"),
         Page::Gpu => l.t("顯卡與螢幕", "GPU & Display"),
         Page::Platform => l.t("平台與韌體", "Platform & Firmware"),
         Page::Session => l.t("FPS 錄製", "FPS Session"),
         Page::Diff => l.t("快照比較", "Snapshot Diff"),
+        Page::Rma => l.t("系統複製與遷移", "Clone & migrate"),
     }
 }
 
@@ -186,14 +189,14 @@ fn navigation(ui: &mut Ui, s: &mut State, rail: bool) {
     let heading = if rail {
         if short { 12. } else { 20. }
     } else {
-        (26. + (bounds.height() - 560.) * 0.055).clamp(26., 42.)
+        (20. + (bounds.height() - 560.) * 0.065).clamp(20., 42.)
     };
     let rows = SECTIONS
         .iter()
         .map(|(_, _, pages)| pages.len())
         .sum::<usize>();
-    let available = switch_top - 49. - top - heading * (SECTIONS.len() - 1) as f32;
-    let h = (available / rows as f32 - gap).floor().clamp(23., 34.);
+    let available = switch_top - 42. - top - heading * (SECTIONS.len() - 1) as f32;
+    let h = (available / rows as f32 - gap).floor().clamp(20., 34.);
     for (zh, en, pages) in SECTIONS {
         if !zh.is_empty() {
             if rail {
@@ -593,6 +596,10 @@ fn job_name(job: Job, l: Lang) -> &'static str {
         Job::Benchmark => l.t("測速中", "Benchmarking"),
         Job::CpuDiag => l.t("CPU 檢測中", "CPU testing"),
         Job::Ram => l.t("RAM 測試中", "RAM testing"),
+        Job::AiGpu => l.t("Local AI 顯卡測試", "Local AI GPU"),
+        Job::Ping => l.t("跳 Ping 測試", "Ping spikes"),
+        Job::Rma => l.t("系統複製與遷移", "Clone & migrate"),
+        Job::RmaSetup => l.t("RMA · 準備中", "RMA · Preparing"),
         Job::Session => l.t("錄製中", "Recording"),
         Job::SelfTest => l.t("磁碟自檢", "Self-test"),
         Job::Load => l.t("讀取中", "Loading"),
@@ -727,6 +734,9 @@ fn running_page(job: Option<Job>) -> Option<Page> {
     match job? {
         Job::CpuDiag => Some(Page::CpuDiag),
         Job::Ram => Some(Page::Ram),
+        Job::AiGpu => Some(Page::AiGpu),
+        Job::Ping => Some(Page::Wireless),
+        Job::Rma | Job::RmaSetup => Some(Page::Rma),
         Job::Scan | Job::Benchmark | Job::SelfTest => Some(Page::Storage),
         Job::Session => Some(Page::Session),
         Job::Diff => Some(Page::Diff),
@@ -747,6 +757,9 @@ fn progress(s: &State) -> Option<f32> {
         }
         Job::Benchmark => s.bench_progress.as_ref()?.progress_pct / 100.,
         Job::Ram => f64::from(s.ram.progress.as_ref()?.fraction),
+        Job::AiGpu => s.ai_gpu.fraction()?,
+        Job::Ping => s.ping.fraction()?,
+        Job::Rma => f64::from(s.rma.progress.as_ref()?.percent) / 100.,
         Job::CpuDiag => {
             let r = s.cpu.progress.as_deref()?;
             if r.estimated_total_secs == 0 {
@@ -765,6 +778,7 @@ fn activity(ui: &mut Ui, s: &mut State, right: &mut f32, y: f32) {
     };
     let on_page = page == s.page
         && match s.job {
+            Some(Job::Ping) => s.wireless.on_ping(),
             Some(Job::Scan) => !s.bench_tab,
             Some(Job::Benchmark) => s.bench_tab,
             _ => true,
@@ -779,6 +793,9 @@ fn activity(ui: &mut Ui, s: &mut State, right: &mut f32, y: f32) {
         Some(Job::Benchmark) => Some(Action::StopBenchmark),
         Some(Job::CpuDiag) => Some(Action::StopCpu),
         Some(Job::Ram) => Some(Action::StopRam),
+        Some(Job::AiGpu) => Some(Action::StopAiGpu),
+        Some(Job::Ping) => Some(Action::StopPing),
+        Some(Job::Rma) => Some(Action::StopRma),
         _ => None,
     };
     if let Some(stop) = stop {
@@ -805,6 +822,9 @@ fn activity(ui: &mut Ui, s: &mut State, right: &mut f32, y: f32) {
     if cmd.show(ui, slot, false).clicked() {
         if page == Page::Storage {
             s.bench_tab = s.job == Some(Job::Benchmark);
+        }
+        if s.job == Some(Job::Ping) {
+            s.wireless.open_ping();
         }
         s.send(Action::Go(page, None));
     }

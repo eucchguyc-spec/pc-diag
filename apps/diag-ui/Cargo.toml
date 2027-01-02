@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Optional standard-token desktop for network diagnostics. The normal
+# release retains its existing administrator manifest.
+standard-user = []
+
 # Keep the UAC-linked GUI binary out of both test profiles.
 [[bin]]
 name = "diag-ui"

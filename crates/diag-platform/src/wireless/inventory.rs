@@ -1,9 +1,10 @@
 //! Setup classes without DIGCF_PRESENT retain disconnected controllers. USB is
 //! also visited as a bus so a failing unclassified descriptor isn't lost.
-use super::power;
+use super::{lan, power};
 use crate::devices::{driver_date, dword, is_present, parse_usb_device_detail, string};
 use diag_model::{
-    UsbAnomalyDevice, WirelessAdapterInfo as Adapter, WirelessDiagnosticsReport as Report,
+    LanAdapterInfo, UsbAnomalyDevice, WirelessAdapterInfo as Adapter,
+    WirelessDiagnosticsReport as Report,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use windows::{
@@ -52,7 +53,15 @@ impl Key {
         String::from_utf16(data.strip_suffix(&[0])?).ok()
     }
     fn number(&self, name: PCWSTR) -> Option<u32> {
-        power::dword(self.0, PCWSTR::null(), name).or_else(|| self.text(name)?.trim().parse().ok())
+        power::dword(self.0, PCWSTR::null(), name).or_else(|| {
+            let text = self.text(name)?;
+            let text = text.trim();
+            if let Some(hex) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+                u32::from_str_radix(hex, 16).ok()
+            } else {
+                text.parse().ok()
+            }
+        })
     }
 }
 
@@ -330,9 +339,61 @@ impl Scan {
             k.number(w!("*IfType")) == Some(71)
                 || matches!(k.number(w!("*PhysicalMediaType")), Some(1 | 9))
         });
-        if net && !wifi(&key, &description, &service, wireless_medium)
-            || bt && !bluetooth(&key, &service, &description)
-        {
+        if net && !wifi(&key, &description, &service, wireless_medium) {
+            let (vid, pid) = identifiers(&key);
+            let guid = driver.as_ref().and_then(|k| k.text(w!("NetCfgInstanceId")));
+            let ethernet = driver.as_ref().is_some_and(|k| {
+                k.number(w!("*IfType")) == Some(6) || k.number(w!("*PhysicalMediaType")) == Some(14)
+            });
+            let base = LanAdapterInfo {
+                instance_id: id.clone(),
+                name: name.clone(),
+                is_present: present,
+                cm_prob_code: code,
+                ..Default::default()
+            };
+            if !wireless_medium
+                && let Some(mut a) = lan::adapter(
+                    base,
+                    guid.as_deref(),
+                    ethernet,
+                    &description,
+                    &service,
+                    vid.as_deref(),
+                    pid.as_deref(),
+                )
+            {
+                if self.full {
+                    a.driver_provider = string(dev, DEVPKEY_Device_DriverProvider);
+                    a.driver_version = string(dev, DEVPKEY_Device_DriverVersion);
+                    a.driver_date = driver_date(dev);
+                    if a.online() {
+                        // DIREG_DRV is this node's exact Class\{NET}\XXXX key,
+                        // opened with KEY_QUERY_VALUE only, including USB adapters.
+                        let switches = [
+                            w!("EEE"),
+                            w!("*EEE"),
+                            w!("EEELinkAdvertisement"),
+                            w!("EnableGreenEthernet"),
+                            w!("GigaLite"),
+                            w!("PowerSavingMode"),
+                        ]
+                        .map(|k| driver.as_ref().and_then(|d| d.number(k)));
+                        let (eee, items) =
+                            power::lan(name, switches, node.power_flags(driver.as_ref()));
+                        a.eee_enabled = eee;
+                        report.power_audit.extend(items);
+                    }
+                }
+                report.lan_adapters.push(a);
+                return Some(());
+            }
+            if desc.is_none() && friendly.is_none() && service.is_empty() && present {
+                return None;
+            }
+            return Some(());
+        }
+        if bt && !bluetooth(&key, &service, &description) {
             if desc.is_none() && friendly.is_none() && service.is_empty() && present {
                 return None;
             }
@@ -442,7 +503,12 @@ pub(super) fn scan(report: &mut Report, full: bool) -> Vec<(String, Option<u32>)
         ("USB bus", None),
     ] {
         let reason = match scan.class(report, class) {
-            Ok(0) => continue,
+            Ok(0) => {
+                if label == "Net" {
+                    report.lan_inventory_available = true;
+                }
+                continue;
+            }
             Ok(count) => format!("{count} 個節點無法判讀"),
             Err(err) => err,
         };
@@ -465,6 +531,12 @@ pub(super) fn scan(report: &mut Report, full: bool) -> Vec<(String, Option<u32>)
                 .then_with(|| a.instance_id.cmp(&b.instance_id))
         });
     }
+    report.lan_adapters.sort_by(|a, b| {
+        b.is_present
+            .cmp(&a.is_present)
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.instance_id.cmp(&b.instance_id))
+    });
     report.usb_anomalies.sort_by_key(|p| {
         (
             !p.descriptor_failure,
@@ -473,6 +545,26 @@ pub(super) fn scan(report: &mut Report, full: bool) -> Vec<(String, Option<u32>)
         )
     });
     scan.settings
+}
+
+/// One-time power evidence for the exact route chosen by the ping engine.
+/// Do not enumerate USB, Bluetooth, event logs or the power plan here.
+pub fn lan_eee_enabled(luid: u64) -> Option<bool> {
+    if luid == 0 {
+        return None;
+    }
+    let mut scan = Scan {
+        full: true,
+        ..Default::default()
+    };
+    let mut report = Report::default();
+    scan.class(&mut report, Some(&GUID_DEVCLASS_NET)).ok()?;
+    let mut found = report
+        .lan_adapters
+        .iter()
+        .filter(|a| a.interface_luid == luid && a.online());
+    let value = found.next()?.eee_enabled?;
+    found.next().is_none().then_some(value)
 }
 
 #[cfg(test)]

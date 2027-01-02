@@ -109,6 +109,7 @@ fn enumerate_on(factory: &IDXGIFactory1, warnings: &mut Vec<String>) -> Vec<Phys
             Physical {
                 report,
                 address,
+                endpoint: pci::unique_endpoint(&nodes, node, verified),
                 verified,
                 indirect: driver.indirect,
             },
@@ -140,6 +141,7 @@ pub(crate) fn collect(warnings: &mut Vec<String>, with_telemetry: bool) -> Vec<G
 struct Physical {
     report: GpuAdapterReport,
     address: Option<pci::Address>,
+    endpoint: Option<pci::Endpoint>,
     verified: bool,
     indirect: bool,
 }
@@ -282,6 +284,7 @@ mod tests {
                 ..Default::default()
             },
             address: None,
+            endpoint: None,
             indirect,
             verified,
         };

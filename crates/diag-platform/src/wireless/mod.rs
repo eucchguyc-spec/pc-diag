@@ -2,6 +2,10 @@
 mod inventory;
 mod power;
 mod radio;
+pub(crate) use radio::Wlan;
+mod lan;
+pub use inventory::lan_eee_enabled;
+pub use lan::{is_physical_lan, lan_mib};
 pub mod watcher;
 
 use diag_model::WirelessDiagnosticsReport as Report;
@@ -26,7 +30,9 @@ fn collect(full: bool) -> Report {
     }
     let settings = inventory::scan(&mut report, full);
     if full {
-        report.power_audit = power::audit(&settings, &report.bthserv_start_type);
+        report
+            .power_audit
+            .extend(power::audit(&settings, &report.bthserv_start_type));
     }
     radio::enrich(&mut report, full);
     report

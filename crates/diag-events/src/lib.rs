@@ -15,7 +15,7 @@ pub use devices::{UsbPnpEvidence, collect_recent_usb_pnp_anomalies};
 pub use event_slice::{EventSliceError, export_event_slice_evtx};
 pub use event_slice::{build_event_xpath, strip_extended_prefix, valid_channel};
 #[cfg(windows)]
-pub use eventlog::native::WheaSubscription;
+pub use eventlog::native::{WheaSubscription, visit_recent as visit_recent_channel_xml};
 mod timeline;
 pub use timeline::{
     ActivityLog, build_unified_timeline, classify_shutdown_origin, collect_activity,

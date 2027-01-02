@@ -198,12 +198,14 @@ fn events(
     end: DateTime<Utc>,
     wifi: &[Adapter],
     bt: &[Adapter],
+    lan: &[diag_model::LanAdapterInfo],
     index: &KnownErrorsIndex,
 ) -> (Vec<WirelessEventRecord>, Vec<String>) {
     let ids: Vec<_> = wifi
         .iter()
         .chain(bt)
         .map(|a| a.instance_id.as_str())
+        .chain(lan.iter().map(|a| a.instance_id.as_str()))
         .collect();
     let (raw, warnings) = diag_events::wireless::collect(start, end, &ids);
     let records = raw
@@ -241,10 +243,14 @@ impl DiagController {
             at,
             &r.wifi_adapters,
             &r.bluetooth_adapters,
+            &r.lan_adapters,
             &self.known_errors_snapshot(),
         );
         r.recent_events = recent;
         r.warnings.extend(warnings);
+        for a in r.lan_adapters.iter().filter(|a| a.is_speed_degraded) {
+            r.warnings.push(format!("LAN_SPEED_100_MBPS · {} · {} Mbps · 請核對 Cat5e / Cat6 線材、水晶頭及路由器埠速率。",a.name,a.link_speed_mbps.unwrap_or_default()));
+        }
         r.quadrant = evaluate_wireless_quadrant(&r);
         if !r.inventory_available {
             r.quadrant.headline = "無法讀取完整裝置清單 · 暫不判定硬件失聯".into();

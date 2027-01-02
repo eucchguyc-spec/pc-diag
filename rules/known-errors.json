@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "db_version": 2026123101,
+  "db_version": 2027010201,
   "entries": [
     {
       "id": "win-pnp-code-43-usb",
@@ -691,6 +691,269 @@
       "updated_at": "2026-12-31"
     },
     {
+      "id": "lan-e2fexpress-27",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 27,
+        "keyword_contains": "e2fexpress"
+      },
+      "severity": "warning",
+      "title": "Intel I225-V / I226-V 2.5G 鏈路中斷",
+      "spec": "e2fexpress 27 記錄乙太網絡鏈路中斷。核對是否在休眠、重新啟動或拔線期間發生。",
+      "causes": [
+        "網線或埠接觸不良",
+        "EEE 省電協商",
+        "驅動或 NVM 版本相容性"
+      ],
+      "check": "核對網卡型號與事件 32 的恢復時間。比較關閉 EEE、替換線材和改用 1 Gbps 的結果，並核對主機板廠商提供的 NVM 及驅動更新。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-e2fexpress-32",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 32,
+        "keyword_contains": "e2fexpress"
+      },
+      "severity": "info",
+      "title": "Intel I225-V / I226-V 2.5G 鏈路恢復",
+      "spec": "e2fexpress 32 記錄有線網絡恢復連接。",
+      "causes": [
+        "開機或由休眠恢復",
+        "重新協商速度"
+      ],
+      "check": "如接續同一介面的事件 27，核對中斷時間、協商速率及 MIB 計數。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-e2fnexpress-27",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 27,
+        "keyword_contains": "e2fnexpress"
+      },
+      "severity": "warning",
+      "title": "Intel I225-V / I226-V 2.5G 鏈路中斷",
+      "spec": "e2fnexpress 27 記錄乙太網絡鏈路中斷。核對是否在休眠、重新啟動或拔線期間發生。",
+      "causes": [
+        "網線或埠接觸不良",
+        "EEE 省電協商",
+        "驅動或 NVM 版本相容性"
+      ],
+      "check": "核對網卡型號與事件 32 的恢復時間。比較關閉 EEE、替換線材和改用 1 Gbps 的結果，並核對主機板廠商提供的 NVM 及驅動更新。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-e2fnexpress-32",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 32,
+        "keyword_contains": "e2fnexpress"
+      },
+      "severity": "info",
+      "title": "Intel I225-V / I226-V 2.5G 鏈路恢復",
+      "spec": "e2fnexpress 32 記錄有線網絡恢復連接。",
+      "causes": [
+        "開機或由休眠恢復",
+        "重新協商速度"
+      ],
+      "check": "如接續同一介面的事件 27，核對中斷時間、協商速率及 MIB 計數。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-e1dexpress-27",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 27,
+        "keyword_contains": "e1dexpress"
+      },
+      "severity": "warning",
+      "title": "Intel Ethernet 鏈路中斷",
+      "spec": "e1dexpress 27 記錄乙太網絡鏈路中斷。核對是否在休眠、重新啟動或拔線期間發生。",
+      "causes": [
+        "網線或埠接觸不良",
+        "EEE 省電協商",
+        "驅動或 NVM 版本相容性"
+      ],
+      "check": "核對網卡型號與事件 32 的恢復時間。比較關閉 EEE、替換線材和改用 1 Gbps 的結果，並核對主機板廠商提供的 NVM 及驅動更新。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-e1dexpress-32",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 32,
+        "keyword_contains": "e1dexpress"
+      },
+      "severity": "info",
+      "title": "Intel Ethernet 鏈路恢復",
+      "spec": "e1dexpress 32 記錄有線網絡恢復連接。",
+      "causes": [
+        "開機或由休眠恢復",
+        "重新協商速度"
+      ],
+      "check": "如接續同一介面的事件 27，核對中斷時間、協商速率及 MIB 計數。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-e1rexpress-27",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 27,
+        "keyword_contains": "e1rexpress"
+      },
+      "severity": "warning",
+      "title": "Intel Ethernet 鏈路中斷",
+      "spec": "e1rexpress 27 記錄乙太網絡鏈路中斷。核對是否在休眠、重新啟動或拔線期間發生。",
+      "causes": [
+        "網線或埠接觸不良",
+        "EEE 省電協商",
+        "驅動或 NVM 版本相容性"
+      ],
+      "check": "核對網卡型號與事件 32 的恢復時間。比較關閉 EEE、替換線材和改用 1 Gbps 的結果，並核對主機板廠商提供的 NVM 及驅動更新。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-e1rexpress-32",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "event_id": 32,
+        "keyword_contains": "e1rexpress"
+      },
+      "severity": "info",
+      "title": "Intel Ethernet 鏈路恢復",
+      "spec": "e1rexpress 32 記錄有線網絡恢復連接。",
+      "causes": [
+        "開機或由休眠恢復",
+        "重新協商速度"
+      ],
+      "check": "如接續同一介面的事件 27，核對中斷時間、協商速率及 MIB 計數。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-rt640x64-link",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "keyword_contains": "rt640x64"
+      },
+      "severity": "warning",
+      "title": "Realtek 1G / 2.5G 乙太網絡異常排查",
+      "spec": "rt640x64 的事件編號會因驅動版本而異。請核對事件原文，分辨鏈路中斷、控制器重設及正常啟停。",
+      "causes": [
+        "網線或埠接觸不良",
+        "Green Ethernet 或 EEE",
+        "驅動重設"
+      ],
+      "check": "對照 NDIS 10400 和哨兵的鏈路狀態，檢查線材及路由器埠。比較停用 EEE 或 Green Ethernet 前後，並核對廠商提供的驅動。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-rt25cx21-link",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "keyword_contains": "rt25cx21"
+      },
+      "severity": "warning",
+      "title": "Realtek 1G / 2.5G 乙太網絡異常排查",
+      "spec": "rt25cx21 的事件編號會因驅動版本而異。請核對事件原文，分辨鏈路中斷、控制器重設及正常啟停。",
+      "causes": [
+        "網線或埠接觸不良",
+        "Green Ethernet 或 EEE",
+        "驅動重設"
+      ],
+      "check": "對照 NDIS 10400 和哨兵的鏈路狀態，檢查線材及路由器埠。比較停用 EEE 或 Green Ethernet 前後，並核對廠商提供的驅動。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-rtcx21x64-link",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "keyword_contains": "rtcx21x64"
+      },
+      "severity": "warning",
+      "title": "Realtek 1G / 2.5G 乙太網絡異常排查",
+      "spec": "rtcx21x64 的事件編號會因驅動版本而異。請核對事件原文，分辨鏈路中斷、控制器重設及正常啟停。",
+      "causes": [
+        "網線或埠接觸不良",
+        "Green Ethernet 或 EEE",
+        "驅動重設"
+      ],
+      "check": "對照 NDIS 10400 和哨兵的鏈路狀態，檢查線材及路由器埠。比較停用 EEE 或 Green Ethernet 前後，並核對廠商提供的驅動。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-rt68cx21x64-link",
+      "domain": "event",
+      "match_criteria": {
+        "event_channel": "System",
+        "keyword_contains": "rt68cx21x64"
+      },
+      "severity": "warning",
+      "title": "Realtek 1G / 2.5G 乙太網絡異常排查",
+      "spec": "rt68cx21x64 的事件編號會因驅動版本而異。請核對事件原文，分辨鏈路中斷、控制器重設及正常啟停。",
+      "causes": [
+        "網線或埠接觸不良",
+        "Green Ethernet 或 EEE",
+        "驅動重設"
+      ],
+      "check": "對照 NDIS 10400 和哨兵的鏈路狀態，檢查線材及路由器埠。比較停用 EEE 或 Green Ethernet 前後，並核對廠商提供的驅動。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
+      "id": "lan-speed-100-mbps",
+      "domain": "device",
+      "match_criteria": {
+        "keyword_contains": "LAN_SPEED_100_MBPS"
+      },
+      "severity": "warning",
+      "title": "有線網卡協商至 100 Mbps 或以下",
+      "spec": "支援至少 1 Gbps 的介面已連線，但當前協商速率只有 100 Mbps 或以下。",
+      "causes": [
+        "對端只支援百兆",
+        "線材或水晶頭接觸不良",
+        "省電或埠速率限制"
+      ],
+      "check": "檢查 Cat5e/Cat6 網線及水晶頭，換用確認支援千兆的路由器埠，核對兩端自動協商設定。",
+      "source": "curated",
+      "needs_review": false,
+      "updated_at": "2027-01-02"
+    },
+    {
       "id": "ndis-10400",
       "domain": "event",
       "match_criteria": {
@@ -705,10 +968,10 @@
         "網卡未回應",
         "驅動要求重設硬體"
       ],
-      "check": "先用事件內的介面名稱比對實際裝置，再檢查重置原因和重複次數。",
+      "check": "按事件內的介面名稱核對 LAN 或 Wi-Fi，檢查驅動、省電及同期 PCIe WHEA 17。請先匹配裝置，再判斷是否有關。",
       "source": "curated",
       "needs_review": false,
-      "updated_at": "2026-12-31"
+      "updated_at": "2027-01-02"
     },
     {
       "id": "win-pnp-code-45",

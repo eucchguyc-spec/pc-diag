@@ -177,6 +177,50 @@ impl UiPreferences {
 }
 
 impl DiagController {
+    pub fn save_ping(&self, cfg: &diag_model::PingTestConfig) -> io::Result<TaskHandle> {
+        cfg.validate()?;
+        let cfg = cfg.clone();
+        let paths = self.paths.clone();
+        TaskHandle::start("diag-ping-settings", move |_, _| {
+            edit(&writer(), &paths, "ping_test", |table| {
+                assign(table, "interval_ms", i64::from(cfg.interval_ms));
+                assign(table, "spike_delta_ms", cfg.spike_delta_ms);
+                assign(table, "max_ring_samples", cfg.max_ring_samples as i64);
+                assign(table, "public_target", cfg.public_target);
+                for (key, value) in [
+                    ("gateway_override", cfg.gateway_override),
+                    ("custom_game_target", cfg.custom_game_target),
+                ] {
+                    if let Some(v) = value {
+                        assign(table, key, v);
+                    } else {
+                        table.remove(key);
+                    }
+                }
+            })?;
+            Ok(DiagEvent::Done)
+        })
+    }
+    pub fn save_ai_gpu(&self, cfg: &diag_model::AiGpuConfig) -> io::Result<TaskHandle> {
+        cfg.validate()?;
+        let paths = self.paths.clone();
+        let mut config = cfg.clone();
+        config.fp16_ratio_pct = config.fp16_ratio_pct.min(100);
+        TaskHandle::start("diag-ai-gpu-settings", move |_, _| {
+            let fields = toml::to_string(&config)
+                .map_err(invalid)?
+                .parse::<DocumentMut>()
+                .map_err(invalid)?;
+            edit(&writer(), &paths, "ai_gpu_test", |table| {
+                for (key, item) in fields.iter() {
+                    if let Some(value) = item.as_value() {
+                        assign(table, key, value.clone());
+                    }
+                }
+            })?;
+            Ok(DiagEvent::Done)
+        })
+    }
     /// Called off the UI thread. Migrate the old key in the same atomic edit
     /// so a saved switch can never be shadowed by an earlier preference.
     pub fn save_pawnio_auto_enable(&self, enabled: bool) -> io::Result<()> {

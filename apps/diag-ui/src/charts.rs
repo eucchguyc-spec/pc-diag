@@ -65,7 +65,13 @@ fn stat(ui: &mut Ui, label: &str, value: &str, color: Color32) {
     });
 }
 
-fn fitted(p: &egui::Painter, rect: egui::Rect, text: &str, font: egui::FontId, color: Color32) {
+pub(crate) fn fitted(
+    p: &egui::Painter,
+    rect: egui::Rect,
+    text: &str,
+    font: egui::FontId,
+    color: Color32,
+) {
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap.max_rows = 1;
     job.wrap.max_width = rect.width().max(1.);

@@ -15,6 +15,14 @@ use std::{
 
 #[derive(Debug)]
 pub enum DiagEvent {
+    PingProgress(Arc<diag_model::PingTestReport>),
+    PingReport(Arc<diag_model::PingTestReport>),
+    AiGpuProgress(Box<diag_model::AiGpuReport>),
+    AiGpuReport(Box<diag_model::AiGpuReport>),
+    RmaDisks(Vec<diag_model::RmaDiskInfo>),
+    RmaProgress(Box<diag_model::RmaCloneProgress>),
+    RmaReport(Box<diag_model::RmaCloneReport>),
+    RmaPicked(diag_model::RmaPathKind, std::path::PathBuf),
     WirelessInspected(Arc<diag_model::WirelessDiagnosticsReport>),
     WirelessStatus(Arc<diag_model::WirelessDiagnosticsReport>),
     WirelessIncident(Arc<diag_model::WirelessIncident>),

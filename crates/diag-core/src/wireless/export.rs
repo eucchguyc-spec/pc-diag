@@ -182,10 +182,69 @@ fn events(
     )
 }
 
+fn lan_table(out: &mut dyn Write, adapters: &[diag_model::LanAdapterInfo]) -> io::Result<()> {
+    table(
+        out,
+        "有線網卡 (LAN)",
+        [
+            "名稱",
+            "狀態",
+            "Code",
+            "LUID",
+            "Mbps / 最大",
+            "協商降速",
+            "錯誤 In/Out",
+            "丟棄 In/Out",
+            "Bytes Rx/Tx",
+            "VID:PID",
+            "晶片",
+            "驅動商",
+            "版本",
+            "日期",
+            "執行個體",
+        ],
+        adapters.iter().map(|a| {
+            let m = a.mib_counters;
+            let counts = |x, y| {
+                if a.mib_available {
+                    format!("{x} / {y}")
+                } else {
+                    "—".into()
+                }
+            };
+            [
+                a.name.clone(),
+                if a.is_present {
+                    format!("{:?}", a.oper_status)
+                } else {
+                    "Ghost".into()
+                },
+                a.cm_prob_code.to_string(),
+                value((a.interface_luid != 0).then_some(a.interface_luid)),
+                format!(
+                    "{} / {}",
+                    value(a.link_speed_mbps),
+                    value(a.max_capability_mbps)
+                ),
+                yes(a.is_speed_degraded).into(),
+                counts(m.in_errors, m.out_errors),
+                counts(m.in_discards, m.out_discards),
+                counts(m.rx_bytes, m.tx_bytes),
+                value(a.vid_pid.as_deref()),
+                value(a.chipset_hint.as_deref()),
+                value(a.driver_provider.as_deref()),
+                value(a.driver_version.as_deref()),
+                value(a.driver_date.as_deref()),
+                a.instance_id.clone(),
+            ]
+        }),
+    )
+}
+
 fn report_markdown(out: &mut dyn Write, r: &Report) -> io::Result<()> {
     writeln!(
         out,
-        "# Wi-Fi 與藍牙體檢\n\n{} · 過去 {} 日",
+        "# 網絡與藍牙體檢\n\n{} · 過去 {} 日",
         cell(&r.collected_at_local),
         r.days
     )?;
@@ -215,6 +274,7 @@ fn report_markdown(out: &mut dyn Write, r: &Report) -> io::Result<()> {
         cell(&r.bthserv_status),
         cell(&r.bthserv_start_type)
     )?;
+    lan_table(out, &r.lan_adapters)?;
     radios(
         out,
         &r.wifi_adapters,
@@ -248,7 +308,7 @@ fn report_markdown(out: &mut dyn Write, r: &Report) -> io::Result<()> {
 fn incident_markdown(out: &mut dyn Write, incident: &WirelessIncident) -> io::Result<()> {
     writeln!(
         out,
-        "# 無線失聯現場紀錄 #{}\n\n{} · {:?} · {}",
+        "# 網絡與藍牙失聯現場紀錄 #{}\n\n{} · {:?} · {}",
         incident.id,
         cell(&incident.timestamp_local),
         incident.kind,
@@ -280,6 +340,23 @@ fn incident_markdown(out: &mut dyn Write, incident: &WirelessIncident) -> io::Re
             temp(t.system_c),
         ]],
     )?;
+    if let Some(a) = &s.previous_lan {
+        writeln!(
+            out,
+            "\n上次 LAN 狀態 · {} · {:?} · {} Mbps",
+            cell(&a.name),
+            a.oper_status,
+            value(a.link_speed_mbps)
+        )?;
+    }
+    if let Some(m) = s.lan_mib_delta {
+        writeln!(
+            out,
+            "\nMIB 增量 · 錯誤 In/Out +{} / +{} · 丟棄 +{} / +{} · Bytes Rx/Tx +{} / +{}",
+            m.in_errors, m.out_errors, m.in_discards, m.out_discards, m.rx_bytes, m.tx_bytes
+        )?;
+    }
+    lan_table(out, &s.lan)?;
     radios(out, &s.wifi, &s.bluetooth, &s.usb_anomalies)?;
     events(out, &s.events, &s.warnings)
 }

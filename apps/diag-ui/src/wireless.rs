@@ -17,6 +17,7 @@ use std::{
 };
 
 mod inspection;
+pub(crate) mod ping;
 #[cfg(test)]
 mod tests;
 mod timeline;
@@ -59,6 +60,12 @@ pub(crate) struct Panel {
 }
 
 impl Panel {
+    pub(crate) fn on_ping(&self) -> bool {
+        self.tab == Tab::Ping
+    }
+    pub(crate) fn open_ping(&mut self) {
+        self.tab = Tab::Ping;
+    }
     pub fn busy(&self) -> bool {
         self.inspection.is_some() || self.export.is_some() || self.watcher.is_some()
     }
@@ -78,6 +85,11 @@ impl Panel {
     }
     pub fn accept(&mut self, item: Arc<Incident>, show_popup: bool) {
         if let Some(existing) = self.history.iter_mut().find(|e| e.id == item.id) {
+            // A short Ethernet interruption may already have recovered while
+            // the alert is open. Refresh its evidence without rearming it.
+            if self.alert.as_ref().is_some_and(|open| open.id == item.id) {
+                self.alert = Some(item.clone());
+            }
             *existing = item;
             return;
         }
@@ -87,12 +99,22 @@ impl Panel {
             return;
         }
         self.newest = item.id;
-        if item.kind == Kind::ControllerDropout && show_popup && !self.stopping {
+        if alarm(item.kind) && show_popup && !self.stopping {
             self.alert = Some(item.clone());
         }
         self.history.push_front(item);
         self.history.truncate(256);
     }
+}
+
+fn alarm(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::ControllerDropout
+            | Kind::LanLinkFlap
+            | Kind::LanSpeedDrop
+            | Kind::LanControllerDropout
+    )
 }
 
 pub(crate) fn dispatch(command: Command, s: &mut State, ctrl: &DiagController) -> io::Result<()> {
@@ -189,6 +211,7 @@ pub(crate) fn show(ui: &mut Ui, s: &mut State) {
     let p = &mut s.wireless;
     let mut next = None;
     let unlocked = !s.updates.installing();
+    let mut entered_ping = false;
     ui.horizontal(|ui| {
         theme::icon(ui, Page::Wireless, TEXT_SECONDARY);
         theme::title(ui, l.t("網絡與藍牙", "Network & Bluetooth"));
@@ -225,14 +248,15 @@ pub(crate) fn show(ui: &mut Ui, s: &mut State) {
             ui,
             &mut p.tab,
             Tab::Inspect,
-            l.t("Wi-Fi 與藍牙體檢", "Wi-Fi & Bluetooth"),
+            l.t("網絡與藍牙體檢", "Network & Bluetooth check"),
         );
-        theme::tab_value(
+        entered_ping = theme::tab_value(
             ui,
             &mut p.tab,
             Tab::Ping,
             l.t("跳 Ping 測試", "Ping spikes"),
-        );
+        )
+        .changed();
         theme::tab_value(
             ui,
             &mut p.tab,
@@ -244,6 +268,13 @@ pub(crate) fn show(ui: &mut Ui, s: &mut State) {
         }
     });
     theme::divider(ui);
+    if p.on_ping() {
+        if entered_ping && unlocked && s.job != Some(crate::state::Job::Ping) && s.ping.ready() {
+            s.send(Action::ProbePing);
+        }
+        ping::show(ui, s);
+        return;
+    }
     if let Some(error) = &p.error {
         theme::notice(ui, WARN, error);
     }
@@ -280,13 +311,7 @@ pub(crate) fn show(ui: &mut Ui, s: &mut State) {
                         );
                     }
                 }
-                Tab::Ping => theme::label(
-                    ui,
-                    l.t(
-                        "雙目標高頻跳 Ping 與 Spike 狀態側錄將於下一階段（Batch 3）接入",
-                        "Dual-target ping and spike capture will be available in Batch 3.",
-                    ),
-                ),
+                Tab::Ping => {}
                 Tab::Watch => {
                     let prefs = &mut s.completion.settings;
                     ui.horizontal_wrapped(|ui| {
@@ -362,6 +387,7 @@ fn watch(ui: &mut Ui, l: Lang, p: &mut Panel, unlocked: bool) -> Option<Command>
                 );
                 return;
             }
+            inspection::lan_status(ui, l, &r.lan_adapters);
             for (name, list) in [
                 ("Wi-Fi", &r.wifi_adapters),
                 ("Bluetooth", &r.bluetooth_adapters),
@@ -389,14 +415,14 @@ fn watch(ui: &mut Ui, l: Lang, p: &mut Panel, unlocked: bool) -> Option<Command>
         theme::label(
             ui,
             l.t(
-                "尚無事件。控制器失聯時自動記錄前後 30 秒。",
-                "No events. A controller dropout captures ±30 seconds.",
+                "尚無事件。失聯、斷線或降速時自動記錄前後 30 秒。",
+                "No events. Dropouts, link loss and speed drops capture ±30 seconds.",
             ),
         );
     }
     for row in &p.history {
         let open = p.selected == Some(row.id);
-        let severe = row.kind == Kind::ControllerDropout;
+        let severe = alarm(row.kind);
         let response = ui
             .horizontal(|ui| {
                 ui.set_min_height(26.);
@@ -405,11 +431,15 @@ fn watch(ui: &mut Ui, l: Lang, p: &mut Panel, unlocked: bool) -> Option<Command>
                         .monospace()
                         .color(TEXT_MUTED),
                 );
-                ui.label(RichText::new(&row.trigger).color(if severe {
-                    ERR
-                } else {
-                    TEXT_SECONDARY
-                }));
+                ui.label(
+                    RichText::new(&row.trigger).color(if row.kind == Kind::LanSpeedDrop {
+                        WARN
+                    } else if severe {
+                        ERR
+                    } else {
+                        TEXT_SECONDARY
+                    }),
+                );
                 ui.add(
                     egui::Label::new(RichText::new(&row.detail).monospace().color(TEXT_SECONDARY))
                         .truncate(),
@@ -477,9 +507,42 @@ fn watch(ui: &mut Ui, l: Lang, p: &mut Panel, unlocked: bool) -> Option<Command>
                 for w in &snapshot.warnings {
                     theme::notice(ui, WARN, w)
                 }
+                if let Some(prior) = &snapshot.previous_lan {
+                    ui.horizontal_wrapped(|ui| {
+                        theme::label(ui, l.t("異常前", "Before incident"));
+                        theme::mono(
+                            ui,
+                            &format!(
+                                "{} · {}",
+                                prior.name,
+                                inspection::speed(prior.link_speed_mbps)
+                            ),
+                        )
+                        .on_hover_text(&prior.instance_id);
+                        if let Some(ms) = row.lan_recovery_ms {
+                            theme::label(
+                                ui,
+                                &format!(
+                                    "{} {:.2} s",
+                                    l.t("恢復耗時", "Recovered in"),
+                                    ms as f64 / 1000.
+                                ),
+                            );
+                        }
+                    });
+                }
+                if let Some(delta) = &snapshot.lan_mib_delta {
+                    inspection::mib_delta(ui, l, delta);
+                } else if snapshot.previous_lan.is_some() {
+                    theme::label(
+                        ui,
+                        l.t("LAN 計數變化未能取得", "LAN counter changes unavailable"),
+                    );
+                }
                 inspection::devices(
                     ui,
                     l,
+                    &snapshot.lan,
                     &snapshot.wifi,
                     &snapshot.bluetooth,
                     &snapshot.usb_anomalies,

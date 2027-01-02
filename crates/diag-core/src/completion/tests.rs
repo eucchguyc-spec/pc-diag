@@ -219,3 +219,110 @@ fn only_terminal_reports_create_summaries_and_stop_suppresses_failure() {
         assert!(summarize(1, NavTab::Ram, &event, false, 2.0, String::new()).is_none());
     }
 }
+
+#[test]
+fn rma_summary_distinguishes_protection_failure_and_cancellation() {
+    use diag_model::RmaCloneReport;
+    let report = |r: RmaCloneReport| DiagEvent::RmaReport(Box::new(r));
+    let event = report(RmaCloneReport {
+        dry_run: true,
+        ..Default::default()
+    });
+    assert!(summarize(1, NavTab::RmaClone, &event, false, 1.0, String::new()).is_none());
+    for (r, expected) in [
+        (
+            RmaCloneReport {
+                success: true,
+                ..Default::default()
+            },
+            Verdict::Passed,
+        ),
+        (
+            RmaCloneReport {
+                cancelled: true,
+                ..Default::default()
+            },
+            Verdict::CancelledByUser,
+        ),
+        (
+            RmaCloneReport {
+                blockers: vec!["protected".into()],
+                ..Default::default()
+            },
+            Verdict::AbortedByGuard,
+        ),
+        (
+            RmaCloneReport {
+                target_modified: true,
+                ..Default::default()
+            },
+            Verdict::Failed,
+        ),
+    ] {
+        let s = result(NavTab::RmaClone, &report(r));
+        assert_eq!(s.test_kind, TestKind::RmaClone);
+        assert_eq!(s.verdict, expected);
+        assert_eq!(
+            should_show_completion_popup(&s, true, None),
+            expected != Verdict::CancelledByUser
+        );
+    }
+}
+
+#[test]
+fn ai_gpu_guard_terminal_is_not_lost_or_downgraded_to_a_warning() {
+    let report = diag_model::AiGpuReport {
+        verdict: Some(Verdict::AbortedByGuard),
+        status: "GPU #3 · 單卡 132 W / 100 W".into(),
+        error_count: 1,
+        ..Default::default()
+    };
+    let event = DiagEvent::AiGpuReport(Box::new(report));
+    let alert = result(NavTab::AiGpu, &event);
+    assert_eq!(alert.test_kind, TestKind::AiGpu);
+    assert_eq!(alert.verdict, Verdict::AbortedByGuard);
+    assert!(alert.highlights.iter().any(|(_, s)| s.contains("GPU #3")));
+    assert!(should_show_completion_popup(&alert, true, None));
+    assert!(!should_show_completion_popup(
+        &alert,
+        true,
+        Some(alert.run_id)
+    ));
+    assert!(
+        summarize(
+            7,
+            NavTab::AiGpu,
+            &DiagEvent::AiGpuProgress(Box::default()),
+            false,
+            1.,
+            String::new()
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn ping_background_finish_notifies_and_cancel_stays_silent() {
+    let mut r = diag_model::PingTestReport {
+        mode: diag_model::PingTestMode::BackgroundMonitor,
+        ..Default::default()
+    };
+    r.gateway.sent = 8;
+    r.public.sent = 8;
+    let done = |r: &diag_model::PingTestReport| {
+        result(
+            NavTab::Ping,
+            &DiagEvent::PingReport(std::sync::Arc::new(r.clone())),
+        )
+    };
+    let success = done(&r);
+    assert_eq!(success.test_kind, TestKind::Ping);
+    assert_eq!(success.highlights.len(), 5);
+    assert!(should_show_completion_popup(&success, true, None));
+    r.spike_events = 2;
+    assert_eq!(done(&r).verdict, Verdict::CompletedWithWarnings);
+    r.error = Some("ICMP error".into());
+    assert_eq!(done(&r).verdict, Verdict::Failed);
+    r.cancelled = true;
+    assert!(!should_show_completion_popup(&done(&r), true, None));
+}
